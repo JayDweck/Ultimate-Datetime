@@ -665,7 +665,7 @@ PASSED 01-Jan-1900 12:00:00.00000 +/- 5 microseconds Universal Julian = Julian d
 PASSED 01-Mar-1900 12:00:00.00000 +/- 5 microseconds Universal Julian = Julian day: 2415093
 PASSED 01-Jan-1904 12:00:00.00000 +/- 5 microseconds Universal Julian = Julian day: 2416494
 PASSED 01-Mar-1904 12:00:00.00000 +/- 5 microseconds Universal Julian = Julian day: 2416554
-PASSED 31-Dec-1958 12:00:00.00000 +/- 5 microseconds Universal Julian = Julian day: 2436582
+PASSED 31-Dec-1957 12:00:00.00000 +/- 5 microseconds Universal Julian = Julian day: 2436217
 PASSED The first Friday of Jun-2016 after 1 is 3. [Recent date with no offset]
 PASSED The first Friday of Jun-2016 after 3 is 3. [Recent date with offset]
 PASSED The last Friday of Jun-2016 is 24. [Recent date with Last specifier]
