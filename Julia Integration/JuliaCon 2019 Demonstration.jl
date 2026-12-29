@@ -1,5 +1,7 @@
 # JuliaCon 2019 Demonstration
-if (isdir("Z:"))
+if (isdir("D:\\Ultimate-Datetime"))
+    include("D:\\Ultimate-Datetime\\Julia Integration\\UltimateDT.jl")
+elseif (isdir("Z:"))
     include("Z:\\Ultimate Datetime Datatype\\Ultimate Datetime Git\\Ultimate-Datetime\\Julia Integration\\UltimateDT.jl")
 elseif (isdir("C:"))
     include("C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\Ultimate Datetime\\Julia Integration\\UltimateDT.jl")

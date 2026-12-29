@@ -15,9 +15,12 @@ export UTCOffset, UTCDatetime, CalCoords, LocalCalCoordsDT
 export asJulian, asGregorian, asCalendar
 export showDatetime, translate, translateToUniversal
 # Open the C libraries
-# Open preferentially on the Z: drive, which will be the case when working at home
+# Open preferentially from the repository on the D: drive, then on the Z: drive, which will be the case when working at home
 # UDTLib = Libdl.dlopen("W:\\Shared\\Users\\Jay\\Ultimate Datetime Datatype\\Ultimate Datetime\\x64\\Debug\\UltimateDatetimeDLL")
-if isdir("Z:")
+if isdir("D:\\Ultimate-Datetime")
+  UDTLib = Libdl.dlopen("D:\\Ultimate-Datetime\\x64\\Debug\\UltimateDatetimeDLL")
+  LocLib = Libdl.dlopen("D:\\Ultimate-Datetime\\x64\\Debug\\LocalDatetimeDLL")
+elseif isdir("Z:")
   UDTLib = Libdl.dlopen("Z:\\Ultimate Datetime Datatype\\Ultimate Datetime Git\\Ultimate-Datetime\\x64\\Debug\\UltimateDatetimeDLL")
   LocLib = Libdl.dlopen("Z:\\Ultimate Datetime Datatype\\Ultimate Datetime Git\\Ultimate-Datetime\\x64\\Debug\\LocalDatetimeDLL")
 # Check for local directory on Windows machine
@@ -225,7 +228,7 @@ function UTCDatetime(; gy = 0, y = 0, m = 1, d = 1, h = 0, min = 0, s = 0, ns = 
             return Nullable{UTCDatetime}()
         else
             utc = (ccall(Libdl.dlsym(UDTLib,:createUTCDatetime), UTCDatetime,
-                    (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt8, UInt8),
+                    (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt32, UInt8),
                     gy, y, m, d, h, min, s, ns, as, p, u, c, f))
         end
     # Check for valid day fraction specification
@@ -235,18 +238,18 @@ function UTCDatetime(; gy = 0, y = 0, m = 1, d = 1, h = 0, min = 0, s = 0, ns = 
             return Nullable{UTCDatetime}()
         else
             utc = (ccall(Libdl.dlsym(UDTLib,:createUTCDatetimeFromDayFrac), UTCDatetime,
-                    (Int8, Int32, UInt8, UInt8, Float64, Int8, Int8, UInt8, UInt8),
+                    (Int8, Int32, UInt8, UInt8, Float64, Int8, Int8, UInt32, UInt8),
                     gy, y, m, d, dfrac, p, u, c, f))
         end
     # Check for valid second plus fraction specification
     elseif (splusfrac != 0.0)
         utc = (ccall(Libdl.dlsym(UDTLib,:createUTCDatetimeFromSecondFrac), UTCDatetime,
-                (Int8, Int32, UInt8, UInt8, UInt8, UInt8, Float64, Int8, Int8, UInt8, UInt8),
+                (Int8, Int32, UInt8, UInt8, UInt8, UInt8, Float64, Int8, Int8, UInt32, UInt8),
                  gy, y, m, d, h, min, splusfrac, p, u, c, f))
     else
         # All calls will give equivalent results
         utc = (ccall(Libdl.dlsym(UDTLib,:createUTCDatetime), UTCDatetime,
-                (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt8, UInt8),
+                (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt32, UInt8),
                 gy, y, m, d, h, min, s, ns, as, p, u, c, f))
     end
     # Check taiInit
@@ -287,7 +290,7 @@ end
 function checkDatetimeElements(; gy = 0, y = 0, m = 1, d = 1, h = 0, min = 0, s = 0, ns = 0, as = 0,
                                 p = 99, u = 0, c = 0, f = 1)
     return (ccall(Libdl.dlsym(UDTLib,:checkDatetimeElements), UInt16,
-      (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt8, UInt8),
+      (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt32, UInt8),
       gy, y, m, d, h, min, s, ns, as, p, u, c, f))
 end
 # Report errors found during construction of a UTCDatetime
