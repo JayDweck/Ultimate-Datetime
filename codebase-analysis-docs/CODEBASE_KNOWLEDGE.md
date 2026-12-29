@@ -2,7 +2,7 @@
 
 Written 2026-12-29 from the Git repository `Ultimate-Datetime`, branch `master`, commit `21fbeaa` (29 Nov 2019). Paths and line numbers refer to that commit. This replaces the earlier analysis of the September 2018 zip.
 
-**Status, 2026-12-29:** defects 5.0 to 5.4 are fixed in the working copy and the DLLs in `x64/Debug` are rebuilt from it. Nothing is committed. The descriptions below record commit `21fbeaa` as it was.
+**Status, 2026-12-29:** defects 5.0 to 5.4 are fixed on `fix-date-conversions` and the DLLs in `x64/Debug` are rebuilt from it. They are committed on the local branch `fix-date-conversions`, not pushed. The descriptions below record commit `21fbeaa` as it was.
 
 **Confirmed** means reproduced by running the C code (VS 2022) or the Julia code (Julia 1.13.6). **From reading** means it was not run.
 
@@ -13,11 +13,11 @@ A C library with a Julia front end for representing any instant from the Big Ban
 | Area | State |
 |---|---|
 | Date to ticks, Gregorian input | Correct in every case checked |
-| Ticks to date | Two bugs (5.1, 5.2), fixed in the working copy |
-| Julian/Gregorian conversion | Two bugs (5.3, 5.4), fixed in the working copy |
+| Ticks to date | Two bugs (5.1, 5.2), fixed on `fix-date-conversions` |
+| Julian/Gregorian conversion | Two bugs (5.3, 5.4), fixed on `fix-date-conversions` |
 | Uncertainty comparisons for `UTCDatetime` | New since 2018; correct in the cases checked |
 | Leap seconds with a fraction | Fixed in July 2019; all 27 confirmed |
-| **Julia `UTCDatetime` constructor** | **Often returns wrong values (5.0)**; fix applied to the working copy, uncommitted |
+| **Julia `UTCDatetime` constructor** | **Often returns wrong values (5.0)**; fix applied on `fix-date-conversions` |
 | Local time zones and local arithmetic | Works in the cases tried, apart from 5.3 and 5.5; zone data is from 2014 |
 | 1961-1971 UTC | Approximate, up to about 0.93 s from USNO; improvement designed, not coded |
 | Packed `LocalDatetime` | Unfinished |
@@ -104,11 +104,11 @@ flowchart TD
 - Country calendars such as 19180131 cannot be passed at all; they raise `InexactError`.
 - Defect 5.6 hides the problem, because it lets the garbage calendar code through.
 
-The fix is `assets/julia-calendar-type.patch` (five lines). **Applied to the working copy on 2026-12-29, uncommitted.** Line numbers above refer to commit `21fbeaa`.
+The fix is `assets/julia-calendar-type.patch` (five lines). **Applied to the working copy on 2026-12-29.** Line numbers above refer to commit `21fbeaa`.
 
 ### C date conversions
 
-All of 5.1 to 5.4 also exist in the September 2018 code. **Fixed in the working copy on 2026-12-29, uncommitted.** The same changes are in `assets/suggested-fixes.patch`.
+All of 5.1 to 5.4 also exist in the September 2018 code. **Fixed in the working copy on 2026-12-29.** The same changes are in `assets/suggested-fixes.patch`.
 
 ### Wrong dates, silently
 
@@ -156,7 +156,7 @@ The conversion's comment says it assumes valid input, but the new arithmetic fun
 
 - **5.13** `isEqualUTCDatetimes`, `isGreaterUTCDatetimes` and four similar functions are still declared (`UltimateDatetime.h:1089-1094`) but now commented out, so C code that calls them will not link. Use the `...Midpoint...` versions, which do the same comparison (from reading).
 - **5.14** `UltimateDT.jl:1049` calls `offsetCalCoords`, which the DLL does not export, so `CalCoords + UTCOffset` fails (confirmed). It is the only missing function. `abs(UTCOffset)` also fails, because the module does not import `Base.abs` (confirmed).
-- **5.15** Julia files hard-code `Z:\` and `C:\Users\jay\...` paths, and depend on the `Nullables` package. There is no `Project.toml`. `UltimateDT.jl` in the working copy was changed on 2026-12-29 (uncommitted) to load DLLs from `D:\Ultimate-Datetime\x64\Debug` first. The two JuliaCon demo scripts were changed the same way. The two `JuliaDemo*.bat` files still use old paths. The DLLs on `Z:` are dated 25 July 2019, a day before the fractional leap-second fix was committed.
+- **5.15** Julia files hard-code `Z:\` and `C:\Users\jay\...` paths, and depend on the `Nullables` package. There is no `Project.toml`. `UltimateDT.jl` in the working copy was changed on 2026-12-29 to load DLLs from `D:\Ultimate-Datetime\x64\Debug` first. The two JuliaCon demo scripts were changed the same way. The two `JuliaDemo*.bat` files still use old paths. The DLLs on `Z:` are dated 25 July 2019, a day before the fractional leap-second fix was committed.
 - **5.16** `LocalDatetime.c:38` misspells `__attribute__` in the non-Windows branch (from reading).
 - **5.17** The Visual Studio solution maps the x64 **Release** configuration to **Debug**, so a Release build produces Debug DLLs (from reading).
 
@@ -208,7 +208,7 @@ From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seco
 
 ## 8. Recommended order
 
-1. Review and commit the working-copy changes.
+1. Review and merge `fix-date-conversions`.
 2. Add tests for the dates in section 5, then for zones and local arithmetic.
 3. Check validity at the start of the local arithmetic functions (5.5), and fix 5.6 and 5.7.
 4. Add the IANA files to the repository, then update the zone data and aliases.
