@@ -1,0 +1,9 @@
+flowchart TD
+  A["createLocalCalCoordsDT: fields, zone, frame, before/after flag"] --> B["computeTZFields: find period, then DST segment"]
+  B -->|"in a skipped hour"| E1["InvalidDatetime 0x4000"]
+  B -->|"repeated hour, no flag"| E2["MissingBOrA 0x8000"]
+  B --> C["translateFrame: wall to standard to universal"]
+  C --> D["createUTCDatetime: validate, convert to Gregorian, round to precision"]
+  D --> F["calcTicks: elapsed seconds, 1958-1971 drift, leap seconds"]
+  F --> G["TAITicks: seconds + attoseconds since the Big Bang epoch"]
+  G --> H["deriveUTCDatetime: ticks back to a date"]

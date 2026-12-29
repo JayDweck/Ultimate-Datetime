@@ -1,0 +1,10 @@
+flowchart TD
+  IANA["IANA tz source files (2014j)"] --> GEN["TZFileReader.jl (code generator)"]
+  GEN --> HDR["rules.h / timezones.h"]
+  HDR --> LOC["LocalDatetimeDLL: offsets, zones, local times"]
+  LOC --> UDT["UltimateDatetimeDLL: ticks, UTC, calendars, uncertainty"]
+  JL["UltimateDT.jl (Julia API)"] --> LOC
+  JL --> UDT
+  TEST["main.c (test driver)"] --> LOC
+  TEST --> UDT
+  TEST --> TZL["TZ Localtime DLL (IANA localtime.c)"]
