@@ -735,7 +735,7 @@ The structures contain no pointers, so use `fwrite(&x, sizeof(x), 1, file)` and 
 
 ## 12. C++
 
-The C++ wrapper is one header file, `cpp/ultimate_datetime.hpp`, for C++17 or later. It works with Visual C++, GCC and Clang. Everything is in the namespace `ultimate_datetime`.
+The C++ wrapper is one header file, `cpp/ultimate_datetime.hpp`, for C++17 or later. It works with Visual C++, GCC and Clang. Everything is in the namespace `ultimate_datetime`. There is also a [demonstration](demos/README.md) with clocks, calendars and a timeline.
 
 ### Install it
 
@@ -1236,7 +1236,7 @@ include("Julia Integration/UltimateDT.jl")
 
 This loads the library and runs its tests, which print their results. On Windows it uses the Release build, unless the Debug build is newer.
 
-For a guided tour, run `julia "Julia Integration/JuliaCon 2019 Demonstration.jl"` and press Enter to move through each step.
+For a guided tour, run `julia "Julia Integration/JuliaCon 2019 Demonstration.jl"` and press Enter to move through each step. Or run `julia demos/julia_demo.jl` for a [demonstration in a window](demos/README.md).
 
 ### A quick tour
 
@@ -1463,6 +1463,8 @@ The package has two versions of the same thing, which give the same answers:
 ```sh
 python -c "import ultimate_datetime; print(ultimate_datetime.implementation)"
 ```
+
+To compare them, run `python demos/python_demo.py`, a [demonstration](demos/README.md) with a switch between the two and a page that measures their speed.
 
 To choose one, set the environment variable `ULTIMATE_DATETIME_IMPLEMENTATION` to `compiled` or `ctypes` before Python starts. With `compiled`, the import fails if that version was not built.
 
@@ -1809,6 +1811,8 @@ The package compiles the C library itself, so you don't need to build that first
 ```r
 install.packages("./r", repos = NULL, type = "source")
 ```
+
+For a [demonstration](demos/README.md) with clocks, calendars and a timeline, run `source("demos/r_demo.R")`.
 
 ### A quick tour
 

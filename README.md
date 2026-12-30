@@ -132,6 +132,12 @@ print(meet.to_zone("Asia/Kathmandu"))     # 23-Jul-2019 19:45 ± 1 minute Asia/K
 
 For many dates at once, `ultimate_datetime.arrays` works on [whole NumPy arrays](MANUAL.md#numpy-arrays).
 
+## Demonstrations
+
+Programs in C#, Python, R, C++ and Julia show clocks around the world, calendars with missing days, leap seconds, uncertain times and a timeline of the universe. For example, `python demos/python_demo.py`. See [demos](demos/README.md).
+
+![The time zones page, with a clock for each city](demos/picture.png)
+
 ## Using it from C++, C# and R
 
 | Language | What to use | How |
@@ -139,8 +145,6 @@ For many dates at once, `ultimate_datetime.arrays` works on [whole NumPy arrays]
 | C++17 | [cpp/ultimate_datetime.hpp](cpp/README.md) | [Chapter 12](MANUAL.md#12-c) |
 | C# and other .NET languages | [csharp/UltimateDatetime](csharp/README.md) | [Chapter 13](MANUAL.md#13-c) |
 | R | [r/](r/README.md): `install.packages("./r", repos = NULL, type = "source")` | [Chapter 16](MANUAL.md#16-r) |
-
-On Windows, `dotnet run --project csharp/Demo -c Release` starts a [demonstration](csharp/README.md#demonstration) with clocks, calendars and a timeline.
 
 In these three and in [Python](MANUAL.md#15-python), `==` means the same value, and the uncertain comparisons are functions, such as `a.can_equal(b)`.
 
