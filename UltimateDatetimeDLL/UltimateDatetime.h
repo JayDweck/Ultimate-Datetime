@@ -10,6 +10,11 @@
 #include <math.h>
 #include <float.h>
 
+// Allow C++ programs to use the libraries
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // Undefine min and max, as they should not be defined in stdlib.h
 #undef min
 #undef max
@@ -1476,5 +1481,9 @@ DLLExport UTCDatetime subtractRelCalFromUTCDatetime(UTCDatetime utc, RelCalCoord
 
 // Format a RelCalCoords as a readable string.  stringRCC must be dimensioned at least 130.
 DLLExport const char * asStringRelCalCoords(RelCalCoords rcc, char stringRCC[]);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

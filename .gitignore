@@ -244,3 +244,8 @@ ModelManifest.xml
 # Python
 __pycache__/
 *.egg-info/
+
+# R
+r/src/*.o
+r/src/*.so
+r/src/*.dll

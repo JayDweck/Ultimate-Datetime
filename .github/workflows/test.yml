@@ -69,6 +69,41 @@ jobs:
           python -m pip install ./python tzdata
           python -m unittest discover -v python/tests
 
+      - name: Build and run the C++ tests
+        shell: bash
+        run: |
+          cmake -S cpp -B build/cpp -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/cpp --config Release
+          ctest --test-dir build/cpp -C Release --verbose
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Run the C# tests
+        shell: bash
+        run: dotnet run --project csharp/Tests -c Release
+
+      - name: Run the C++ and C# examples in the manual
+        if: runner.os != 'Windows'
+        run: python codebase-analysis-docs/assets/check_manual.py
+
+      - name: Install R (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends r-base-dev
+
+      - uses: r-lib/actions/setup-r@v2
+        if: runner.os != 'Linux'
+
+      - name: Install the R package and run its tests
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/rlib"
+          export R_LIBS="$RUNNER_TEMP/rlib"
+          R CMD INSTALL --library="$R_LIBS" r > r.log 2>&1 || { tail -50 r.log; exit 1; }
+          cd r/tests
+          Rscript test.R
+
       - uses: actions/upload-artifact@v7
         with:
           name: checks-${{ matrix.os }}-julia-${{ matrix.julia }}

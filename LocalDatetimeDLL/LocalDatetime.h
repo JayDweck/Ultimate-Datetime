@@ -5,6 +5,11 @@
 #include "rules.h"
 #include "timezones.h"
 
+// Allow C++ programs to use the libraries
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // The following were computed from a call to createTimeZonePeriods 
 #define maxTimeZonePeriods 127 // The maximum number of periods for a time zone.  Limited by the 7 bits used in LocalDatetime.
 #define maxTimeZoneVersionPeriods 127 // The maximum number of periods for a time zone verson
@@ -982,5 +987,9 @@ DLLExport LocalCalCoordsDT julianUntilCoords(uint32_t calendar, uint32_t timezon
 
 // Determine the fromCoords associated with the first Gregorian day for a specified time zone and frame of reference
 DLLExport LocalCalCoordsDT gregorianFromCoords(uint32_t calendar, uint32_t timezoneIndex, uint8_t frame);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

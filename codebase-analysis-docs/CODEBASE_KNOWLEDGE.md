@@ -411,15 +411,27 @@ Checked with random values from the Big Bang to the year 87 billion on 6 calenda
 
 ### Python
 
-`python/ultimate_datetime` calls the C libraries with `ctypes`, so it needs no compiler. `_native.py` has the structures, which must match the C headers, and `_core.py` has the public types. `==` compares ranges (`isEqualRange...`), not `mustEqual...` as in Julia, so that values work in lists, sets and dictionaries. The wrappers planned for C#, C++ and R are to do the same.
+`python/ultimate_datetime` calls the C libraries with `ctypes`, so it needs no compiler. `_native.py` has the structures, which must match the C headers, and `_core.py` has the public types. `==` compares ranges (`isEqualRange...`), not `mustEqual...` as in Julia, so that values work in lists, sets and dictionaries. The C++, C# and R wrappers do the same.
 
 `python -m unittest discover python/tests` runs the tests, which include the examples in chapter 16 of the manual. They compare recent local times with Python's `zoneinfo`, and dates with its `datetime`.
+
+### C++, C# and R
+
+All follow the design of the Python package.
+
+| Language | Files | Structures | Tests |
+|---|---|---|---|
+| C++ | `cpp/ultimate_datetime.hpp` | Declared again in namespace `c`, so that no C macros reach the user's program. `tests/test_c_headers.cpp` checks every field against the C headers. | `cpp/tests`, with CMake |
+| C# | `csharp/UltimateDatetime`: `Native.cs` calls C, `Types.cs` has the public types, and `Comparisons.cs` has the 20 comparisons | Declared again in `Native.cs` | `dotnet run --project csharp/Tests` |
+| R | `r/R/values.R` and `r/src/glue.c` | From the C headers. The package compiles the C source files itself, so it can only be installed from the project folder. A vector is a list of the bytes of the C structures, or no bytes for `NA`. | `r/tests/test.R` |
+
+`assets/check_manual.py` runs the C++ and C# examples in the manual, and `--update` puts their output in it. The Python and R tests run the examples in their own chapters.
 
 ## 7. Before changing the code
 
 - Any static buffer that is changed must be `THREAD_LOCAL`, as in 5.30.
 - A new leap second means updating `numLeapSeconds`, `UTCLeapDates` and `leapTicks` together.
-- Changing a C struct means changing the matching Julia `struct`, and the one in `python/ultimate_datetime/_native.py`.
+- Changing a C struct means changing the matching Julia `struct`, and those in `python/ultimate_datetime/_native.py`, `cpp/ultimate_datetime.hpp` and `csharp/UltimateDatetime/Native.cs`.
 - New zone data may exceed `maxTimeZonePeriods` (127), and may use syntax the generator does not support; it stops with an error for the cases known.
 - Dormant: `alignmentInstant` is 3,000 days too late but unused. `adjustPrecisionUncertainty` drops a sign but is never called; the patch fixes it.
 
