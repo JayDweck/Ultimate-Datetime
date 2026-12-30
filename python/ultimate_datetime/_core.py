@@ -224,14 +224,33 @@ def _wrap(cls, value):
     code = getattr(value, cls._status)
     if code:
         cls._error(code)
-    result = object.__new__(cls)
-    object.__setattr__(result, "_c", value)
-    return result
+    return _store(cls, value)
 
 
-class _Value:
+# Where the C structure of a value is kept.  _c is the structure for ctypes, and _store creates a value.
+if _n.compiled:
+    class _Storage(_n.compiled.Value):
+        __slots__ = ()
+
+        @property
+        def _c(self):
+            return self._struct.from_buffer_copy(self._data())
+
+    def _store(cls, value):
+        return _n.compiled.create(cls, _n.KINDS.index(cls._struct), value)
+else:
+    class _Storage:
+        __slots__ = ("_c",)
+
+    def _store(cls, value):
+        result = object.__new__(cls)
+        object.__setattr__(result, "_c", value)
+        return result
+
+
+class _Value(_Storage):
     """A C structure that does not change"""
-    __slots__ = ("_c",)
+    __slots__ = ()
     _error = staticmethod(_raise)
 
     def __setattr__(self, name, value):
@@ -869,9 +888,7 @@ class UncertainFloat(_Value):
 
     @classmethod
     def _make(cls, value):
-        result = object.__new__(cls)
-        object.__setattr__(result, "_c", value)
-        return result
+        return _store(cls, value)
 
     @classmethod
     def from_bytes(cls, data):
@@ -1452,3 +1469,50 @@ def time_zones(*, older_names=False):
             index += 1
             name = _loc.getTimeZoneName(zone, index).decode("ascii")
         zone += 1
+
+
+# The compiled extension ------------------------------------------------------------------------------------------------
+
+
+def _accelerate():
+    """Replace the most used functions with compiled ones, which call these for anything unusual"""
+    compiled = _n.compiled
+    classes = [UTCDatetime, LocalDatetime, TAIRelDatetime, RelCalCoords, DateCoords, CalCoords, LocalCalCoordsDT, UTCOffset,
+               UncertainFloat]
+    compiled.setup(_n.addresses(), classes, [_precise(value) for value in range(-128, 128)])
+
+    def function(cls, name, compiled_name):
+        setattr(cls, name, compiled.function(compiled_name, getattr(cls, name)))
+
+    for cls, name in zip(classes, ("newUTC", "newLocal", "newRel", "newRelCal", "newDate", "newCal")):
+        cls.__new__ = staticmethod(compiled.function(name, cls.__new__))
+    for cls in (UTCDatetime, LocalDatetime, TAIRelDatetime, CalCoords):
+        function(cls, "__add__", "add")
+        function(cls, "__sub__", "subtract")
+    for cls in (UTCDatetime, LocalDatetime):
+        function(cls, "__radd__", "reflectedAdd")
+        function(cls, "__hash__", "hash")
+        function(cls, "to_zone", "toZone")
+        for name, c_name, _ in _COMPARISONS:
+            function(cls, name, c_name)
+        for name, c_name in (("__eq__", "isEqualRange"), ("__ne__", "isNotEqualRange"), ("__lt__", "mustBeLess"),
+                             ("__le__", "mustBeLessOrEqual"), ("__gt__", "mustBeGreater"), ("__ge__", "mustBeGreaterOrEqual")):
+            function(cls, name, c_name)
+        names = ["year", "month", "day", "hour", "minute", "second", "nanosecond", "attosecond", "precision", "uncertainty"]
+        for name in names + ["zone"] * (cls is LocalDatetime):
+            original = next(vars(parent)[name] for parent in cls.__mro__ if name in vars(parent))
+            setattr(cls, name, compiled.property(name, original))
+    for cls in (UTCDatetime, LocalDatetime, TAIRelDatetime):
+        function(cls, "__str__", "text")
+    function(LocalDatetime, "to_utc", "toUTC")
+    function(TAIRelDatetime, "__neg__", "negate")
+    function(TAIRelDatetime, "__mul__", "multiply")
+    function(TAIRelDatetime, "__rmul__", "multiply")
+    function(TAIRelDatetime, "total_seconds", "totalSeconds")
+    for name, compiled_name in (("__lt__", "relLess"), ("__le__", "relLessOrEqual"), ("__gt__", "relGreater"),
+                                ("__ge__", "relGreaterOrEqual")):
+        function(TAIRelDatetime, name, compiled_name)
+
+
+if _n.compiled:
+    _accelerate()

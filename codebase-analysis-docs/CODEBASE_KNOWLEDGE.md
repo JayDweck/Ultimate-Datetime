@@ -415,6 +415,13 @@ Checked with random values from the Big Bang to the year 87 billion on 6 calenda
 
 `python -m unittest discover python/tests` runs the tests. They compare recent local times with Python's `zoneinfo`, and dates with its `datetime`.
 
+`_compiled.c` is an optional extension that makes the package about 4 times faster. `pip install` builds it if there is a C compiler.
+
+- It replaces the most used functions of `_core.py`: see `_accelerate()`. Each one only handles the usual cases that succeed. For anything else it calls the Python function, which does the work again and raises any error. So the error messages are only in `_core.py`.
+- New functions need only be added to `_core.py`. Add them to `_compiled.c` too if speed matters.
+- A change to how a function in `_core.py` behaves must also be made in `_compiled.c`, if it is there. `tests/test_implementations.py` compares the two with random arguments, including wrong ones. Set `SAME_ANSWERS_COUNT` and `SAME_ANSWERS_SEED` for a longer run.
+- It takes the structures from the C headers, and does not link with the libraries: `_native.py` gives it the addresses of the functions.
+
 ### C++, C# and R
 
 All follow the design of the Python package.

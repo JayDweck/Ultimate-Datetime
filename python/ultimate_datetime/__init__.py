@@ -7,6 +7,12 @@ from ._core import (
     LocalCalCoordsDT, LocalDatetime, Occurrence, Precision, RelCalCoords, RepeatedTimeError, SkippedTimeError,
     TAIRelDatetime, UncertainFloat, UTCDatetime, UTCOffset, Weekday, time_zones)
 
+from ._native import compiled as _compiled_module
+
+# "compiled", or "ctypes" if the compiled extension was not built.  Set the environment variable
+# ULTIMATE_DATETIME_IMPLEMENTATION to one of these to choose.
+implementation = "compiled" if _compiled_module else "ctypes"
+
 LDOM, NDONM = EndOfMonth.LDOM, EndOfMonth.NDONM
 
 # Show these as ultimate_datetime.UTCDatetime, and so on, in messages and help
@@ -20,4 +26,4 @@ __all__ = [
     "LAST", "LDOM", "NDONM", "CalCoords", "Calendar", "DateCoords", "DateRangeError", "DatetimeError", "EndOfMonth",
     "ErrorCode", "Frame", "FutureAdjust", "LocalCalCoordsDT", "LocalDatetime", "Occurrence", "Precision",
     "RelCalCoords", "RepeatedTimeError", "SkippedTimeError", "TAIRelDatetime", "UncertainFloat", "UTCDatetime",
-    "UTCOffset", "Weekday", "time_zones"]
+    "UTCOffset", "Weekday", "implementation", "time_zones"]

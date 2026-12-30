@@ -96,6 +96,26 @@ def _load():
 
 
 udt, loc = _load()
+
+# The compiled extension is optional, and is much faster.  See _compiled.c.
+compiled = None
+if os.environ.get("ULTIMATE_DATETIME_IMPLEMENTATION") not in (None, "", "compiled", "ctypes"):
+    raise ImportError("ULTIMATE_DATETIME_IMPLEMENTATION must be compiled or ctypes")
+if os.environ.get("ULTIMATE_DATETIME_IMPLEMENTATION") != "ctypes":
+    try:
+        from . import _compiled as compiled
+    except ImportError:
+        if os.environ.get("ULTIMATE_DATETIME_IMPLEMENTATION") == "compiled":
+            raise
+KINDS = [UTC, Local, Rel, RelCal, Date, Cal, LocalCal, Offset, Uncertain]  # The order must be the same as in _compiled.c
+
+
+def addresses():
+    """The addresses of all the functions declared below, for the compiled extension"""
+    return {name: ctypes.cast(function, ctypes.c_void_p).value
+            for library in (udt, loc) for name, function in vars(library).items()
+            if hasattr(function, "argtypes") and not isinstance(function, type)}
+
 i8, i32, u8, u16, u32, dbl, text = c_int8, c_int32, c_uint8, c_uint16, c_uint32, c_double, c_char_p
 
 DATE = [i8, i32, u8, u8]  # gigayear, year, month, day
