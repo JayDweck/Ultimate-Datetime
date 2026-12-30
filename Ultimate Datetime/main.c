@@ -161,6 +161,27 @@ static void regressionChecks(FILE *ofp)
 	reportCheck(ofp, strcmp(unpackTimeZoneFields(packTimeZoneFields("America/New_York", 0, 2, 0, 0, 0, 0, 0)).timezone, "America/New_York") == 0 &&
 		strcmp(unpackTimeZoneFields(255).timezone, TimeZones[TimeZoneIndexFromNumber[255]][0]) == 0, "Permanent time zone numbers identify the time zone");
 
+	// Uncertainty ranges are not adjusted for the precision
+	reportCheck(ofp, canEqualUTCDatetimes(createUTCDatetime(0, 2018, 5, 1, 0, 0, 0, 0, 0, 4, 1, 0, 1),
+		createUTCDatetime(0, 2018, 5, 20, 0, 0, 0, 0, 0, 3, 1, 0, 1)), "May 2018 +/- 1 month can equal 20 May 2018 +/- 1 day");
+
+	// LocalDatetime comparisons and arithmetic
+	ldt = createLocalDatetime(0, 2018, 7, 4, 12, 0, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', ' ', 1);
+	ldt2 = createLocalDatetime(0, 2018, 7, 5, 1, 0, 0, 0, 0, 99, 0, 0, "Asia/Tokyo", 'w', ' ', 1);
+	reportCheck(ofp, mustEqualLocalDatetimes(ldt, ldt2) && !mustBeLessLocalDatetimes(ldt, ldt2), "LocalDatetimes in different time zones can be equal");
+	ldt2 = createLocalDatetime(0, 2018, 7, 4, 0, 0, 0, 0, 0, 3, 1, 0, "America/New_York", 'w', ' ', 1);
+	reportCheck(ofp, canEqualLocalDatetimes(ldt, ldt2) && canBeLessLocalDatetimes(ldt2, ldt) && !mustBeLessLocalDatetimes(ldt2, ldt), "A LocalDatetime with a precision of days can equal a time on that day");
+	ldt = createLocalDatetime(0, 2018, 11, 3, 12, 0, 0, 0, 0, 1, 5, 0, "America/New_York", 'w', ' ', 1);
+	ldt2 = addRelToLocalDatetime(ldt, createTAIRelDatetime(0, 1, 0, 0, 0, 0, 0, 0, 99, 0), 1);
+	reportCheck(ofp, ldt2.ldtInit == 0 && ldt2.dayOfMonth == 4 && ldt2.hour == 11 && ldt2.precision == 1 && ldt2.uncertainty == 5, "Noon plus 24 hours is 11:00 when clocks go back");
+	reportCheck(ofp, isEqualMidpointLocalDatetimes(subtractRelFromLocalDatetime(ldt2, createTAIRelDatetime(0, 1, 0, 0, 0, 0, 0, 0, 99, 0), 1), ldt), "Subtract the 24 hours");
+	badRel = diffLocalDatetimes(createLocalDatetime(0, 2018, 11, 4, 1, 30, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', 'a', 1),
+		createLocalDatetime(0, 2018, 11, 4, 1, 30, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', 'b', 1));
+	reportCheck(ofp, badRel.relInit == 0 && isEqualRelTicks(badRel.relTicks, hour1.relTicks), "The occurrences of a repeated hour are 1 hour apart");
+	ldt2 = createLocalDatetime(0, 2018, 13, 4, 1, 30, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', ' ', 1);
+	reportCheck(ofp, addRelToLocalDatetime(ldt2, hour1, 1).ldtInit == InvalidMonth && diffLocalDatetimes(ldt, ldt2).relInit != 0 &&
+		!canEqualLocalDatetimes(ldt2, ldt2) && !canBeLessLocalDatetimes(ldt2, ldt), "An invalid LocalDatetime cannot be used in arithmetic or comparisons");
+
 	// Offset a CalCoords
 	cc = offsetCalCoords(createCalCoords(0, 2018, 12, 31, 23, 30, 0, 0, 0, 0), createUTCOffset(0, 0, 1, 0, 0, 0, "u-s"));
 	reportCheck(ofp, cc.ccInit == 0 && cc.date.year == 2019 && cc.date.month == 1 && cc.date.dayOfMonth == 1 &&

@@ -738,5 +738,12 @@ PASSED A LocalDatetime identifies the second occurrence of a repeated hour
 PASSED An offset with a fraction of a second does not affect the local time
 PASSED An invalid LocalDatetime reports the error
 PASSED Permanent time zone numbers identify the time zone
+PASSED May 2018 +/- 1 month can equal 20 May 2018 +/- 1 day
+PASSED LocalDatetimes in different time zones can be equal
+PASSED A LocalDatetime with a precision of days can equal a time on that day
+PASSED Noon plus 24 hours is 11:00 when clocks go back
+PASSED Subtract the 24 hours
+PASSED The occurrences of a repeated hour are 1 hour apart
+PASSED An invalid LocalDatetime cannot be used in arithmetic or comparisons
 PASSED Offsetting a CalCoords carries into the next year
 PASSED A period jump offset cannot be applied to a CalCoords

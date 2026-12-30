@@ -910,6 +910,38 @@ DLLExport UTCDatetime createUTCDatetimeFromLocalDatetime(LocalDatetime ldt);
 // Translate a LocalDatetime to a specified time zone and frame of reference
 DLLExport LocalDatetime translateLocalDatetime(LocalDatetime ldt, const char timezone[], uint8_t frame);
 
+// LocalDatetime comparison functions, which consider uncertainty and have the same meanings as those for UTCDatetimes
+//	The time zones can be different
+DLLExport int mustEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int mayNotEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int isEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int isNotEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int canEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int cannotEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int isEqualRangeLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int isNotEqualRangeLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int mustBeGreaterLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int mayBeLessOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int isGreaterMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int isLessOrEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int canBeGreaterLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int mustBeLessOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int mustBeLessLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int mayBeGreaterOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int isLessMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int isGreaterOrEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int canBeLessLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int mustBeGreaterOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+
+// Subtract LocalDatetimes
+DLLExport TAIRelDatetime diffLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+
+// Add TAIRelDatetime to LocalDatetime
+DLLExport LocalDatetime addRelToLocalDatetime(LocalDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust);
+
+// Subtract TAIRelDatetime from LocalDatetime
+DLLExport LocalDatetime subtractRelFromLocalDatetime(LocalDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust);
+
 // Format a LocalDatetime.  stringLDT must be dimensioned at least 130.
 DLLExport const char * asStringLocalDatetime(LocalDatetime ldt, char stringLDT[]);
 

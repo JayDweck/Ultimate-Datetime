@@ -6994,6 +6994,19 @@ static int bothValidUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 	return u1.taiInit == 0 && u2.taiInit == 0;
 }
 
+TickRange uncertaintyRange(TAITicks tai, int8_t precision, int8_t uncertainty)
+{
+	// Determine the minimum and maximum ticks of a datetime with a precision and uncertainty
+	//	The results must not be adjusted for the precision.  E.g., May 2018 +/- 1 month is up to
+	//	  31 May 2018, which would be adjusted to 1 May 2018.
+	TickRange range;
+	TAIRelTicks uncertaintyTicks = createTAIRelDatetimeFromSecondFrac(
+		secondsUncertainty(uncertainty, precision, 0), 99, 0).relTicks;
+	range.minimum = subtractRelTicksFromTicks(tai, uncertaintyTicks);
+	range.maximum = addRelTicksToTicks(tai, uncertaintyTicks);
+	return range;
+}
+
 //	== 
 int mustEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
@@ -7033,46 +7046,18 @@ int canEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 int cannotEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	// Check for non-overlapping ranges
-	//	Determine the maximum and minimum values for u1 and u2 by
-	//	  creating a zero uncertainty TAIRelDatetime from the uncertainty
-	//	  and precision and, respectively, adding it to and subtracting it
-	//	  from the UTCDatetimes.  Finally, compare the resulting tick values.
-	//
-	UTCDatetime maxu1, minu1, maxu2, minu2;
-	maxu1 = addRelToUTCDatetime(u1, 
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u1.uncertainty, u1.precision, 0), 99, 0), 1);
-	minu1 = subtractRelFromUTCDatetime(u1,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u1.uncertainty, u1.precision, 0), 99, 0), 1);
-	maxu2 = addRelToUTCDatetime(u2,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	minu2 = subtractRelFromUTCDatetime(u2,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
+	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(u2.tai, u2.precision, u2.uncertainty);
 	return !bothValidUTCDatetimes(u1, u2) ||
-		isLessTicks(maxu1.tai, minu2.tai) || isLessTicks(maxu2.tai, minu1.tai);
+		isLessTicks(r1.maximum, r2.minimum) || isLessTicks(r2.maximum, r1.minimum);
 }
 
 // =="'
 int isEqualRangeUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	// Define equal ranges as equality of minimum and maximum values.
-	UTCDatetime maxu1, minu1, maxu2, minu2;
-	maxu1 = addRelToUTCDatetime(u1,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u1.uncertainty, u1.precision, 0), 99, 0), 1);
-	minu1 = subtractRelFromUTCDatetime(u1,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u1.uncertainty, u1.precision, 0), 99, 0), 1);
-	maxu2 = addRelToUTCDatetime(u2,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	minu2 = subtractRelFromUTCDatetime(u2,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	return bothValidUTCDatetimes(u1, u2) && isEqualTicks(maxu1.tai, maxu2.tai) && isEqualTicks(minu1.tai, minu2.tai);
+	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(u2.tai, u2.precision, u2.uncertainty);
+	return bothValidUTCDatetimes(u1, u2) && isEqualTicks(r1.maximum, r2.maximum) &&
+		isEqualTicks(r1.minimum, r2.minimum);
 }
 
 // !="'
@@ -7086,17 +7071,8 @@ int isNotEqualRangeUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 int mustBeGreaterUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	// Define must be greater as minimum value of u1 > maximum value of u2
-	UTCDatetime minu1, maxu2, z1;
-	TAIRelDatetime t1;
-	t1 = createTAIRelDatetimeFromSecondFrac(0., 99, 0);
-	z1 = subtractRelFromUTCDatetime(u1, t1, 0);
-	minu1 = subtractRelFromUTCDatetime(u1,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u1.uncertainty, u1.precision, 0), 99, 0), 1);
-	maxu2 = addRelToUTCDatetime(u2,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	return bothValidUTCDatetimes(u1, u2) && isGreaterTicks(minu1.tai, maxu2.tai);
+	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(u2.tai, u2.precision, u2.uncertainty);
+	return bothValidUTCDatetimes(u1, u2) && isGreaterTicks(r1.minimum, r2.maximum);
 }
 
 // <="
@@ -7121,15 +7097,9 @@ int isLessOrEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 // >"
 int canBeGreaterUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Define can be greater as maxu1 > minu2
-	UTCDatetime maxu1, minu2;
-	maxu1 = addRelToUTCDatetime(u1,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u1.uncertainty, u1.precision, 0), 99, 0), 1);
-	minu2 = subtractRelFromUTCDatetime(u2,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	return bothValidUTCDatetimes(u1, u2) && isGreaterTicks(maxu1.tai, minu2.tai);
+	// Define can be greater as maximum value of u1 > minimum value of u2
+	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(u2.tai, u2.precision, u2.uncertainty);
+	return bothValidUTCDatetimes(u1, u2) && isGreaterTicks(r1.maximum, r2.minimum);
 }
 
 // <=
@@ -7142,15 +7112,9 @@ int mustBeLessOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 // <
 int mustBeLessUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Define must be less as maxu1 < minu2
-	UTCDatetime maxu1, minu2;
-	maxu1 = addRelToUTCDatetime(u1,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u1.uncertainty, u1.precision, 0), 99, 0), 1);
-	minu2 = subtractRelFromUTCDatetime(u2,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	return bothValidUTCDatetimes(u1, u2) && isLessTicks(maxu1.tai, minu2.tai);
+	// Define must be less as maximum value of u1 < minimum value of u2
+	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(u2.tai, u2.precision, u2.uncertainty);
+	return bothValidUTCDatetimes(u1, u2) && isLessTicks(r1.maximum, r2.minimum);
 }
 
 // >="
@@ -7175,15 +7139,9 @@ int isGreaterOrEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 // <"
 int canBeLessUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Define can be less as minu1 < maxu2
-	UTCDatetime minu1, maxu2;
-	minu1 = subtractRelFromUTCDatetime(u1,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u1.uncertainty, u1.precision, 0), 99, 0), 1);
-	maxu2 = addRelToUTCDatetime(u2,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	return bothValidUTCDatetimes(u1, u2) && isLessTicks(minu1.tai, maxu2.tai);
+	// Define can be less as minimum value of u1 < maximum value of u2
+	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(u2.tai, u2.precision, u2.uncertainty);
+	return bothValidUTCDatetimes(u1, u2) && isLessTicks(r1.minimum, r2.maximum);
 }
 
 // >=

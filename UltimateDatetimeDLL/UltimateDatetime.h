@@ -401,6 +401,13 @@ typedef struct
 						*/
 } UTCDatetime;
 
+typedef struct
+{
+	/* The range of a datetime with an uncertainty */
+	TAITicks minimum;
+	TAITicks maximum;
+} TickRange;
+
 typedef struct {
 	/* The coordinates of a date*/
 	int8_t gigayear; // Gigayear of the date - maximum value is 100, minimum is -13
@@ -1064,6 +1071,9 @@ DLLExport RelCalCoords createRelCalCoords(uint8_t gigayears, uint32_t years, uin
 DLLExport UncertainDouble createUncertainDouble(double ivalue, double iprecision, double iuncertainty);
 
 // UTCDatetime comparison functions
+// The range of ticks of a datetime with a precision and uncertainty
+DLLExport TickRange uncertaintyRange(TAITicks tai, int8_t precision, int8_t uncertainty);
+
 DLLExport int mustEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
 DLLExport int mayNotEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
 DLLExport int isEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2);

@@ -236,6 +236,51 @@ push!(code,CodeFragment("Arithmetic is calendar aware.", :(lccsw - lccj)))
 push!(code,CodeFragment("When last we checked, the Gregorian calendar was 10 days ahead of the Julian calendar.",
     :(lccg = LocalCalCoordsDT(3, 10, 1712, "America/New_York", 2; cal=0, h=10))))
 push!(code,CodeFragment("What the heck???", :(lccg - lccj)))
+# Demonstrate LocalDatetime
+push!(code,CodeFragment("A LocalDatetime combines a time zone with a precision and uncertainty.  A meeting in New York, to the nearest minute.",
+    :(meet = LocalDatetime(7, 23, 2019, "America/New_York"; h=10, p=1, u=1))))
+push!(code,CodeFragment("What time is the meeting in London?",
+    :(translate(meet, tz="Europe/London"))))
+push!(code,CodeFragment("And in Kathmandu, which is 5 hours and 45 minutes ahead of UTC?",
+    :(translate(meet, tz="Asia/Kathmandu"))))
+push!(code,CodeFragment("It can be converted to a UTCDatetime.",
+    :(UTCDatetime(meet))))
+push!(code,CodeFragment("All of that information only requires 48 bytes.",
+    :(sizeof(meet))))
+push!(code,CodeFragment("A flight leaves New York in the evening...",
+    :(depart = LocalDatetime(7, 23, 2019, "America/New_York"; h=19, min=30, p=1, u=5))))
+push!(code,CodeFragment("... and arrives in London the next morning.",
+    :(arrive = LocalDatetime(7, 24, 2019, "Europe/London"; h=7, min=35, p=1, u=5))))
+push!(code,CodeFragment("How long was the flight?  The time zones and the uncertainties are both considered.",
+    :(arrive - depart)))
+push!(code,CodeFragment("A day does not always have 24 hours.  Begin at noon on the day before clocks go back in 2019.",
+    :(noon = LocalDatetime(11, 2, 2019, "America/New_York"; h=12, p=1, u=1))))
+push!(code,CodeFragment("24 hours later, it is only 11:00.",
+    :(noon + TAIRelDatetime(d=1))))
+push!(code,CodeFragment("1:30 occurs twice that night.  This is the first one...",
+    :(first130 = LocalDatetime(11, 3, 2019, "America/New_York"; h=1, min=30, ba=1))))
+push!(code,CodeFragment("... and this is the second one.",
+    :(second130 = LocalDatetime(11, 3, 2019, "America/New_York"; h=1, min=30, ba=2))))
+push!(code,CodeFragment("The first is before the second...",
+    :(first130 < second130)))
+push!(code,CodeFragment("... by an hour.",
+    :(second130 - first130)))
+push!(code,CodeFragment("A day is a range of time, which depends on the time zone.  July 4th in Tokyo...",
+    :(tokyo4 = LocalDatetime(7, 4, 2019, "Asia/Tokyo"; p=3, u=1))))
+push!(code,CodeFragment("... begins while it is still July 3rd in New York.",
+    :(translate(tokyo4, tz="America/New_York"))))
+push!(code,CodeFragment("Compare a day in New York to a time in Paris.",
+    :(ny4 = LocalDatetime(7, 4, 2019, "America/New_York"; p=3, u=1))))
+push!(code,CodeFragment("The time in Paris.",
+    :(paris = LocalDatetime(7, 4, 2019, "Europe/Paris"; h=15, p=0, u=1))))
+push!(code,CodeFragment("They may be equal, since the time is within the range of the day...",
+    :(ny4 ==″ paris)))
+push!(code,CodeFragment("... but do not have to be.",
+    :(ny4 == paris)))
+push!(code,CodeFragment("It cannot be said that the day must be before the time...",
+    :(ny4 < paris)))
+push!(code,CodeFragment("... only that it can be.",
+    :(ny4 <″ paris)))
 # Investigate the early atomic period
 push!(code,CodeFragment("Let's take a deeper look at atomic time.  Create a datetime in the early atomic period.",
     :(lcce1 = LocalCalCoordsDT(6, 15, 1959, "America/New_York", 2; h=5, min=3))))

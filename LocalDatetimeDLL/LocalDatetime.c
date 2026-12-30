@@ -5856,6 +5856,138 @@ LocalDatetime translateLocalDatetime(LocalDatetime ldt, const char timezone[], u
 		getFutureAdjust(ldt.tzFields));
 }
 
+static UTCDatetime comparableUTCDatetime(LocalDatetime ldt)
+{
+	// Create a UTCDatetime with only the fields required by the comparison and subtraction functions,
+	//	since it is not necessary to compute the calendar fields
+	UTCDatetime utc = { 0 };
+	utc.tai = ldt.tai;
+	utc.precision = ldt.precision;
+	utc.uncertainty = ldt.uncertainty;
+	utc.taiInit = ldt.ldtInit;
+	return utc;
+}
+
+// LocalDatetime comparison functions
+//	These compare instants in time, so the time zones, frames and calendars can be different.
+//	See the UTCDatetime functions for the definitions.
+int mustEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return mustEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int mayNotEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return mayNotEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int isEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return isEqualMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int isNotEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return isNotEqualMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int canEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return canEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int cannotEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return cannotEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int isEqualRangeLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return isEqualRangeUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int isNotEqualRangeLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return isNotEqualRangeUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int mustBeGreaterLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return mustBeGreaterUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int mayBeLessOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return mayBeLessOrEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int isGreaterMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return isGreaterMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int isLessOrEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return isLessOrEqualMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int canBeGreaterLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return canBeGreaterUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int mustBeLessOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return mustBeLessOrEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int mustBeLessLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return mustBeLessUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int mayBeGreaterOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return mayBeGreaterOrEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int isLessMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return isLessMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int isGreaterOrEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return isGreaterOrEqualMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int canBeLessLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return canBeLessUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int mustBeGreaterOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return mustBeGreaterOrEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+
+TAIRelDatetime diffLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	// Subtract LocalDatetimes and return a TAIRelDatetime
+	return diffUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+
+static LocalDatetime createLocalDatetimeFromSum(LocalDatetime u1, TAITicks tai, TAIRelDatetime re1, uint8_t futureAdjust)
+{
+	// Create the result of adding or subtracting a relative datetime
+	//	The time zone, frame and calendar are unchanged.  The result is not adjusted for the precision,
+	//	  since a period of time, such as 1 day, does not always end at the same local time it began.
+	UTCDatetime utc = deriveUTCDatetime(tai, 99, 0, futureAdjust);
+	PrecisionUncertainty pu = addPrecisionUncertainty(u1.precision, u1.uncertainty, 0,
+		re1.precision, re1.uncertainty, 1);
+	utc.precision = pu.precision;
+	utc.uncertainty = pu.uncertainty;
+	return createLocalDatetimeFromUTCDatetime(utc, getLDTTimeZoneName(u1), getFrame(u1.tzFields), u1.calendar,
+		futureAdjust);
+}
+
+LocalDatetime addRelToLocalDatetime(LocalDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust)
+{
+	// Add a TAI relative datetime to a LocalDatetime and return a LocalDatetime
+	if (u1.ldtInit != 0) return u1;
+	if (re1.relInit != 0) return invalidLocalDatetime(InvalidDatetime);
+	return createLocalDatetimeFromSum(u1, addRelTicksToTicks(u1.tai, re1.relTicks), re1, futureAdjust);
+}
+
+LocalDatetime subtractRelFromLocalDatetime(LocalDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust)
+{
+	// Subtract a TAI relative datetime from a LocalDatetime and return a LocalDatetime
+	if (u1.ldtInit != 0) return u1;
+	if (re1.relInit != 0) return invalidLocalDatetime(InvalidDatetime);
+	return createLocalDatetimeFromSum(u1, subtractRelTicksFromTicks(u1.tai, re1.relTicks), re1, futureAdjust);
+}
+
 const char * asStringLocalDatetime(LocalDatetime ldt, char stringLDT[])
 {
 	// Format a LocalDatetime as a readable string
