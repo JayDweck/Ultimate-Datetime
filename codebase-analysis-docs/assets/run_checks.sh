@@ -23,7 +23,7 @@ MINGW*|MSYS*)
 		cl -nologo -O2 -w -I. "$assets/$1.c" "-Fo$work/" "-Fe$work/$1.exe" -link x64/Release/UltimateDatetimeDLL.lib x64/Release/LocalDatetimeDLL.lib > $work/$1.log ||
 			{ cat $work/$1.log; exit 1; }
 	}
-	PATH="$root/x64/Release:$PATH"
+	cp x64/Release/UltimateDatetimeDLL.dll x64/Release/LocalDatetimeDLL.dll $work/
 	;;
 *)
 	compile() {
