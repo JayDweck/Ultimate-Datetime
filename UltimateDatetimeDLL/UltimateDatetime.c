@@ -2404,7 +2404,7 @@ char * sprintfDays (uint32_t gigaDays, uint32_t days)
 	{
 		// gigaDays is non-zero, and may be between 1 and 5 digits
 		//	Use sprintfComma to copy gigaDays into the buffer
-		n = sprintf_s(buffer+loc, 20-loc, "%s", sprintfComma(gigaDays));
+		n = sprintf_s(buffer+loc, (int)sizeof(buffer)-loc, "%s", sprintfComma(gigaDays));
 		loc += n;
 		// Insert a comma
 		buffer[loc] = ',';
@@ -2424,7 +2424,7 @@ char * sprintfDays (uint32_t gigaDays, uint32_t days)
 	else
 	{
 		// Insert commas in days
-		n = sprintf_s(buffer+loc, 20-loc, "%s", sprintfComma(days));
+		n = sprintf_s(buffer+loc, (int)sizeof(buffer)-loc, "%s", sprintfComma(days));
 		loc += n;
 	}
 	return buffer;

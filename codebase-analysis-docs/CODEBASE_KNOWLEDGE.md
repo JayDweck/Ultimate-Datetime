@@ -2,7 +2,7 @@
 
 Written 2026-12-29 from the Git repository `Ultimate-Datetime`, branch `master`, commit `21fbeaa` (29 Nov 2019). Paths and line numbers refer to that commit. This replaces the earlier analysis of the September 2018 zip.
 
-**Status, 2026-12-29:** defects 5.0 to 5.7, 5.8 to 5.11, 5.13, 5.14, 5.17 to 5.21, 5.23 to 5.25 and 5.27 are fixed on `fix-date-conversions` and the DLLs in `x64/Debug` are rebuilt from it. They are committed on the local branch `fix-date-conversions`, not pushed. The descriptions below record commit `21fbeaa` as it was.
+**Status, 2026-12-30:** every defect in section 5 marked fixed, and the time zone and Julia speed work, is in `master` on GitHub (pull requests #2 and #3). The descriptions below record commit `21fbeaa` as it was.
 
 **Confirmed** means reproduced by running the C code (VS 2022) or the Julia code (Julia 1.13.6). **From reading** means it was not run.
 
@@ -13,11 +13,11 @@ A C library with a Julia front end for representing any instant from the Big Ban
 | Area | State |
 |---|---|
 | Date to ticks, Gregorian input | Correct in every case checked |
-| Ticks to date | Two bugs (5.1, 5.2), fixed on `fix-date-conversions` |
-| Julian/Gregorian conversion | Two bugs (5.3, 5.4), fixed on `fix-date-conversions` |
+| Ticks to date | Two bugs (5.1, 5.2), fixed |
+| Julian/Gregorian conversion | Two bugs (5.3, 5.4), fixed |
 | Uncertainty comparisons for `UTCDatetime` | New since 2018; correct in the cases checked |
 | Leap seconds with a fraction | Fixed in July 2019; all 27 confirmed |
-| **Julia `UTCDatetime` constructor** | **Often returns wrong values (5.0)**; fix applied on `fix-date-conversions` |
+| **Julia `UTCDatetime` constructor** | Often returned wrong values (5.0); fixed |
 | Local time zones and local arithmetic | Fixed and updated to IANA 2026f; matches IANA's rules at every change checked |
 | 1961-1971 UTC | Exact USNO formula, including the jumps (5.12) |
 | Packed `LocalDatetime` | Works in C and Julia, including adjusting stored values after new leap seconds or zone rules (section 6) |
@@ -62,7 +62,7 @@ flowchart TD
 | `Julia Integration/TZFileReader.jl` | 1,189 | Generates the two zone headers |
 | `Documents/` | | Design notes and task lists |
 
-`UltimateDT - Saved.jl`, `JuliaCon 2019 Demonstration - Saved.jl` and `LocalDatetimeSave.*` look like backup copies that Git makes unnecessary.
+The backup copies `UltimateDT - Saved.jl`, `JuliaCon 2019 Demonstration - Saved.jl` and `LocalDatetimeSave.*` were removed on 2026-12-30. They are still in the Git history.
 
 ## 4. Core concepts
 
@@ -104,11 +104,11 @@ flowchart TD
 - Country calendars such as 19180131 cannot be passed at all; they raise `InexactError`.
 - Defect 5.6 hides the problem, because it lets the garbage calendar code through.
 
-The fix is `assets/julia-calendar-type.patch` (five lines). **Applied to the working copy on 2026-12-29.** Line numbers above refer to commit `21fbeaa`.
+The fix is `assets/julia-calendar-type.patch` (five lines). **Applied on 2026-12-29.** Line numbers above refer to commit `21fbeaa`.
 
 ### C date conversions
 
-All of 5.1 to 5.4 also exist in the September 2018 code. **Fixed in the working copy on 2026-12-29.** The same changes are in `assets/suggested-fixes.patch`.
+All of 5.1 to 5.4 also exist in the September 2018 code. **Fixed on 2026-12-29.** The same changes are in `assets/suggested-fixes.patch`.
 
 ### Wrong dates, silently
 
@@ -200,8 +200,9 @@ Checked with 240,000 times, half close to the jumps: all were within 1 attosecon
 
 - **5.13 (fixed: declarations removed)** `isEqualUTCDatetimes`, `isGreaterUTCDatetimes` and four similar functions are still declared (`UltimateDatetime.h:1089-1094`) but now commented out, so C code that calls them will not link. Use the `...Midpoint...` versions, which do the same comparison (from reading).
 - **5.14 (fixed: `offsetCalCoords` added, `Base.abs` imported)** `UltimateDT.jl:1049` calls `offsetCalCoords`, which the DLL does not export, so `CalCoords + UTCOffset` fails (confirmed). It is the only missing function. `abs(UTCOffset)` also fails, because the module does not import `Base.abs` (confirmed).
-- **5.15 (fixed)** Julia files had hard-coded paths. `UltimateDT.jl` now looks for the libraries in its own project folder first: on Windows, `x64/Release`, or `x64/Debug` if it is newer or the only one; on Linux and macOS, `build`. The demo loads the `UltimateDT.jl` beside it, except for the "- Saved" copy. The code still depends on the `Nullables` package, and there is no `Project.toml`.
+- **5.15 (fixed)** Julia files had hard-coded paths. `UltimateDT.jl` now looks for the libraries in its own project folder first: on Windows, `x64/Release`, or `x64/Debug` if it is newer or the only one; on Linux and macOS, `build`. The demo loads the `UltimateDT.jl` beside it. The code still depends on the `Nullables` package, and there is no `Project.toml`.
 - **5.16 (fixed)** The Linux and macOS build did not compile: `__attribute__` was misspelled in an invalid declaration, and `strcpy_s` and `strnlen_s` only exist on Windows. There was also no build file for Linux.
+- **5.29 (fixed)** `sprintfDays` told `sprintf_s` that its 19-byte buffer had 20 bytes. The text always fit, so results were right, but Ubuntu and macOS check the size and stopped the program whenever a `TAIRelDatetime` was formatted. Found by the first run on GitHub.
 - **5.17 (fixed)** The Visual Studio solution maps the x64 **Release** configuration to **Debug**, so a Release build produces Debug DLLs (from reading).
 
 ## 6. Building and testing
@@ -260,6 +261,18 @@ The period and segment searches compare dates with `isBeforeCoords`, which requi
 
 `compare_time_zone_versions.c` writes results that must not change between two builds. It gave the same output before and after each step of this work for 3,960,000 cases in all 440 zones. `check_time_zone_threads.c` found no differences with 16 threads.
 
+### Automatic tests
+
+`.github/workflows/test.yml` runs on GitHub after every push, on Windows x64, Linux x64 and ARM, and macOS Intel and Apple silicon. Each one builds the library, then runs the C tests, `assets/run_checks.sh`, the Julia tests and the JuliaCon demo. A last job requires the check results to be the same on every platform.
+
+To run the Windows part on your own computer, close any Julia session that uses the library, then:
+
+    codebase-analysis-docs\assets\test_windows.bat build\checks.txt
+
+On Linux or macOS, run `sh build.sh test`, then `sh codebase-analysis-docs/assets/run_checks.sh build/checks.txt`.
+
+On 2026-12-30 the Windows steps passed on a local computer: 791 C tests, all 7 check programs, 358 Julia tests and the demo. The first run on GitHub passed on Windows and found defect 5.29 on Linux and macOS. With that fixed, commit `159e484` passed everything on all five platforms, with Julia 1.13.6 (and 1.10.14 on Linux x64), and the check results were identical.
+
 ### Linux and macOS
 
 `sh build.sh` builds the libraries and the test program in `build/`, and `sh build.sh test` also runs the C tests. It needs only a C compiler. The Julia scripts then find the libraries there.
@@ -267,7 +280,7 @@ The period and segment searches compare dates with `isBeforeCoords`, which requi
 | Platform | Checked |
 |---|---|
 | Linux x64 (Debian 12, gcc 12.2, in an emulator) | Built with `build.sh`; 777 of 777 C tests pass, with output identical to Windows; all 351 Julia tests pass and the JuliaCon demo runs (Julia 1.10.4) |
-| Linux ARM, macOS Intel and Apple silicon | Compile and link, using Zig from Windows. **Not run** |
+| Linux x64 and ARM (Ubuntu 24.04), macOS 26 Intel and Apple silicon | On GitHub, 2026-12-30: 791 of 791 C tests, all 7 check programs, all 358 Julia tests and the JuliaCon demo pass |
 
 The Xcode projects were not changed or tried. They use the same source files, so the compile errors above are fixed for them too.
 
@@ -276,9 +289,9 @@ The Xcode projects were not changed or tried. They use the same source files, so
 From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seconds. The local check exercises only conversion and return, not whether zone rules are right.
 
 **Why the suite misses these bugs.**
-- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. The branch adds 100 tests, including some for zone rules.
-- Line 668 of `datetimetest.input` is the 31 December bug. It is marked `Fail`, meaning "pass if the answer differs from 2436204". The library answers 2436582, the correct answer is 2436217, and both count as a pass. The working copy now expects 2436217, and `datetimetest.output` is updated to match.
-- The stored `timezoneperiods.output` is out of date, but only in "+/- 10 milliseconds" text that is no longer printed.
+- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. 100 tests were added since, including some for zone rules.
+- Line 668 of `datetimetest.input` is the 31 December bug. It is marked `Fail`, meaning "pass if the answer differs from 2436204". The library answers 2436582, the correct answer is 2436217, and both count as a pass. The test now expects 2436217, and `datetimetest.output` is updated to match.
+- The stored `timezoneperiods.output` was out of date at that commit. It now matches, and the automatic tests compare it.
 
 ### Time zone data
 
@@ -392,17 +405,16 @@ Checked with random values from the Big Bang to the year 87 billion on 6 calenda
 
 ## 8. Recommended order
 
-1. Review and merge `fix-date-conversions`.
-2. Add tests for the dates in section 5, then for zones and local arithmetic.
-3. Update the time zone data when IANA makes a release that matters to you (section 6).
+1. Merge the automatic tests (section 6) into `master`.
+2. Update the time zone data when IANA makes a release that matters to you (section 6).
 
 ## 9. Limits
 
-The 32-bit tick build was not tried, and nothing was run on macOS. Formatting, uncertain-number arithmetic and the zone-table builder were only skimmed. Zone results were compared with a separate implementation, not with IANA's own compiler.
+The 32-bit tick build and the Xcode projects were not tried. Formatting, uncertain-number arithmetic and the zone-table builder were only skimmed. Zone results were compared with a separate implementation, not with IANA's own compiler.
 
 ## Assets
 
 - `architecture.mmd`, `local-to-ticks.mmd`: diagram sources
 - `suggested-fixes.patch`: fixes 5.1 to 5.4 and the dormant sign bug; apply with `git apply`
 - `julia-calendar-type.patch`: fix for 5.0; apply with `git apply`
-- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`, `check_adjust_utc_save.c`, `check_adjust_utc_load.c`, `check_adjust_utc_expected.py`, `check_relcal.c`, `check_relcal_expected.py`, `check_relcal_datetimes.c`, `check_early_utc.c`, `check_early_utc_expected.py`, `check_early_atomic.c`, `check_early_atomic_expected.py`, `check_far_calendars.c`, `compare_time_zone_versions.c`, `check_time_zone_threads.c`, `benchmark.c`, `benchmark.jl`: the checks above. For each set of three `adjust` checks, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries
+- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`, `check_adjust_utc_save.c`, `check_adjust_utc_load.c`, `check_adjust_utc_expected.py`, `check_relcal.c`, `check_relcal_expected.py`, `check_relcal_datetimes.c`, `check_early_utc.c`, `check_early_utc_expected.py`, `check_early_atomic.c`, `check_early_atomic_expected.py`, `check_far_calendars.c`, `compare_time_zone_versions.c`, `check_time_zone_threads.c`, `benchmark.c`, `benchmark.jl`: the checks above. `run_checks.sh` runs the seven that need no other files, and `test_windows.bat` builds and tests on Windows. For each set of three `adjust` checks, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries

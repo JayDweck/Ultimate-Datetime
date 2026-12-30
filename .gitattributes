@@ -61,3 +61,7 @@
 #*.PDF   diff=astextplain
 #*.rtf   diff=astextplain
 #*.RTF   diff=astextplain
+
+# Scripts for sh must not have Windows line endings
+*.sh text eol=lf
+*.bat text eol=crlf
