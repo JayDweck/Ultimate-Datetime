@@ -1,0 +1,38 @@
+<UserControl x:Class="UltimateDatetimeDemo.Pages.TourPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="clr-namespace:UltimateDatetimeDemo.Controls" PreviewKeyDown="KeyPressed">
+  <DockPanel>
+    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Heading}" Text="Guided tour" />
+    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Intro}" Text="Each step runs the C# code that it shows.  Use the buttons, or Page Up and Page Down." />
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="300" />
+        <ColumnDefinition Width="20" />
+        <ColumnDefinition />
+      </Grid.ColumnDefinitions>
+      <ListBox x:Name="List" BorderBrush="{StaticResource Line}" SelectionChanged="StepSelected" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+      <DockPanel Grid.Column="2">
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+          <TextBlock x:Name="Position" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{StaticResource Muted}" />
+          <StackPanel Orientation="Horizontal">
+            <Button x:Name="Back" Content="Back" Width="90" Click="GoBack" />
+            <Button x:Name="Next" Content="Next" Width="90" Style="{StaticResource Primary}" Click="GoNext" />
+          </StackPanel>
+        </DockPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel>
+            <TextBlock x:Name="Chapter" Foreground="{StaticResource Accent}" FontWeight="SemiBold" />
+            <TextBlock x:Name="Description" FontSize="20" TextWrapping="Wrap" Foreground="{StaticResource Ink}" Margin="0,4,0,16" />
+            <Border Background="{StaticResource Ink}" CornerRadius="8" Padding="18,14">
+              <TextBlock x:Name="Code" FontFamily="Consolas" FontSize="15" Foreground="#E6EDF7" TextWrapping="Wrap" />
+            </Border>
+            <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+              <StackPanel>
+                <TextBlock x:Name="ResultLabel" Style="{StaticResource Label}" />
+                <TextBlock x:Name="Result" Style="{StaticResource Result}" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
+    </Grid>
+  </DockPanel>
+</UserControl>

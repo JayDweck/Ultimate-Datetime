@@ -9,6 +9,18 @@ var meet = new LocalDatetime("America/New_York", 2019, 7, 23, 10, precision: Pre
 Console.WriteLine(meet.ToZone("Asia/Kathmandu")); // 23-Jul-2019 19:45 ± 1 minute Asia/Kathmandu
 ```
 
+## Demonstration
+
+`Demo` is a Windows program that shows what the library can do. It has a guided tour, and pages for time zones, arithmetic, uncertainty, calendars, leap seconds and a timeline from the oldest stars to the year 100 billion.
+
+```sh
+dotnet run --project csharp/Demo -c Release
+```
+
+![The time zones page, with a clock for each city](Demo/picture.png)
+
+## Documentation and tests
+
 Chapter 13 of [MANUAL.md](../MANUAL.md) says how to use it. To run the tests:
 
 ```sh

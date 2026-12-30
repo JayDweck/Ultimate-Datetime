@@ -140,6 +140,8 @@ For many dates at once, `ultimate_datetime.arrays` works on [whole NumPy arrays]
 | C# and other .NET languages | [csharp/UltimateDatetime](csharp/README.md) | [Chapter 13](MANUAL.md#13-c) |
 | R | [r/](r/README.md): `install.packages("./r", repos = NULL, type = "source")` | [Chapter 16](MANUAL.md#16-r) |
 
+On Windows, `dotnet run --project csharp/Demo -c Release` starts a [demonstration](csharp/README.md#demonstration) with clocks, calendars and a timeline.
+
 In these three and in [Python](MANUAL.md#15-python), `==` means the same value, and the uncertain comparisons are functions, such as `a.can_equal(b)`.
 
 ## Main types

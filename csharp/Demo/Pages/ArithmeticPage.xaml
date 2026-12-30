@@ -1,0 +1,60 @@
+<UserControl x:Class="UltimateDatetimeDemo.Pages.ArithmeticPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="clr-namespace:UltimateDatetimeDemo.Controls">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel>
+      <TextBlock Style="{StaticResource Heading}" Text="Arithmetic" />
+      <TextBlock Style="{StaticResource Intro}" Text="A day can mean exactly 24 hours, or the same time tomorrow.  They are different when the clocks change, so they are different types." />
+      <Border Style="{StaticResource Card}">
+        <StackPanel>
+          <TextBlock Style="{StaticResource Subheading}" Text="Start" />
+          <c:TimeEditor x:Name="Start" />
+          <WrapPanel Margin="0,4,0,-8">
+            <Button Content="The clocks go back" Click="ShowClocks" />
+            <Button Content="The end of January" Click="ShowMonth" />
+            <Button Content="A leap second" Click="ShowLeap" />
+            <Button Content="Rome changes calendar" Click="ShowRome" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+      <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+        <StackPanel>
+          <TextBlock Style="{StaticResource Subheading}" Text="Add a length of time" />
+          <WrapPanel>
+            <TextBox x:Name="Amount" Width="70" Text="1" Margin="0,0,6,8" />
+            <ComboBox x:Name="Unit" Width="110" Margin="0,0,18,8" />
+            <TextBlock Text="If the month is too short:" VerticalAlignment="Center" Margin="0,0,8,8" />
+            <RadioButton x:Name="LastDay" Content="Use its last day" IsChecked="True" VerticalAlignment="Center" Margin="0,0,12,8" />
+            <RadioButton x:Name="Continue" Content="Continue in the next month" VerticalAlignment="Center" Margin="0,0,0,8" />
+          </WrapPanel>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="14" /><ColumnDefinition /></Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock Style="{StaticResource Label}" Text="Exact length (TAIRelDatetime)" />
+              <TextBlock x:Name="Exact" Style="{StaticResource Result}" />
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <TextBlock Style="{StaticResource Label}" Text="Period on the calendar (RelCalCoords)" />
+              <TextBlock x:Name="Period" Style="{StaticResource Result}" Foreground="{StaticResource Second}" />
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+      </Border>
+      <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+        <StackPanel>
+          <TextBlock Style="{StaticResource Subheading}" Text="Time between the start and this" />
+          <c:TimeEditor x:Name="End" />
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="14" /><ColumnDefinition /></Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock Style="{StaticResource Label}" Text="Exact length" />
+              <TextBlock x:Name="ExactBetween" Style="{StaticResource Result}" />
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <TextBlock Style="{StaticResource Label}" Text="On the calendar, between the local dates and times" />
+              <TextBlock x:Name="PeriodBetween" Style="{StaticResource Result}" Foreground="{StaticResource Second}" />
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

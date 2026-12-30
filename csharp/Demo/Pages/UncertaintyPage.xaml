@@ -1,0 +1,31 @@
+<UserControl x:Class="UltimateDatetimeDemo.Pages.UncertaintyPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="clr-namespace:UltimateDatetimeDemo.Controls">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel>
+      <TextBlock Style="{StaticResource Heading}" Text="Uncertainty" />
+      <TextBlock Style="{StaticResource Intro}" Text="Is one time before another?  If they are uncertain, the answer may be yes, no or perhaps.  So there are 20 comparisons, in place of the usual 6." />
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="14" /><ColumnDefinition /></Grid.ColumnDefinitions>
+        <Border Style="{StaticResource Card}">
+          <StackPanel>
+            <TextBlock Style="{StaticResource Subheading}" Foreground="{StaticResource Accent}" Text="a, in UTC" />
+            <c:TimeEditor x:Name="A" ShowZone="False" />
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="2" Style="{StaticResource Card}">
+          <StackPanel>
+            <TextBlock Style="{StaticResource Subheading}" Foreground="{StaticResource Second}" Text="b, in UTC" />
+            <c:TimeEditor x:Name="B" ShowZone="False" />
+          </StackPanel>
+        </Border>
+      </Grid>
+      <WrapPanel x:Name="Examples" Margin="0,12,0,0" />
+      <Border Style="{StaticResource Card}" Margin="0,2,0,12">
+        <StackPanel>
+          <Canvas x:Name="Picture" Height="102" SizeChanged="PictureSized" ClipToBounds="True" />
+          <TextBlock x:Name="Message" Visibility="Collapsed" Foreground="{StaticResource Wrong}" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+      <UniformGrid x:Name="Comparisons" Columns="2" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

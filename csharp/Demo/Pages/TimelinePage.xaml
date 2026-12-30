@@ -1,0 +1,25 @@
+<UserControl x:Class="UltimateDatetimeDemo.Pages.TimelinePage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="clr-namespace:UltimateDatetimeDemo.Controls">
+  <DockPanel>
+    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Heading}" Text="Timeline" />
+    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Intro}" Text="One type holds a moment in 1969 and the age of the Earth, each with its own precision.  Equal steps along the line are each 10 times further from today.  Select an event." />
+    <Border DockPanel.Dock="Bottom" Style="{StaticResource Card}" Margin="0,14,0,0">
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="20" /><ColumnDefinition /></Grid.ColumnDefinitions>
+        <StackPanel>
+          <TextBlock x:Name="Title" Style="{StaticResource Subheading}" Margin="0,0,0,2" />
+          <TextBlock x:Name="When" Style="{StaticResource Result}" />
+          <TextBlock x:Name="CodeText" FontFamily="Consolas" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,10,0,0" />
+        </StackPanel>
+        <StackPanel Grid.Column="2">
+          <TextBlock x:Name="DistanceLabel" Style="{StaticResource Label}" />
+          <TextBlock x:Name="Distance" Style="{StaticResource Result}" FontSize="16" Foreground="{StaticResource Ink}" />
+          <TextBlock x:Name="AtomicLabel" Style="{StaticResource Label}" Text="Attoseconds since the Big Bang, as the library stores it" Margin="0,10,0,3" />
+          <TextBlock x:Name="Atomic" FontFamily="Consolas" TextWrapping="Wrap" />
+        </StackPanel>
+      </Grid>
+    </Border>
+    <Border Style="{StaticResource Card}">
+      <Canvas x:Name="Picture" SizeChanged="PictureSized" ClipToBounds="True" />
+    </Border>
+  </DockPanel>
+</UserControl>

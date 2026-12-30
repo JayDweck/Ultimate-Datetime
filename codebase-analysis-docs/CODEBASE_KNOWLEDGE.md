@@ -435,6 +435,8 @@ Checked with random values from the Big Bang to the year 87 billion on 6 calenda
 
 All follow the design of the Python package.
 
+`csharp/Demo` is a WPF program for Windows. `UltimateDatetimeDemo.exe --pictures FOLDER` presses every button and saves a picture of each result, without showing a window; GitHub runs this. In `Tour.cs`, the compiler supplies the text of each step's code, so the text always matches what runs.
+
 | Language | Files | Structures | Tests |
 |---|---|---|---|
 | C++ | `cpp/ultimate_datetime.hpp` | Declared again in namespace `c`, so that no C macros reach the user's program. The tests check every field against the C headers: see `tests/layout.inc`. | `cpp/tests`, with CMake |

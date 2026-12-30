@@ -1,0 +1,37 @@
+<UserControl x:Class="UltimateDatetimeDemo.Pages.CalendarsPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="clr-namespace:UltimateDatetimeDemo.Controls">
+  <DockPanel>
+    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Heading}" Text="Calendars" />
+    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Intro}" Text="Countries changed from the Julian to the Gregorian calendar at different times, and skipped some days when they did.  Select a day to see it on every calendar." />
+    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+      <Button Content="Rome, October 1582" Click="ShowRome" />
+      <Button Content="Britain, September 1752" Click="ShowBritain" />
+      <Button Content="Sweden, February 1712" Click="ShowSweden" />
+      <Button Content="Russia, February 1918" Click="ShowRussia" />
+      <Button Content="Greece, February 1923" Click="ShowGreece" />
+    </WrapPanel>
+    <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="3*" /><ColumnDefinition Width="18" /><ColumnDefinition Width="2*" /></Grid.ColumnDefinitions>
+      <Border Style="{StaticResource Card}">
+        <DockPanel>
+          <DockPanel DockPanel.Dock="Top" LastChildFill="False" Margin="0,0,0,8">
+            <Button Content="‹" ToolTip="The month before" Click="GoBack" />
+            <TextBox x:Name="Year" Width="76" Margin="0,0,8,8" TextChanged="Changed" />
+            <ComboBox x:Name="Month" Width="110" Margin="0,0,8,8" SelectionChanged="Changed" />
+            <Button Content="›" ToolTip="The next month" Click="GoNext" />
+            <ComboBox x:Name="Which" Width="130" Margin="8,0,0,8" SelectionChanged="Changed" DockPanel.Dock="Right" />
+          </DockPanel>
+          <TextBlock x:Name="Note" DockPanel.Dock="Bottom" Foreground="{StaticResource Second}" FontSize="14" TextWrapping="Wrap" Margin="0,8,0,0" />
+          <UniformGrid x:Name="Weekdays" DockPanel.Dock="Top" Columns="7" Margin="0,4" />
+          <UniformGrid x:Name="Days" Columns="7" VerticalAlignment="Top" />
+        </DockPanel>
+      </Border>
+      <Border Grid.Column="2" Style="{StaticResource Card}" VerticalAlignment="Top">
+        <StackPanel>
+          <TextBlock x:Name="Selected" Style="{StaticResource Result}" />
+          <TextBlock x:Name="Details" Foreground="{StaticResource Muted}" Margin="0,2,0,14" TextWrapping="Wrap" />
+          <StackPanel x:Name="Others" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</UserControl>
