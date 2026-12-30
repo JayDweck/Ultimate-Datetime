@@ -152,7 +152,7 @@ The conversion's comment says it assumes valid input, but the new arithmetic fun
 
 The generator now adds explicit 1 January entries for the first two; the rest is fixed in C.
 
-**5.26 (open) Alaska in October 1867.** Its Julian-to-Gregorian change came at the same time as its move across the date line. Ten translations on that day, on calendar 18671006, give a wrong or skipped date.
+**5.26 (fixed) Repeated local times at a calendar changeover were not marked (confirmed).** The marker for the first or second occurrence was missing, so the time could not be converted back. The check for repeated times added the zone's offset on the country calendar, which could land on a skipped day; it now uses the Gregorian calendar. It affected Alaska in October 1867, which changed calendar and crossed the date line together: 10 of the translations tried there.
 
 **5.9 Aliases (confirmed; now fixed).** `US/Eastern` is rejected. `Asia/Istanbul` works when creating a local time but fails with `translateLocalCalCoordsDT`.
 
@@ -174,7 +174,9 @@ The generator now adds explicit 1 January entries for the first two; the rest is
 - 1 March 1753 and the next few days came back as skipped February dates on the Swedish calendar.
 - Comparing or translating local times right at a changeover used skipped dates as if they were real.
 
-**5.22 (open) Calendar limits in the far future (confirmed).** Converting a Julian date after the year 4100 to a country calendar leaves it unchanged: Julian 1 Jan 5000 should become 5 Feb 5000. The largest allowed calendar code, 41000228, also gives wrong results at its own changeover. Neither affects any real country calendar before 4100.
+**5.22 (fixed) Conversions between the Julian calendar and a country calendar were wrong after March 4100 (confirmed).** The code treated all calendars as the same after the last allowed changeover, but the Julian calendar still differs: Julian 1 Jan 5000 is 5 Feb 5000. This also caused the wrong results for calendar 41000228 at its own changeover. `check_far_calendars.c` compares every pair of 12 calendars with an independent day count: 378,315 of 4,048,248 conversions were wrong before, and none after.
+
+**5.28 (fixed) `translateLocalCalCoordsDT` could be an hour off at a calendar changeover (confirmed).** If the universal time fell on a day skipped by the calendar, daylight saving was looked up for the wrong time of year. For calendar 20240228, 21:00 in New York on 28 February became 16:00 in Juneau instead of 17:00. It was found with invented changeovers; no real one tested was affected. `LocalDatetime` was not affected, as it converts through UTC.
 
 **5.27 (fixed) `UTCDatetime` comparisons with month or year uncertainty were wrong (confirmed).** The limits of each range were rounded to the precision, so May 2018 +/- 1 month was said to be before 20 May 2018. The earlier check of these comparisons used only seconds.
 
@@ -216,7 +218,7 @@ Run the test program from a folder containing `datetimetest.input`. It overwrite
 
 | Check | Original | With patch |
 |---|---|---|
-| Project suite | 691/691 | 786/786, with 95 tests added |
+| Project suite | 691/691 | 791/791, with 100 tests added |
 | Date to ticks, 1,880,047 dates | 0 wrong | 0 wrong |
 | Ticks to date, same dates | 36,459 wrong | 0 wrong |
 | Gregorian to Julian, 298,403 days, 1583-2399 | 1,845 wrong | 0 wrong |
@@ -251,7 +253,7 @@ The Xcode projects were not changed or tried. They use the same source files, so
 From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seconds. The local check exercises only conversion and return, not whether zone rules are right.
 
 **Why the suite misses these bugs.**
-- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. The branch adds 95 tests, including some for zone rules.
+- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. The branch adds 100 tests, including some for zone rules.
 - Line 668 of `datetimetest.input` is the 31 December bug. It is marked `Fail`, meaning "pass if the answer differs from 2436204". The library answers 2436582, the correct answer is 2436217, and both count as a pass. The working copy now expects 2436217, and `datetimetest.output` is updated to match.
 - The stored `timezoneperiods.output` is out of date, but only in "+/- 10 milliseconds" text that is no longer printed.
 
@@ -369,8 +371,7 @@ Checked with random values from the Big Bang to the year 87 billion on 6 calenda
 
 1. Review and merge `fix-date-conversions`.
 2. Add tests for the dates in section 5, then for zones and local arithmetic.
-3. Decide whether 5.22 matters.
-4. Update the time zone data when IANA makes a release that matters to you (section 6).
+3. Update the time zone data when IANA makes a release that matters to you (section 6).
 
 ## 9. Limits
 
@@ -381,4 +382,4 @@ The 32-bit tick build was not tried, and nothing was run on macOS. Formatting, u
 - `architecture.mmd`, `local-to-ticks.mmd`: diagram sources
 - `suggested-fixes.patch`: fixes 5.1 to 5.4 and the dormant sign bug; apply with `git apply`
 - `julia-calendar-type.patch`: fix for 5.0; apply with `git apply`
-- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`, `check_adjust_utc_save.c`, `check_adjust_utc_load.c`, `check_adjust_utc_expected.py`, `check_relcal.c`, `check_relcal_expected.py`, `check_relcal_datetimes.c`, `check_early_utc.c`, `check_early_utc_expected.py`, `check_early_atomic.c`, `check_early_atomic_expected.py`: the checks above. For each set of three `adjust` checks, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries
+- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`, `check_adjust_utc_save.c`, `check_adjust_utc_load.c`, `check_adjust_utc_expected.py`, `check_relcal.c`, `check_relcal_expected.py`, `check_relcal_datetimes.c`, `check_early_utc.c`, `check_early_utc_expected.py`, `check_early_atomic.c`, `check_early_atomic_expected.py`, `check_far_calendars.c`: the checks above. For each set of three `adjust` checks, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries
