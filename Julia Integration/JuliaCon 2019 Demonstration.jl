@@ -1,11 +1,5 @@
 # JuliaCon 2019 Demonstration
-if (isdir("D:\\Ultimate-Datetime"))
-    include("D:\\Ultimate-Datetime\\Julia Integration\\UltimateDT.jl")
-elseif (isdir("C:"))
-    include("C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\Ultimate Datetime\\Julia Integration\\UltimateDT.jl")
-else
-    include(joinpath(@__DIR__, "UltimateDT.jl")) # Linux or macOS
-end
+include(joinpath(@__DIR__, "UltimateDT.jl"))
 # Create a struct to contain code fragments
 struct CodeFragment
     description::String

@@ -1,0 +1,148 @@
+# Ultimate Datetime
+
+Dates and times from the Big Bang to the year 100 billion, to a resolution of one attosecond (10⁻¹⁸ second). Written in C, with an interface for Julia.
+
+- **Precision and uncertainty.** A date can be known to the nearest day, or a time to ± 5 minutes. Arithmetic and comparisons take this into account.
+- **Leap seconds.** Differences are exact, including the leap seconds since 1972 and the rate changes and jumps in UTC from 1961 through 1971.
+- **Time zones.** 440 zones from the IANA database (2026f), with their full history.
+- **Calendars.** Julian, Gregorian and Swedish, and any country's change from Julian to Gregorian.
+
+## Examples
+
+These are in Julia. The C library has the same features.
+
+**Time zones**
+
+```julia
+meet = LocalDatetime(7, 23, 2019, "America/New_York"; h=10, p=1, u=1)
+                                         # 23-Jul-2019 10:00 ± 1 minute America/New_York
+translate(meet, tz="Asia/Kathmandu")     # 23-Jul-2019 19:45 ± 1 minute Asia/Kathmandu
+UTCDatetime(meet)                        # 23-Jul-2019 14:00 ± 1 minute UTC
+```
+
+`p` is the precision (3 = day, 2 = hour, 1 = minute, 0 = second, -3 = millisecond) and `u` is the uncertainty in those units.
+
+**Two kinds of arithmetic**
+
+```julia
+# Clocks go back during the night
+noon = LocalDatetime(11, 2, 2019, "America/New_York"; h=12, p=1, u=1)
+noon + TAIRelDatetime(d=1)               # 03-Nov-2019 11:00: exactly 24 hours later
+noon + RelCalCoords(d=1)                 # 03-Nov-2019 12:00: the next day at the same time
+
+# A day with a leap second
+UTCDatetime(y=2017, m=1, d=1) - UTCDatetime(y=2016, m=12, d=31)   # 1d 0h 0m 1.000000000 000000000s TAI
+
+CalCoords(7, 23, 2019) - CalCoords(7, 4, 1776)                    # 243 years 19 days
+```
+
+**Adding months**
+
+If the month does not have that day, you choose what happens:
+
+```julia
+CalCoords(1, 31, 2019) + RelCalCoords(m=1)              # 28-Feb-2019  LDOM, the default: last day of the month
+CalCoords(1, 31, 2019) + RelCalCoords(m=1, eom=NDONM)   # 03-Mar-2019  NDONM: continue into the next month
+```
+
+`eom=EOMError` reports an error instead.
+
+**Uncertain comparisons**
+
+```julia
+day  = LocalDatetime(7, 4, 2019, "America/New_York"; p=3, u=1)      # Sometime around July 4
+time = LocalDatetime(7, 4, 2019, "Europe/Paris"; h=15, p=0, u=1)
+day == time     # false: they do not have to be equal
+day ==″ time    # true:  but they can be
+```
+
+| Operator | Meaning |
+|---|---|
+| `==` `<` `>` | Must be true |
+| `==′` `<′` `>′` | Compare the midpoints, ignoring uncertainty |
+| `==″` `<″` `>″` | Can be true |
+| `==‴` | The ranges are the same |
+
+**Historical calendars**
+
+```julia
+# In Britain, September 2, 1752 was followed by September 14
+CalCoords(9, 2, 1752, cal=17520902) + RelCalCoords(d=1)   # 14-Sep-1752
+asJulian(DateCoords(9, 14, 1752))                         # 03-Sep-1752 Julian
+```
+
+`cal` is 0 for Gregorian, 1 for Julian, 2 for Swedish, or a country's last Julian date as `yyyymmdd`.
+
+**C**
+
+```c
+#include "LocalDatetimeDLL/LocalDatetime.h"
+
+int main(void)
+{
+	char string[130];
+	// 23 July 2019 10:00 in New York, to the nearest minute, on the Gregorian calendar (0) in wall time ('w')
+	LocalDatetime meet = createLocalDatetime(0, 2019, 7, 23, 10, 0, 0, 0, 0, 1, 1, 0, "America/New_York", 'w', ' ', 1);
+	if (meet.ldtInit != 0) return 1; // Not a valid date and time
+	printf("%s\n", asStringLocalDatetime(translateLocalDatetime(meet, "Europe/London", 'w'), string));
+	return 0; // 23-Jul-2019 15:00 +/- 1 minute Europe/London
+}
+```
+
+## Building
+
+**Windows:** open `Ultimate Datetime.sln` in Visual Studio 2022 and build **Debug, x64**.
+
+The Julia files find the libraries in the project folder, wherever you put it.
+
+**Linux and macOS:** with a C compiler installed, run:
+
+```sh
+sh build.sh test
+```
+
+This builds the libraries in `build/` and runs the C tests. It has been tested on Linux x64. On macOS it compiles, but has not been run.
+
+## Using it from Julia
+
+Tested with Julia 1.10 and 1.13. Install two packages once:
+
+```julia
+using Pkg
+Pkg.add(["Nullables", "UnicodePlots"])
+```
+
+Then load the library, which also runs its tests:
+
+```julia
+include("Julia Integration/UltimateDT.jl")
+```
+
+For a guided tour, run `julia "Julia Integration/JuliaCon 2019 Demonstration.jl"` and press Enter to move through each step.
+
+## Main types
+
+| Type | What it is |
+|---|---|
+| `UTCDatetime` | A UTC date and time with its precision and uncertainty |
+| `LocalDatetime` | The same, with a time zone, in 48 bytes |
+| `CalCoords`, `DateCoords` | A date and time, or a date, on a calendar, with no time zone |
+| `TAIRelDatetime` | An exact length of time in seconds |
+| `RelCalCoords` | A length of time on a calendar, such as 1 year and 1 month |
+
+## Good to know
+
+- **Saved values.** After adding a leap second or updating the time zones, call `adjust` on each saved `UTCDatetime` or `LocalDatetime`. In C, use `adjustUTCDatetime` and `adjustLocalDatetime`.
+- **Before 1961** there was no official UTC. The library uses Universal Time, with the known drift from 1958 through 1960 spread evenly.
+- **Future leap seconds** are not known, so distant future times can change when they are announced.
+- The functions that format text are not thread-safe.
+
+## More information
+
+- `codebase-analysis-docs/CODEBASE_KNOWLEDGE.md`: how the code works, how it was checked, and how to update the time zones
+- `UltimateDatetimeDLL/UltimateDatetime.h`: the history of UTC and TAI, and the design
+- `Documents/`: design notes and the JuliaCon 2019 presentation
+
+## License
+
+MIT. See [LICENSE.md](LICENSE.md). The time zone data is from the [IANA Time Zone Database](https://www.iana.org/time-zones), and the UTC values for 1961 through 1971 are from the US Naval Observatory.

@@ -17,26 +17,21 @@ export asJulian, asGregorian, asCalendar
 export LDOM, NDONM, EOMError
 export showDatetime, translate, adjust, translateToUniversal, timeZoneName
 # Open the C libraries
-# Open preferentially from the repository on the D: drive
-# UDTLib = Libdl.dlopen("W:\\Shared\\Users\\Jay\\Ultimate Datetime Datatype\\Ultimate Datetime\\x64\\Debug\\UltimateDatetimeDLL")
-if isdir("D:\\Ultimate-Datetime")
-  UDTLib = Libdl.dlopen("D:\\Ultimate-Datetime\\x64\\Debug\\UltimateDatetimeDLL")
-  LocLib = Libdl.dlopen("D:\\Ultimate-Datetime\\x64\\Debug\\LocalDatetimeDLL")
-# Check for local directory on Windows machine
-elseif isdir("C:")
-  UDTLib = Libdl.dlopen("C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\Ultimate Datetime\\x64\\Debug\\UltimateDatetimeDLL")
-  LocLib = Libdl.dlopen("C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\Ultimate Datetime\\x64\\Debug\\LocalDatetimeDLL")
-# Libraries built by build.sh on Linux or macOS
-elseif isfile(joinpath(@__DIR__, "..", "build", "libUltimateDatetimeDLL." * Libdl.dlext))
-  UDTLib = Libdl.dlopen(joinpath(@__DIR__, "..", "build", "libUltimateDatetimeDLL"))
-  LocLib = Libdl.dlopen(joinpath(@__DIR__, "..", "build", "libLocalDatetimeDLL"))
-# Check for OS / X
-elseif isdir("/Volumes")
-  UDTLib = Libdl.dlopen("/Volumes/Shared/Ultimate Datetime Datatype/Ultimate Datetime/Debug/libUltimateDatetimeDLL")
-  LocLib = Libdl.dlopen("/Volumes/Shared/Ultimate Datetime Datatype/Ultimate Datetime/Debug/libLocalDatetimeDLL")
-else
-  error("The C libraries were not found.  On Linux or macOS, run build.sh first.")
+# Look first in the project folder that contains this file, then in other places where the project has been kept
+libraryFolders = [
+  Sys.iswindows() ? joinpath(@__DIR__, "..", "x64", "Debug") : joinpath(@__DIR__, "..", "build"),
+  "D:\\Ultimate-Datetime\\x64\\Debug",
+  "C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\Ultimate Datetime\\x64\\Debug",
+  "/Volumes/Shared/Ultimate Datetime Datatype/Ultimate Datetime/Debug"]
+libraryPrefix = Sys.iswindows() ? "" : "lib"
+libraryPath(folder, name) = joinpath(folder, libraryPrefix * name * "." * Libdl.dlext)
+folderIndex = findfirst(folder -> isfile(libraryPath(folder, "UltimateDatetimeDLL")), libraryFolders)
+if folderIndex === nothing
+  error("The C libraries were not found.  On Windows, build the Debug x64 configuration of Ultimate Datetime.sln.  " *
+    "On Linux or macOS, run build.sh.")
 end
+UDTLib = Libdl.dlopen(libraryPath(libraryFolders[folderIndex], "UltimateDatetimeDLL"))
+LocLib = Libdl.dlopen(libraryPath(libraryFolders[folderIndex], "LocalDatetimeDLL"))
 # Define datatypes
 # Tick count from epoch either uses 2 @ 64-bit unsigned integers or 4 @ 32-bit unsigned integers
 #   based on how UltimateDatetimeDLL was built
