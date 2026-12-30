@@ -140,6 +140,10 @@ The conversion's comment says it assumes valid input, but the new arithmetic fun
 
 **5.8 Zone data is from November 2014 (confirmed).** Noon in Istanbul in January 2018 converts to 10:00 UTC; it should be 09:00. The IANA source files that `TZFileReader.jl` reads are not in this repository.
 
+**5.23 (open) European clock changes are off by one or two hours (confirmed).** `TZFileReader.jl` compares `rulesArray[i,7[end]]` with `'u'`, where `rulesArray[i,7][end]` is needed, so the test never succeeds. Every rule stated in universal time, including the EU rules, is stored in `rules.h` as wall time. Paris 01:30 on 31 March 2013 is rejected, and 02:30, which did not exist, is accepted. About 80 rule versions are affected.
+
+**5.24 (open) `TZFileReader.jl` cannot read current IANA files (confirmed with release 2026f).** See section 6.
+
 **5.9 Aliases (confirmed).** `US/Eastern` is rejected. `Asia/Istanbul` works when creating a local time but fails with `translateLocalCalCoordsDT`.
 
 **5.10 `createLocalDatetimeFromLocalCalCoordsDT` loses the zone (confirmed).** `LocalDatetime.c:5522`. New York is packed as zone 511, period 0, frame 0 instead of 271, 18, 2. Listed as unfinished in `Tasks.docx`.
@@ -214,6 +218,34 @@ From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seco
 - Line 668 of `datetimetest.input` is the 31 December bug. It is marked `Fail`, meaning "pass if the answer differs from 2436204". The library answers 2436582, the correct answer is 2436217, and both count as a pass. The working copy now expects 2436217, and `datetimetest.output` is updated to match.
 - The stored `timezoneperiods.output` is out of date, but only in "+/- 10 milliseconds" text that is no longer printed.
 
+### Updating the time zone data
+
+Checked on 2026-12-29 in a scratch copy; nothing in the repository was changed. The generator still reproduces the existing headers from the 2014j files (same rows, different order). On 2026f it stops with a `BoundsError`. A patched prototype read everything, using IANA's "rearguard" form (made with their `ziguard.awk`), which avoids negative daylight saving and `%z` abbreviations.
+
+Changes needed in `TZFileReader.jl`:
+1. Recognise comments with no space after `#` (the cause of the `BoundsError`).
+2. Fix the universal-time test (5.23), and accept `g` and `z` as well as `u`.
+3. Handle `Fri<=1` and `Sat<=30`, and rules whose day can fall in the next or previous month. The C code crashes on those, so the prototype wrote them out year by year.
+4. Set the week number for rules such as `Sun>=9`. Today only days 1, 8, 15 and 22 work; for others the weekday is ignored.
+5. Keep permanent rules that begin after all other rules ended, such as Haiti from 2017.
+6. Accept zone lines with no colon in them, and `Sun>=N` in the UNTIL column.
+7. Also read `etcetera` and `backward`. Many old zones, such as `Europe/Amsterdam`, are now only aliases there.
+
+Changes needed in C:
+1. Raise `maxTimeZonePeriods` and `maxTimeZoneVersionPeriods`. Gaza needs about 105 periods; 120 worked, and the packed period field allows 127.
+2. Copy all names into `PeriodTimeZones`, so aliases work as translation targets (5.9).
+3. Fix `createTimeZonePeriods` for the remaining historical errors below.
+
+Offsets were compared with Julia's `TimeZones` package, also at 2026f, for 340 zones. Samples were taken twice a month from 1970 to 2037, and hourly in clock-change weeks every fifth year from 2015, so the percentages overstate errors at other times.
+
+| | Current data (2014j) | Prototype (2026f) |
+|---|---|---|
+| Zones missing | 47 of 340 | 0 |
+| Wrong, all samples | 90,712 of 1,532,976 (5.9%) | 6,186 of 1,778,880 (0.35%) |
+| Wrong, 2025 | 18,409 of 217,992 (8.4%) | 24 of 252,960 (0.01%) |
+
+Most of the 6,186 are in 2015 in Chile, or in January before a zone's first southern-hemisphere summer rule, for example Sydney in January 1971.
+
 ## 7. Before changing the code
 
 - Several string formatters share static buffers, so they are not thread-safe.
@@ -227,7 +259,7 @@ From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seco
 1. Review and merge `fix-date-conversions`.
 2. Add tests for the dates in section 5, then for zones and local arithmetic.
 3. Decide whether 5.22 matters.
-4. Add the IANA files to the repository, then update the zone data and aliases.
+4. Update the zone data and aliases as described in section 6. This also fixes 5.23.
 5. Decide whether to finish the 1961-1971 design.
 6. Finish or remove `LocalDatetime`.
 
