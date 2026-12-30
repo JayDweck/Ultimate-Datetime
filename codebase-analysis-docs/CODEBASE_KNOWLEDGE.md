@@ -206,7 +206,7 @@ Run the test program from a folder containing `datetimetest.input`. It overwrite
 
 | Check | Original | With patch |
 |---|---|---|
-| Project suite | 691/691 | 758/758, with 67 tests added |
+| Project suite | 691/691 | 770/770, with 79 tests added |
 | Date to ticks, 1,880,047 dates | 0 wrong | 0 wrong |
 | Ticks to date, same dates | 36,459 wrong | 0 wrong |
 | Gregorian to Julian, 298,403 days, 1583-2399 | 1,845 wrong | 0 wrong |
@@ -230,7 +230,7 @@ The inline tests also passed in 5 runs with both patches together. A failing tes
 From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seconds. The local check exercises only conversion and return, not whether zone rules are right.
 
 **Why the suite misses these bugs.**
-- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. The branch adds 67 tests, including some for zone rules.
+- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. The branch adds 79 tests, including some for zone rules.
 - Line 668 of `datetimetest.input` is the 31 December bug. It is marked `Fail`, meaning "pass if the answer differs from 2436204". The library answers 2436582, the correct answer is 2436217, and both count as a pass. The working copy now expects 2436217, and `datetimetest.output` is updated to match.
 - The stored `timezoneperiods.output` is out of date, but only in "+/- 10 milliseconds" text that is no longer printed.
 
@@ -303,6 +303,28 @@ After adding a leap second or new zone data, call `adjustLocalDatetime` (Julia: 
 
 Checked with two builds: the current library saved 307,808 values, and a copy with a leap second in June 2027 and six changed rules or zones adjusted them. Compared with a separate calculation, 0 were wrong, including 592 skipped and 527 repeated times. Adjusting 287,328 values from 1840 to 2044 with no change to the library left all of them the same. The same test of 300,000 `UTCDatetime` values from 1600 to 2999, concentrated around leap seconds, also had 0 errors.
 
+### RelCalCoords
+
+A period on a calendar, such as 1 year, 2 months and 3 days. Unlike `TAIRelDatetime`, which is a fixed number of seconds, its length depends on where it is added.
+
+| Function | Purpose |
+|---|---|
+| `createRelCalCoords`, `asStringRelCalCoords`, `negateRelCalCoords` | Create, format, change sign |
+| `addRelCalToCalCoords`, `...UTCDatetime`, `...LocalCalCoordsDT`, `...LocalDatetime`, and the `subtractRelCalFrom...` versions | Arithmetic |
+| `diffCalCoords` | Subtract two `CalCoords` |
+
+In Julia: `RelCalCoords(y=1, m=2, d=3)` with `+` and `-`.
+
+- **Order.** Years and months are added first, then days, then the time. Subtracting reverses the order, so if `cc1 + rcc = cc2`, then `cc2 - rcc = cc1`, as the header requires.
+- **Dates that do not exist are errors.** 31 January plus 1 month returns `InvalidDayOfMonth`. Substituting 28 February would break the rule above. Only the date after both years and months must exist, so 29 Feb 1964 plus 1 year and 1 month is 29 Mar 1965.
+- **Days** are counted on the calendar, so 2 Sep 1752 plus 1 day is 14 Sep on the British calendar.
+- **Leap seconds.** Every calendar day counts as 24 hours. A time of 23:59:60 keeps its 60 if only years, months and days are added, and is an error if there is no leap second there. If hours, minutes or seconds are added, it counts as the next midnight, which is the one case that does not reverse.
+- **Local times** keep the time of day when the clocks change. A skipped result is an error (`InvalidDatetime`). A repeated result is the same occurrence as the original, or the first.
+- **Differences** have as many whole months as possible, then days: 30 Mar 2019 minus 31 Jan 2019 is 58 days, as there is no 31 February.
+- `createRelCalCoords` existed before but did not store the sign, precision or uncertainty, and never reported an invalid precision. Those are fixed.
+
+Checked with random values from the Big Bang to the year 87 billion on 6 calendars: 879,011 sums and 858,448 differences, with no errors in reversing them. 136,747 sums after 1582 matched Python's calendar. 235,787 `UTCDatetime` and 229,836 `LocalDatetime` sums were also correct.
+
 ## 7. Before changing the code
 
 - Several string formatters share static buffers, so they are not thread-safe.
@@ -328,4 +350,4 @@ The 32-bit tick build and macOS/Linux builds were not tried. Formatting, uncerta
 - `architecture.mmd`, `local-to-ticks.mmd`: diagram sources
 - `suggested-fixes.patch`: fixes 5.1 to 5.4 and the dormant sign bug; apply with `git apply`
 - `julia-calendar-type.patch`: fix for 5.0; apply with `git apply`
-- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`, `check_adjust_utc_save.c`, `check_adjust_utc_load.c`, `check_adjust_utc_expected.py`: the checks above. For each set of three `adjust` checks, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries
+- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`, `check_adjust_utc_save.c`, `check_adjust_utc_load.c`, `check_adjust_utc_expected.py`, `check_relcal.c`, `check_relcal_expected.py`, `check_relcal_datetimes.c`: the checks above. For each set of three `adjust` checks, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries
