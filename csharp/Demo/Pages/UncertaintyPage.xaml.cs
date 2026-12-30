@@ -37,6 +37,7 @@ public partial class UncertaintyPage : UserControl
         Example("Touching", 10, 10, Precision.Minute, 5, 5);
         Example("One inside the other", 0, 3, Precision.Minute, 20, 2);
         Example("The same range", 10, 0, Precision.Minute, 5, 5);
+        Example("To the nearest minute", 10, 0, Precision.Minute, 0, 0);
         Example("Equal and exact", 10, 0, Precision.Exact, 0, 0);
         A.Changed += Update;
         B.Changed += Update;
