@@ -2,7 +2,7 @@
 
 Written 2026-12-29 from the Git repository `Ultimate-Datetime`, branch `master`, commit `21fbeaa` (29 Nov 2019). Paths and line numbers refer to that commit. This replaces the earlier analysis of the September 2018 zip.
 
-**Status, 2026-12-29:** defects 5.0 to 5.7, 5.8, 5.9, 5.13, 5.14, 5.18 to 5.21, 5.23 and 5.24 are fixed on `fix-date-conversions` and the DLLs in `x64/Debug` are rebuilt from it. They are committed on the local branch `fix-date-conversions`, not pushed. The descriptions below record commit `21fbeaa` as it was.
+**Status, 2026-12-29:** defects 5.0 to 5.7, 5.8, 5.9, 5.13, 5.14, 5.18 to 5.21 and 5.23 to 5.25, and 5.17, are fixed on `fix-date-conversions` and the DLLs in `x64/Debug` are rebuilt from it. They are committed on the local branch `fix-date-conversions`, not pushed. The descriptions below record commit `21fbeaa` as it was.
 
 **Confirmed** means reproduced by running the C code (VS 2022) or the Julia code (Julia 1.13.6). **From reading** means it was not run.
 
@@ -186,15 +186,19 @@ The generator now adds explicit 1 January entries for the first two; the rest is
 
 - **5.13 (fixed: declarations removed)** `isEqualUTCDatetimes`, `isGreaterUTCDatetimes` and four similar functions are still declared (`UltimateDatetime.h:1089-1094`) but now commented out, so C code that calls them will not link. Use the `...Midpoint...` versions, which do the same comparison (from reading).
 - **5.14 (fixed: `offsetCalCoords` added, `Base.abs` imported)** `UltimateDT.jl:1049` calls `offsetCalCoords`, which the DLL does not export, so `CalCoords + UTCOffset` fails (confirmed). It is the only missing function. `abs(UTCOffset)` also fails, because the module does not import `Base.abs` (confirmed).
-- **5.15** Julia files hard-code `Z:\` and `C:\Users\jay\...` paths, and depend on the `Nullables` package. There is no `Project.toml`. `UltimateDT.jl` in the working copy was changed on 2026-12-29 to load DLLs from `D:\Ultimate-Datetime\x64\Debug` first. The two JuliaCon demo scripts were changed the same way. The two `JuliaDemo*.bat` files still use old paths. The DLLs on `Z:` are dated 25 July 2019, a day before the fractional leap-second fix was committed.
+- **5.15** Julia files hard-code `Z:\` and `C:\Users\jay\...` paths, and depend on the `Nullables` package. There is no `Project.toml`. `UltimateDT.jl` in the working copy was changed on 2026-12-29 to load DLLs from `D:\Ultimate-Datetime\x64\Debug` first. The two JuliaCon demo scripts were changed the same way. The two `JuliaDemo*.bat` files now find Julia on the path and the demo in their own folder. The DLLs on `Z:` are dated 25 July 2019, a day before the fractional leap-second fix was committed.
 - **5.16** `LocalDatetime.c:38` misspells `__attribute__` in the non-Windows branch (from reading).
-- **5.17** The Visual Studio solution maps the x64 **Release** configuration to **Debug**, so a Release build produces Debug DLLs (from reading).
+- **5.17 (fixed)** The Visual Studio solution maps the x64 **Release** configuration to **Debug**, so a Release build produces Debug DLLs (from reading).
 
 ## 6. Building and testing
 
-A fresh clone builds with Visual Studio 2022 if the toolset is overridden. Without the override it fails, because the projects ask for the VS 2015 toolset (`v140`):
+Open `Ultimate Datetime.sln` in Visual Studio, or run:
 
-    msbuild "Ultimate Datetime.sln" -p:Configuration=Debug -p:Platform=x64 -p:PlatformToolset=v143
+    msbuild "Ultimate Datetime.sln" -p:Configuration=Debug -p:Platform=x64
+
+The projects use whichever Visual Studio compiler and Windows 10/11 SDK is installed; tested with Visual Studio 2022. Debug goes to `x64/Debug`, which is where `UltimateDT.jl` looks, and Release goes to `x64/Release`. Choosing Win32 also builds x64, as Julia needs 64-bit DLLs.
+
+A failed check in a Debug build shows a dialog box and waits, which can look like a hang when run from a script.
 
 Run the test program from a folder containing `datetimetest.input`. It overwrites `datetimetest.output` and `timezoneperiods.output`.
 
