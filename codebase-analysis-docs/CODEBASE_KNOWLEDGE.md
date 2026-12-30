@@ -421,7 +421,7 @@ All follow the design of the Python package.
 
 | Language | Files | Structures | Tests |
 |---|---|---|---|
-| C++ | `cpp/ultimate_datetime.hpp` | Declared again in namespace `c`, so that no C macros reach the user's program. `tests/test_c_headers.cpp` checks every field against the C headers. | `cpp/tests`, with CMake |
+| C++ | `cpp/ultimate_datetime.hpp` | Declared again in namespace `c`, so that no C macros reach the user's program. The tests check every field against the C headers: see `tests/layout.inc`. | `cpp/tests`, with CMake |
 | C# | `csharp/UltimateDatetime`: `Native.cs` calls C, `Types.cs` has the public types, and `Comparisons.cs` has the 20 comparisons | Declared again in `Native.cs` | `dotnet run --project csharp/Tests` |
 | R | `r/R/values.R` and `r/src/glue.c` | From the C headers. The package compiles the C source files itself, so it can only be installed from the project folder. A vector is a list of the bytes of the C structures, or no bytes for `NA`. | `r/tests/test.R` |
 

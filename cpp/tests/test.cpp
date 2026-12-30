@@ -1,6 +1,7 @@
 #include "../ultimate_datetime.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <iostream>
 #include <set>
 #include <sstream>
@@ -8,7 +9,17 @@
 #include <unordered_set>
 
 using namespace ultimate_datetime;
-bool cHeadersWork();
+
+// From test_c_headers.cpp, which uses the C headers
+std::vector<std::size_t> cLayout();
+std::size_t cTimeZones();
+static std::vector<std::size_t> cppLayout()
+{
+#define LAYOUT c::
+	return {
+#include "layout.inc"
+	};
+}
 
 static int failed = 0, passed = 0;
 #define CHECK(x) do { if (x) passed++; else { failed++; std::cout << "FAILED line " << __LINE__ << ": " #x "\n"; } } while (0)
@@ -224,7 +235,8 @@ int main()
 {
 	try
 	{
-		CHECK(cHeadersWork());
+		CHECK(cppLayout() == cLayout());
+		CHECK(cTimeZones() == timeZones().size());
 		utc(); errors(); comparisons(); local(); calendars(); lengths(); threads();
 	}
 	catch (const std::exception & e)
