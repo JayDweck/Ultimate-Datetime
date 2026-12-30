@@ -46,7 +46,20 @@ public partial class TimeEditor : UserControl
 
     private void Notify()
     {
-        if (!setting) Changed?.Invoke();
+        if (setting) return;
+        ShowHint();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Explain an uncertainty of 0, which is not the same as exact</summary>
+    private void ShowHint()
+    {
+        string unit = (string)PrecisionBox.SelectedItem;
+        bool exact = Precisions[PrecisionBox.SelectedIndex].Value == Precision.Exact;
+        Uncertainty.IsEnabled = !exact; // An exact time has no uncertainty
+        bool zero = !exact && int.TryParse(Uncertainty.Text.Trim(), out int value) && value == 0;
+        Hint.Visibility = zero ? Visibility.Visible : Visibility.Collapsed;
+        Hint.Text = $"0 means to the nearest {unit.ToLowerInvariant()}: half a unit either way.  For no uncertainty, choose the precision Exact.";
     }
 
     public void Set(LocalDatetime value) =>
@@ -66,6 +79,7 @@ public partial class TimeEditor : UserControl
         if (zone != null) Zone.Text = zone;
         (occurrence == Occurrence.Second ? SecondTime : FirstTime).IsChecked = true;
         setting = false;
+        ShowHint();
         Changed?.Invoke();
     }
 
@@ -78,6 +92,8 @@ public partial class TimeEditor : UserControl
     // The constructors report an error for any number that is out of range, but take integers
     private static int Small(TextBox box, string name) => (int)Math.Clamp(Number(box, name), -1000, 1000);
 
+    private int ReadUncertainty() => Uncertainty.IsEnabled ? Small(Uncertainty, "uncertainty") : 0;
+
     private long ReadYear()
     {
         long year = Number(Year, "year");
@@ -88,7 +104,7 @@ public partial class TimeEditor : UserControl
     /// <summary>The time in UTC.  Throws a DatetimeException or a FormatException if it is not valid.</summary>
     public UTCDatetime ReadUtc() =>
         new(ReadYear(), Month.SelectedIndex + 1, Small(Day, "day"), Small(Hour, "hour"), Small(Minute, "minute"), Small(Second, "second"),
-            precision: Precisions[PrecisionBox.SelectedIndex].Value, uncertainty: Small(Uncertainty, "uncertainty"));
+            precision: Precisions[PrecisionBox.SelectedIndex].Value, uncertainty: ReadUncertainty());
 
     /// <summary>The time in the time zone.  Asks which one it is, if the time was repeated.</summary>
     public LocalDatetime ReadLocal()
@@ -104,6 +120,6 @@ public partial class TimeEditor : UserControl
 
     private LocalDatetime ReadLocal(Occurrence occurrence) =>
         new(Zone.Text.Trim(), ReadYear(), Month.SelectedIndex + 1, Small(Day, "day"), Small(Hour, "hour"), Small(Minute, "minute"),
-            Small(Second, "second"), precision: Precisions[PrecisionBox.SelectedIndex].Value, uncertainty: Small(Uncertainty, "uncertainty"),
+            Small(Second, "second"), precision: Precisions[PrecisionBox.SelectedIndex].Value, uncertainty: ReadUncertainty(),
             occurrence: occurrence);
 }

@@ -16,6 +16,7 @@
       <StackPanel Margin="0,0,14,8"><TextBlock Style="{StaticResource Label}" Text="±" /><TextBox x:Name="Uncertainty" Width="38" /></StackPanel>
       <StackPanel x:Name="ZonePanel" Margin="0,0,6,8"><TextBlock Style="{StaticResource Label}" Text="Time zone" /><ComboBox x:Name="Zone" Width="230" IsEditable="True" /></StackPanel>
     </WrapPanel>
+    <TextBlock x:Name="Hint" Foreground="{StaticResource Second}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
     <Border x:Name="RepeatedPanel" Background="{StaticResource SecondSoft}" CornerRadius="6" Padding="10,7" Margin="0,0,0,8" Visibility="Collapsed">
       <WrapPanel>
         <TextBlock Text="The clocks went back, so this time happened twice.  Which one?" Margin="0,0,12,0" />
