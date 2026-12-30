@@ -223,24 +223,45 @@ static void regressionChecks(FILE *ofp)
 		r2.futureAdjust == 2, "With a futureAdjust of 2, the ticks of a UTCDatetime are preserved");
 
 	// RelCalCoords arithmetic
-	month1 = createRelCalCoords(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 99, 0);
-	rcc = createRelCalCoords(0, 1, 14, 3, 25, 61, 61, 500000000, 0, 1, 1, 5);
+	month1 = createRelCalCoords(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 99, 0, 0);
+	rcc = createRelCalCoords(0, 1, 14, 3, 25, 61, 61, 500000000, 0, 1, 1, 5, 0);
 	reportCheck(ofp, strcmp(asStringRelCalCoords(rcc, string), "-2 years 2 months 4 days 2h 2m 1.5s +/- 5 minutes") == 0, "Create and format a RelCalCoords");
-	reportCheck(ofp, createRelCalCoords(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 4, 40).rccInit == InvalidRelPrecision &&
-		createRelCalCoords(114, 0, 0, 0, 0, 0, 0, 0, 0, 0, 99, 0).rccInit == RelTimeGtMax, "An invalid RelCalCoords reports the error");
+	reportCheck(ofp, createRelCalCoords(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 4, 40, 0).rccInit == InvalidRelPrecision &&
+		createRelCalCoords(114, 0, 0, 0, 0, 0, 0, 0, 0, 0, 99, 0, 0).rccInit == RelTimeGtMax, "An invalid RelCalCoords reports the error");
 	cc = addRelCalToCalCoords(createCalCoords(0, 2019, 12, 15, 10, 30, 0, 0, 0, 0), month1);
 	reportCheck(ofp, cc.ccInit == 0 && strcmp(asStringCalCoords(cc, string), asStringCalCoords(createCalCoords(0, 2020, 1, 15, 10, 30, 0, 0, 0, 0), string2)) == 0,
 		"15 Dec 2019 plus 1 month is 15 Jan 2020");
-	reportCheck(ofp, addRelCalToCalCoords(createCalCoords(0, 2019, 1, 31, 0, 0, 0, 0, 0, 0), month1).ccInit == InvalidDayOfMonth, "31 Jan 2019 plus 1 month does not exist");
-	cc = addRelCalToCalCoords(createCalCoords(0, 1964, 2, 29, 0, 0, 0, 0, 0, 0), createRelCalCoords(0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 99, 0));
+	cc = addRelCalToCalCoords(createCalCoords(0, 2019, 1, 31, 0, 0, 0, 0, 0, 0), month1);
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.month == 2 && cc.date.dayOfMonth == 28, "31 Jan 2019 plus 1 month is 28 Feb 2019 with LDOM");
+	cc = addRelCalToCalCoords(createCalCoords(0, 2020, 1, 31, 0, 0, 0, 0, 0, 0), month1);
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.month == 2 && cc.date.dayOfMonth == 29, "31 Jan 2020 plus 1 month is 29 Feb 2020 with LDOM");
+	month1.endOfMonth = NDONM;
+	cc = addRelCalToCalCoords(createCalCoords(0, 2019, 1, 31, 0, 0, 0, 0, 0, 0), month1);
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.month == 3 && cc.date.dayOfMonth == 3, "31 Jan 2019 plus 1 month is 3 Mar 2019 with NDONM");
+	cc = addRelCalToCalCoords(createCalCoords(0, 2020, 1, 31, 0, 0, 0, 0, 0, 0), month1);
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.month == 3 && cc.date.dayOfMonth == 2, "31 Jan 2020 plus 1 month is 2 Mar 2020 with NDONM");
+	cc = subtractRelCalFromCalCoords(createCalCoords(0, 2019, 5, 31, 0, 0, 0, 0, 0, 0), month1);
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.month == 5 && cc.date.dayOfMonth == 1, "31 May 2019 minus 1 month is 1 May 2019 with NDONM");
+	reportCheck(ofp, strcmp(asStringRelCalCoords(month1, string), "1 month NDONM") == 0, "Format the end of month convention");
+	month1.endOfMonth = EOMError;
+	reportCheck(ofp, addRelCalToCalCoords(createCalCoords(0, 2019, 1, 31, 0, 0, 0, 0, 0, 0), month1).ccInit == InvalidDayOfMonth, "31 Jan 2019 plus 1 month does not exist with EOMError");
+	month1.endOfMonth = LDOM;
+	reportCheck(ofp, createRelCalCoords(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 99, 0, 3).rccInit == InvalidEndOfMonth, "An invalid end of month convention reports the error");
+	cc = addRelCalToCalCoords(createCalCoords(0, 1752, 8, 5, 0, 0, 0, 0, 0, 17520902), month1);
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.month == 9 && cc.date.dayOfMonth == 2, "5 Aug 1752 plus 1 month is 2 Sep 1752 on the British calendar");
+	month1.endOfMonth = NDONM;
+	cc = addRelCalToCalCoords(createCalCoords(0, 1752, 8, 5, 0, 0, 0, 0, 0, 17520902), month1);
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.month == 9 && cc.date.dayOfMonth == 16, "5 Aug 1752 plus 1 month is 16 Sep 1752 on the British calendar with NDONM");
+	month1.endOfMonth = LDOM;
+	cc = addRelCalToCalCoords(createCalCoords(0, 1964, 2, 29, 0, 0, 0, 0, 0, 0), createRelCalCoords(0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 99, 0, 0));
 	reportCheck(ofp, cc.ccInit == 0 && cc.date.year == 1965 && cc.date.month == 3 && cc.date.dayOfMonth == 29, "29 Feb 1964 plus 1 year and 1 month is 29 Mar 1965");
-	cc = addRelCalToCalCoords(createCalCoords(0, 1752, 9, 2, 0, 0, 0, 0, 0, 17520902), createRelCalCoords(0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 99, 0));
+	cc = addRelCalToCalCoords(createCalCoords(0, 1752, 9, 2, 0, 0, 0, 0, 0, 17520902), createRelCalCoords(0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 99, 0, 0));
 	reportCheck(ofp, cc.ccInit == 0 && cc.date.month == 9 && cc.date.dayOfMonth == 14, "2 Sep 1752 plus 1 day is 14 Sep 1752 on the British calendar");
 	rcc = diffCalCoords(createCalCoords(0, 2019, 7, 23, 9, 0, 0, 0, 0, 0), createCalCoords(0, 1776, 7, 4, 12, 0, 0, 0, 0, 0));
 	reportCheck(ofp, strcmp(asStringRelCalCoords(rcc, string), "243 years 18 days 21h") == 0, "Subtract CalCoords");
 	rcc = diffCalCoords(createCalCoords(0, 1776, 7, 4, 12, 0, 0, 0, 0, 0), createCalCoords(0, 2019, 7, 23, 9, 0, 0, 0, 0, 0));
 	reportCheck(ofp, strcmp(asStringRelCalCoords(rcc, string), "-243 years 18 days 21h") == 0, "Subtract CalCoords in the opposite order");
-	r = addRelCalToUTCDatetime(createUTCDatetime(0, 2016, 12, 31, 12, 0, 0, 0, 0, 1, 5, 0, 1), createRelCalCoords(0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 99, 0), 1);
+	r = addRelCalToUTCDatetime(createUTCDatetime(0, 2016, 12, 31, 12, 0, 0, 0, 0, 1, 5, 0, 1), createRelCalCoords(0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 99, 0, 0), 1);
 	reportCheck(ofp, isDate(r, 2017, 1, 1) && r.hour == 12 && r.minute == 0 && r.second == 0 && r.precision == 1 && r.uncertainty == 5, "1 calendar day includes a leap second");
 	ldt = createLocalDatetime(0, 2018, 10, 4, 12, 0, 0, 0, 0, 1, 5, 0, "America/New_York", 'w', ' ', 1);
 	ldt2 = addRelCalToLocalDatetime(ldt, month1, 1);

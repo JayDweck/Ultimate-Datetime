@@ -757,7 +757,16 @@ PASSED With a futureAdjust of 2, the ticks of a UTCDatetime are preserved
 PASSED Create and format a RelCalCoords
 PASSED An invalid RelCalCoords reports the error
 PASSED 15 Dec 2019 plus 1 month is 15 Jan 2020
-PASSED 31 Jan 2019 plus 1 month does not exist
+PASSED 31 Jan 2019 plus 1 month is 28 Feb 2019 with LDOM
+PASSED 31 Jan 2020 plus 1 month is 29 Feb 2020 with LDOM
+PASSED 31 Jan 2019 plus 1 month is 3 Mar 2019 with NDONM
+PASSED 31 Jan 2020 plus 1 month is 2 Mar 2020 with NDONM
+PASSED 31 May 2019 minus 1 month is 1 May 2019 with NDONM
+PASSED Format the end of month convention
+PASSED 31 Jan 2019 plus 1 month does not exist with EOMError
+PASSED An invalid end of month convention reports the error
+PASSED 5 Aug 1752 plus 1 month is 2 Sep 1752 on the British calendar
+PASSED 5 Aug 1752 plus 1 month is 16 Sep 1752 on the British calendar with NDONM
 PASSED 29 Feb 1964 plus 1 year and 1 month is 29 Mar 1965
 PASSED 2 Sep 1752 plus 1 day is 14 Sep 1752 on the British calendar
 PASSED Subtract CalCoords

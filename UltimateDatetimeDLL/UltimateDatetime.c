@@ -6994,7 +6994,8 @@ TAIRelDatetime createTAIRelDatetimeFromSecondFrac(double secondsPlusFrac,
 
 RelCalCoords createRelCalCoords(uint8_t gigayears, uint32_t years, uint32_t months, 
 	uint32_t days, uint32_t hours, uint32_t minutes, uint32_t seconds, uint32_t nanoseconds, 
-	uint32_t attoseconds, uint8_t isNegative, int8_t precision, int8_t uncertainty)
+	uint32_t attoseconds, uint8_t isNegative, int8_t precision, int8_t uncertainty,
+	uint8_t endOfMonth)
 {
 	//  Create a RelCalCoords from the elements.
 	uint64_t gy, y, m, d, h, min, sec, nan, att; // Allow for carries from large values
@@ -7047,6 +7048,7 @@ RelCalCoords createRelCalCoords(uint8_t gigayears, uint32_t years, uint32_t mont
 	if (precision > 99 || precision < maxPrecision || (precision < 99
 		&& precision > minUTCPrecision) || !isValidUncertainty(uncertainty, precision, 0)) 
 		rcc.rccInit |= InvalidRelPrecision;
+	if (endOfMonth > EOMError) rcc.rccInit |= InvalidEndOfMonth;
 	//
 	//  Fill in the fields
 	//
@@ -7063,6 +7065,7 @@ RelCalCoords createRelCalCoords(uint8_t gigayears, uint32_t years, uint32_t mont
 	rcc.isNegative = (isNegative && (gy + y + m + d + h + min + sec + nan + att) > 0);
 	rcc.precision = precision;
 	rcc.uncertainty = uncertainty;
+	rcc.endOfMonth = endOfMonth;
 	//
 	return rcc;
 }
@@ -11695,9 +11698,9 @@ UTCDatetime createUTCDatetimeFromCalCoords(CalCoords cc, int8_t precision,
 //******** RelCalCoords arithmetic
 //
 //	Years and months are added on the calendar, then days, then the time.  To subtract, the steps are reversed,
-//	  so if cc1 + rcc = cc2, then cc2 - rcc = cc1.
-//	The date can be invalid after adding years but before adding months, but must be valid after both.  There is
-//	  no exact way to add days to February 31st, or to return from any date substituted for it.
+//	  so if cc1 + rcc = cc2, then cc2 - rcc = cc1, unless the end of month convention was required.
+//	The date can be invalid after adding years but before adding months.  If the day does not exist after both, the
+//	  end of month convention is used before any days are added.
 //	Days are counted on the calendar, including any skipped by a change from the Julian calendar.
 //	Each day has 86,400 seconds.  A leap second counts as the start of the next minute, unless only years,
 //	  months and days are added.
@@ -11795,12 +11798,57 @@ static CalSeconds negateCalSeconds(CalSeconds cs)
 static CalCoords addMonthsToCalCoords(CalCoords cc, int64_t months)
 {
 	// Add months without changing the day of the month.  The date might not exist, e.g., February 31st.
-	int64_t month;
+	int64_t month, year;
+	uint8_t dayOfMonth = cc.date.dayOfMonth;
+	uint32_t calendar = cc.date.calendar % e9;
 	if (cc.ccInit != 0 || months == 0) return cc;
 	month = ((int64_t)cc.date.gigayear * e9 + cc.date.year) * 12 + cc.date.month - 1 + months;
-	cc.date = createDateCoordsFromFullYear(floorDivide(month, 12), (uint8_t)(month - 12 * floorDivide(month, 12) + 1),
-		cc.date.dayOfMonth, cc.date.calendar % e9);
+	year = floorDivide(month, 12);
+	month = month - 12 * year + 1;
+	cc.date = createDateCoordsFromFullYear(year, (uint8_t)month, dayOfMonth, calendar);
+	if (cc.date.dateInit == InvalidDayOfMonth)
+	{
+		// The elements are not set for an invalid date, but are required for the end of month conventions
+		cc.date.gigayear = (int8_t)(year / e9);
+		cc.date.year = (int32_t)(year % e9);
+		cc.date.month = (uint8_t)month;
+		cc.date.dayOfMonth = dayOfMonth;
+		cc.date.calendar = calendar;
+	}
 	cc.ccInit |= cc.date.dateInit;
+	return cc;
+}
+
+static CalCoords applyEndOfMonth(CalCoords cc, uint8_t endOfMonth)
+{
+	// Use the end of month convention if a day does not exist, e.g., February 31st
+	//	Also handles days skipped by a change from the Julian calendar.  E.g., September 5th, 1752 is between the 2nd
+	//	  and the 14th on the British calendar, so LDOM is the 2nd and NDONM is 3 days later, i.e., the 16th.
+	DateCoords date = cc.date;
+	uint8_t day = cc.date.dayOfMonth;
+	int found;
+	if (cc.ccInit != InvalidDayOfMonth || endOfMonth == EOMError) return cc;
+	// Find the last day that exists before the missing day
+	do
+	{
+		date.dayOfMonth--;
+		found = (date.dayOfMonth > 0 && (checkDateCoordsElements(date.gigayear, date.year, date.month, date.dayOfMonth,
+			date.calendar) & InvalidDayOfMonth) == 0);
+	} while (!found && date.dayOfMonth > 0);
+	if (!found)
+	{
+		// The month begins with skipped days, so find the first day that exists
+		date.dayOfMonth = day;
+		do date.dayOfMonth++;
+		while (date.dayOfMonth < 31 &&
+			(checkDateCoordsElements(date.gigayear, date.year, date.month, date.dayOfMonth, date.calendar) &
+			InvalidDayOfMonth) != 0);
+	}
+	date = createDateCoords(date.gigayear, date.year, date.month, date.dayOfMonth, date.calendar);
+	if (endOfMonth == NDONM && date.dateInit == 0)
+		date = dateFromDayNumber(dayNumber(date) + (found ? day - date.dayOfMonth : day - 1), date.calendar);
+	cc.date = date;
+	cc.ccInit = date.dateInit;
 	return cc;
 }
 
@@ -11844,7 +11892,8 @@ RelCalCoords negateRelCalCoords(RelCalCoords rcc)
 CalCoords addRelCalToCalCoords(CalCoords cc, RelCalCoords rcc)
 {
 	// Add a RelCalCoords to a CalCoords, on the same calendar
-	//	If the date does not exist, e.g., January 31st plus 1 month, ccInit is set to InvalidDayOfMonth.
+	//	If the day does not exist after adding the months, e.g., January 31st plus 1 month, use the end of month
+	//	  convention.  For EOMError, ccInit is set to InvalidDayOfMonth.
 	int64_t months = ((int64_t)rcc.gigayears * e9 + rcc.years) * 12 + rcc.months;
 	if (cc.ccInit != 0) return cc;
 	if (rcc.rccInit != 0)
@@ -11852,8 +11901,9 @@ CalCoords addRelCalToCalCoords(CalCoords cc, RelCalCoords rcc)
 		cc.ccInit |= InvalidDatetime;
 		return cc;
 	}
-	if (rcc.isNegative) return addMonthsToCalCoords(addDaysTimeToCalCoords(cc, rcc, 1), -months);
-	return addDaysTimeToCalCoords(addMonthsToCalCoords(cc, months), rcc, 0);
+	if (rcc.isNegative)
+		return applyEndOfMonth(addMonthsToCalCoords(addDaysTimeToCalCoords(cc, rcc, 1), -months), rcc.endOfMonth);
+	return addDaysTimeToCalCoords(applyEndOfMonth(addMonthsToCalCoords(cc, months), rcc.endOfMonth), rcc, 0);
 }
 
 CalCoords subtractRelCalFromCalCoords(CalCoords cc, RelCalCoords rcc)
@@ -11899,7 +11949,7 @@ RelCalCoords diffCalCoords(CalCoords cc1, CalCoords cc2)
 	day = rel.seconds / secondsPerDay;
 	return createRelCalCoords((uint8_t)(months / 12 / e9), (uint32_t)(months / 12 % e9), (uint32_t)(months % 12),
 		(uint32_t)day, 0, 0, (uint32_t)(rel.seconds - day * secondsPerDay), rel.nanoseconds, rel.attoseconds,
-		(uint8_t)isNegative, 99, 0);
+		(uint8_t)isNegative, 99, 0, LDOM);
 }
 
 UTCDatetime addRelCalToUTCDatetime(UTCDatetime utc, RelCalCoords rcc, uint8_t futureAdjust)
@@ -11951,5 +12001,9 @@ const char * asStringRelCalCoords(RelCalCoords rcc, char stringRCC[])
 	n--; // Remove the last space
 	stringRCC[n] = '\0';
 	if (rcc.precision != 99) sprintf_s(stringRCC + n, len - n, "%s", sprintfUncertaintyUTCDatetime(rcc.uncertainty, rcc.precision));
+	// Only include the end of month convention if it is not the default
+	n = (int)strlen(stringRCC);
+	if (rcc.endOfMonth == NDONM) sprintf_s(stringRCC + n, len - n, " NDONM");
+	else if (rcc.endOfMonth == EOMError) sprintf_s(stringRCC + n, len - n, " EOMError");
 	return stringRCC;
 }

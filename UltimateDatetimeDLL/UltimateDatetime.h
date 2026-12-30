@@ -489,7 +489,8 @@ typedef struct
 		RelCalCoords result when 2 CalCoords are subtracted.  
 		There are specific algorithms to add RelCalCoords to and subtract RelCalCoords from
 		CalCoords, which handle invalid days (e.g., Feb 31st, when a month is added to Jan 31st),
-		and which guarantee that if cc1 + rcc = cc2, cc2 -rcc = cc1. 
+		and which guarantee that if cc1 + rcc = cc2, cc2 -rcc = cc1, unless the end of month
+		convention was required. 
 		
 		When performing arithmetic operations, treat invalid dates like imaginary numbers.  
 		I.e., it is OK to land on an invalid date during the calculation, but the end date
@@ -539,8 +540,18 @@ typedef struct
 					 1 Relative datetime greater than max,			 2 N/A,
 					 3 N/A,											 4 N/A,
 					 5 N/A,											 6 N/A,
-					 7 N/A,											 8 Invalid Precision */
+					 7 Invalid end of month convention,											  8 Invalid Precision */
+	uint8_t endOfMonth; /* The convention to use when adding or subtracting years and months results in a day
+						that does not exist.  See EndOfMonthConventions. */
 } RelCalCoords;
+
+// End of month conventions
+//	These apply when years and months are added to, or subtracted from, a date and the month does not have that day
+enum EndOfMonthConventions {
+	LDOM = 0,		// Last day of the month.  31 Jan 2019 + 1 month = 28 Feb 2019.  This is the default.
+	NDONM = 1,		// Continue the missing days in the next month.  31 Jan 2019 + 1 month = 3 Mar 2019.
+	EOMError = 2	// The result is invalid
+};
 
 // Error flags
 enum UTCErrors {
@@ -590,6 +601,7 @@ enum TAIRelErrors {
 	SecondsGtMax			= 0x0010,
 	NanosGtMax				= 0x0020,
 	AttosGtMax				= 0x0040,
+	InvalidEndOfMonth		= 0x0040, // Only for a RelCalCoords
 	InvalidRelPrecision		= 0x0080
 };
 
@@ -1082,7 +1094,7 @@ DLLExport TAIRelDatetime createTAIRelDatetimeFromSecondFrac(double secondsPlusFr
 // Create RelCalCoords
 DLLExport RelCalCoords createRelCalCoords(uint8_t gigayears, uint32_t years, uint32_t months,
 	uint32_t days, uint32_t hours, uint32_t minutes, uint32_t seconds, uint32_t nanoseconds,
-	uint32_t attoseconds, uint8_t isNegative, int8_t precision, int8_t uncertainty);
+	uint32_t attoseconds, uint8_t isNegative, int8_t precision, int8_t uncertainty, uint8_t endOfMonth);
 
 // Create an UncertainDouble, ensuring the validity of the precision and uncertainty
 DLLExport UncertainDouble createUncertainDouble(double ivalue, double iprecision, double iuncertainty);
@@ -1433,9 +1445,10 @@ DLLExport UTCDatetime createUTCDatetimeFromCalCoords(CalCoords cc, int8_t precis
 
 
 //******** RelCalCoords arithmetic
-//	The date after adding years and months must exist, e.g., January 31st plus 1 month returns an error.
+//	If the day does not exist after adding years and months, use the end of month convention of the RelCalCoords.
 
-// Add a RelCalCoords to, or subtract it from, a CalCoords.  If cc1 + rcc = cc2, then cc2 - rcc = cc1.
+// Add a RelCalCoords to, or subtract it from, a CalCoords.  If cc1 + rcc = cc2, then cc2 - rcc = cc1,
+//	unless the end of month convention was required.
 DLLExport CalCoords addRelCalToCalCoords(CalCoords cc, RelCalCoords rcc);
 DLLExport CalCoords subtractRelCalFromCalCoords(CalCoords cc, RelCalCoords rcc);
 

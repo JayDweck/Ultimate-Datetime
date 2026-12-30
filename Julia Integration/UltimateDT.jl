@@ -14,6 +14,7 @@ export ==′, !=′, ==″, !=″, ==‴, !=‴, >′, >″, >=′, >=″, <′,
 export TAITicks, TAIRelTicks, UTCDatetime, TAIRelDatetime, UncertainFloat64, DateCoords
 export UTCOffset, UTCDatetime, CalCoords, RelCalCoords, LocalCalCoordsDT, LocalDatetime
 export asJulian, asGregorian, asCalendar
+export LDOM, NDONM, EOMError
 export showDatetime, translate, adjust, translateToUniversal, timeZoneName
 # Open the C libraries
 # Open preferentially from the repository on the D: drive, then on the Z: drive, which will be the case when working at home
@@ -954,6 +955,10 @@ function asCalendar(x::CalCoords, y::Number)
                     (CalCoords, UInt32),x,y))
 end
 # Define a struct for UncertainFloat64s
+# End of month conventions, for when adding or subtracting years and months results in a day that does not exist
+const LDOM = 0x00 # Last day of the month: 31 Jan 2019 + 1 month = 28 Feb 2019.  This is the default.
+const NDONM = 0x01 # Continue the missing days in the next month: 31 Jan 2019 + 1 month = 3 Mar 2019
+const EOMError = 0x02 # Report an error
 # Relative calendar coordinates, e.g., 1 year, 2 months and 3 days
 struct RelCalCoords
     isNegative::UInt8 # 1 for negative, which applies to all of the elements
@@ -969,13 +974,18 @@ struct RelCalCoords
     precision::Int8 # As for a UTCDatetime
     uncertainty::Int8
     rccInit::UInt8 # 0 indicates initialized without error.  The error codes are the same as for a TAIRelDatetime.
+    endOfMonth::UInt8 # The end of month convention
 end
 # RelCalCoords constructor
-function RelCalCoords(; gy=0, y=0, m=0, d=0, h=0, min=0, s=0, ns=0, as=0, isneg=false, p=99, u=0)
+function RelCalCoords(; gy=0, y=0, m=0, d=0, h=0, min=0, s=0, ns=0, as=0, isneg=false, p=99, u=0,
+    eom=LDOM)
     z = ccall(Libdl.dlsym(UDTLib,:createRelCalCoords), RelCalCoords,
-            (UInt8, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt8, Int8, Int8),
-            gy, y, m, d, h, min, s, ns, as, isneg ? 1 : 0, p, u)
-    if z.rccInit != 0
+            (UInt8, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt8, Int8, Int8, UInt8),
+            gy, y, m, d, h, min, s, ns, as, isneg ? 1 : 0, p, u, eom)
+    if z.rccInit == 0x40
+        println("Invalid end of month convention")
+        return Nullable{RelCalCoords}()
+    elseif z.rccInit != 0
         sbuf = Vector{UInt8}(undef,800)
         GC.@preserve sbuf begin
             buf = ccall(Libdl.dlsym(UDTLib, :reportTAIRelConstructionError), Cstring,
@@ -998,7 +1008,7 @@ end
 function -(x::RelCalCoords)
     return ccall(Libdl.dlsym(UDTLib,:negateRelCalCoords), RelCalCoords, (RelCalCoords,), x)
 end
-# Report an error or return a valid result.  E.g., January 31st plus 1 month does not exist.
+# Report an error or return a valid result.  E.g., January 31st plus 1 month does not exist for EOMError.
 function checkRelCalResult(z::T, init) where T
     if init != 0
         sbuf = Vector{UInt8}(undef,800)
@@ -2237,7 +2247,14 @@ end
     @test string(RelCalCoords(m=1,p=4,u=40)) == "Nullable{RelCalCoords}()"
     @test CalCoords(12,15,2019,h=10) + month == CalCoords(1,15,2020,h=10)
     @test month + CalCoords(12,15,2019,h=10) == CalCoords(1,15,2020,h=10)
-    @test string(CalCoords(1,31,2019) + month) == "Nullable{CalCoords}()"
+    @test CalCoords(1,31,2019) + month == CalCoords(2,28,2019)
+    @test CalCoords(1,31,2020) + month == CalCoords(2,29,2020)
+    @test CalCoords(1,31,2019) + RelCalCoords(m=1,eom=NDONM) == CalCoords(3,3,2019)
+    @test CalCoords(5,31,2019) - RelCalCoords(m=1,eom=NDONM) == CalCoords(5,1,2019)
+    @test string(CalCoords(1,31,2019) + RelCalCoords(m=1,eom=EOMError)) == "Nullable{CalCoords}()"
+    @test string(RelCalCoords(m=1,eom=3)) == "Nullable{RelCalCoords}()"
+    @test string(RelCalCoords(m=1,eom=NDONM)) == "1 month NDONM"
+    @test string(LocalDatetime(1,31,2019,"America/New_York",h=12,p=1,u=5) + month) == "28-Feb-2019 12:00 ± 5 minutes America/New_York"
     @test CalCoords(2,29,1964) + RelCalCoords(y=1,m=1) == CalCoords(3,29,1965)
     @test CalCoords(3,31,2019) - RelCalCoords(m=1,d=3) == CalCoords(2,28,2019)
     @test CalCoords(7,23,2019,h=9) - CalCoords(7,4,1776,h=12) === RelCalCoords(y=243,d=18,h=21)

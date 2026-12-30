@@ -265,8 +265,10 @@ push!(code,CodeFragment("A RelCalCoords is a period of time on a calendar.",
     :(period = RelCalCoords(y=1, m=1))))
 push!(code,CodeFragment("The same time of day, 1 year and 1 month later.",
     :(meet + period)))
-push!(code,CodeFragment("February 29, 2020 plus 1 year does not exist, but plus 1 year and 1 month does.",
-    :(CalCoords(2, 29, 2020) + period)))
+push!(code,CodeFragment("What is 1 month after January 31?  By default, the last day of the month (LDOM).",
+    :(CalCoords(1, 31, 2019) + RelCalCoords(m=1))))
+push!(code,CodeFragment("Another convention continues the missing days in the next month (NDONM).",
+    :(CalCoords(1, 31, 2019) + RelCalCoords(m=1, eom=NDONM))))
 push!(code,CodeFragment("How old is the United States?",
     :(CalCoords(7, 23, 2019) - CalCoords(7, 4, 1776))))
 push!(code,CodeFragment("1:30 occurs twice that night.  This is the first one...",
