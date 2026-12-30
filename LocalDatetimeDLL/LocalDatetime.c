@@ -4362,7 +4362,20 @@ LocalCalCoords createAtLocalCalCoords(TZRule rule, char timezone[], uint32_t yea
 	}
 }
 
+static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc);
+
 LocalCalCoordsDT computeTZFields(LocalCalCoordsDT lcc)
+{
+	// Compute the time zone related fields.  Use the Gregorian calendar, since adding an offset on another calendar
+	//	could result in a skipped day, then restore the original date.
+	CalCoords cc = lcc.cc;
+	if (lcc.cc.date.calendar != 0) lcc.cc = convertCalToUTCGregorian(lcc.cc);
+	lcc = computeTZFieldsGregorian(lcc);
+	lcc.cc = cc;
+	return lcc;
+}
+
+static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 {
 	// Compute the time zone related fields for a LocalCalCoordsDT
 	//	Called after initial input validation has been performed
@@ -5647,14 +5660,17 @@ LocalCalCoordsDT translateLocalCalCoordsDT(LocalCalCoordsDT lcc, const char time
 {
 	LocalCalCoordsDT lccInput = lcc;
 	uint32_t calendar = lcc.cc.date.calendar;
+	int skipped;
 	// Translate a LocalCalCoordsDT to a specified time zone and frame of reference
 	//	 Translate to universal frame of reference
 	lcc = translateFrame(lcc, 0);
+	skipped = (lcc.lccInit == 0 && isSkippedCalCoords(lcc.cc));
 	//	 Translate to required time zone and frame of reference
 	lcc = translateFromUniversal(lcc, timezone, frame);
-	if (lcc.lccInit == 0 && lcc.frame != 0 && isSkippedCalCoords(lcc.cc))
+	if (lcc.lccInit == 0 && lcc.frame != 0 && (skipped || isSkippedCalCoords(lcc.cc)))
 	{
-		// The local date is skipped by the calendar.  The Julian calendar has no skipped dates,
+		// The local or universal date is skipped by the calendar, so daylight savings time could be determined
+		//	for the wrong time of the year.  The Julian calendar has no skipped dates,
 		//	so translate on that calendar, then convert back to the original calendar.
 		lccInput.cc = skippedOrValidToJulian(lccInput.cc);
 		lcc = translateFromUniversal(translateFrame(lccInput, 0), timezone, frame);

@@ -52,6 +52,19 @@ static void regressionChecks(FILE *ofp)
 	d = convertToCalendar(createDateCoords(0, 1752, 9, 13, 0), 17520902);
 	reportCheck(ofp, d.dateInit == 0 && d.year == 1752 && d.month == 9 && d.dayOfMonth == 2 && d.calendar == 17520902, "Gregorian 13 Sep 1752 is 2 Sep 1752 on the British calendar");
 
+	d = convertToCalendar(createDateCoords(0, 5000, 1, 1, 1), 17520902);
+	reportCheck(ofp, d.dateInit == 0 && d.year == 5000 && d.month == 2 && d.dayOfMonth == 5 && d.calendar == 17520902, "Julian 1 Jan 5000 is 5 Feb 5000 on the British calendar");
+	d = convertToJulian(createDateCoords(0, 5000, 2, 5, 17520902));
+	reportCheck(ofp, d.dateInit == 0 && d.year == 5000 && d.month == 1 && d.dayOfMonth == 1 && d.calendar == 1, "5 Feb 5000 on the British calendar is Julian 1 Jan 5000");
+	d = convertToJulian(createDateCoords(0, 4100, 3, 29, 41000228));
+	reportCheck(ofp, d.dateInit == 0 && d.year == 4100 && d.month == 2 && d.dayOfMonth == 29, "The first Gregorian date of the last calendar allowed, 29 Mar 4100, is Julian 29 Feb 4100");
+
+	l = translateLocalCalCoordsDT(createLocalCalCoordsDT(0, 2024, 2, 28, 21, 0, 0, 0, 0, 20240228, "America/New_York", 'w', ' ', 1), "America/Juneau", 2);
+	reportCheck(ofp, l.lccInit == 0 && l.cc.date.month == 2 && l.cc.date.dayOfMonth == 28 && l.cc.time.hour == 17, "Translate between time zones at a calendar changeover during daylight savings time");
+
+	l = translateLocalCalCoordsDT(createLocalCalCoordsDT(0, 1867, 10, 6, 12, 0, 0, 0, 0, 18671006, "America/Juneau", 'u', ' ', 1), "America/Juneau", 2);
+	reportCheck(ofp, l.lccInit == 0 && l.cc.date.dayOfMonth == 19 && l.cc.time.hour == 3 && l.bOrA == 1, "A repeated time at the calendar changeover in Alaska in October 1867");
+
 	// Invalid UTCDatetimes cannot be compared or used in arithmetic
 	hour1 = createTAIRelDatetime(0, 0, 1, 0, 0, 0, 0, 0, 99, 0);
 	badRel = createTAIRelDatetime(0, 0, 99, 0, 0, 0, 0, 0, 99, 0);

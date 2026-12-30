@@ -11213,11 +11213,14 @@ DateCoords convertToJulian(DateCoords dateCalIn)
 	dateJulian = dateCal;
 	dateJulian.calendar = 1;
 
-	// Up to the earliest transition date and after the lastest transition date
-	//	all calendars are the same
-
-	if (isLessOrEqualDateCoords_NC(dateCal, EarliestTransitionDate) ||
-		isGreaterDateCoords_NC(dateCal, LatestTransitionDate)) return dateJulian;
+	// Up to the earliest transition date, all calendars are Julian
+	if (isLessOrEqualDateCoords_NC(dateCal, EarliestTransitionDate)) return dateJulian;
+	// After the latest transition date, all calendars except the Julian calendar are Gregorian
+	if (isGreaterDateCoords_NC(dateCal, LatestTransitionDate))
+	{
+		dateCal.calendar = 0;
+		return uTCGregorianToJulian(dateCal);
+	}
 
 	// Special handling for Swedish calendar
 	if (dateCal.calendar == 2)
@@ -11431,10 +11434,9 @@ DateCoords convertToCalendar(DateCoords date, uint32_t calendar)
 	// Special function for Julian calendar
 	if (calendar == 1) return  convertToJulian(date);
 
-	// Up to the earliest transition date and after the lastest transition date
-	//	all calendars are the same
-	if (isLessOrEqualDateCoords_NC(date, EarliestTransitionDate) ||
-		isGreaterOrEqualDateCoords_NC(date, LatestFirstGregorianDate))
+	// Up to the earliest transition date, all calendars are the same
+	//	After the latest transition date, the Julian calendar is different, so a conversion is still necessary
+	if (isLessOrEqualDateCoords_NC(date, EarliestTransitionDate))
 	{
 		dateCal = date;
 		dateCal.calendar = calendar;

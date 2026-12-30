@@ -700,6 +700,11 @@ PASSED Julian 20 Dec 1600 is Gregorian 30 Dec 1600
 PASSED Gregorian 5 Mar 1590 is Julian 23 Feb 1590
 PASSED The first British Gregorian date, 14 Sep 1752, is Julian 3 Sep 1752
 PASSED Gregorian 13 Sep 1752 is 2 Sep 1752 on the British calendar
+PASSED Julian 1 Jan 5000 is 5 Feb 5000 on the British calendar
+PASSED 5 Feb 5000 on the British calendar is Julian 1 Jan 5000
+PASSED The first Gregorian date of the last calendar allowed, 29 Mar 4100, is Julian 29 Feb 4100
+PASSED Translate between time zones at a calendar changeover during daylight savings time
+PASSED A repeated time at the calendar changeover in Alaska in October 1867
 PASSED An invalid UTCDatetime is not ordered
 PASSED An invalid UTCDatetime is not equal to itself
 PASSED A valid, exact UTCDatetime is equal to itself
