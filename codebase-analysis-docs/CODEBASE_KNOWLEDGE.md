@@ -2,7 +2,7 @@
 
 Written 2026-12-29 from the Git repository `Ultimate-Datetime`, branch `master`, commit `21fbeaa` (29 Nov 2019). Paths and line numbers refer to that commit. This replaces the earlier analysis of the September 2018 zip.
 
-**Status, 2026-12-29:** defects 5.0 to 5.4 are fixed on `fix-date-conversions` and the DLLs in `x64/Debug` are rebuilt from it. They are committed on the local branch `fix-date-conversions`, not pushed. The descriptions below record commit `21fbeaa` as it was.
+**Status, 2026-12-29:** defects 5.0 to 5.7, 5.13 and 5.14 are fixed on `fix-date-conversions` and the DLLs in `x64/Debug` are rebuilt from it. They are committed on the local branch `fix-date-conversions`, not pushed. The descriptions below record commit `21fbeaa` as it was.
 
 **Confirmed** means reproduced by running the C code (VS 2022) or the Julia code (Julia 1.13.6). **From reading** means it was not run.
 
@@ -126,15 +126,15 @@ This affects any date entered on the Julian calendar, or on a country calendar b
 
 ### Invalid values
 
-**5.5 Using a rejected value is unsafe (confirmed).**
+**5.5 Using a rejected value is unsafe (confirmed; now fixed).** Arithmetic and conversion now return the error code. Invalid values compare like a floating-point NaN: equal to nothing, and every ordering is false. An invalid operand in a subtraction is reported as `RelTimeGtMax`, because `relInit` has no spare bit. Before the fix:
 - Converting a local time with a rejected zone (`US/Eastern`, for example) to UTC, adding to it, or subtracting it **crashes the program** (0xC0000409).
 - An invalid `UTCDatetime` still compares: month 13 of 2019 came back as "less than" 1 Jan 2019.
 
 The conversion's comment says it assumes valid input, but the new arithmetic functions call it without checking. In Julia the constructor returns an empty value instead, and arithmetic on it raises a `MethodError` (confirmed), so the crash concerns C callers.
 
-**5.6 Invalid calendars accepted (confirmed).** `UltimateDatetime.c:5160` has `calendar || 2` where `calendar == 2` was meant.
+**5.6 Invalid calendars accepted (confirmed; now fixed).** `UltimateDatetime.c:5160` has `calendar || 2` where `calendar == 2` was meant.
 
-**5.7 UTC uncertainty limits use the wrong table (confirmed).** `isValidUncertainty` (`:5859`) rejects 11 months and 29 days.
+**5.7 UTC uncertainty limits use the wrong table (confirmed; now fixed).** `isValidUncertainty` (`:5859`) rejects 11 months and 29 days.
 
 ### Time zones and local types
 
@@ -146,6 +146,14 @@ The conversion's comment says it assumes valid input, but the new arithmetic fun
 
 **5.11 `getLDTNanoSecond` (from reading).** `LocalDatetime.c:6308` adds hundredths of a second as if they were nanoseconds.
 
+### Found while fixing 5.5 to 5.7, still open
+
+**5.18 Comparing local times in different zones is wrong (confirmed).** `compareLocalCalCoordsDT` never converts its second value from standard to universal time: after converting it from wall time it tests `lcc2.frame == 2` where `== 1` is needed, in two places. New York 12:00 equals London 17:00 on 4 July 2018, but London 17:00 does not equal New York 12:00, and New York 12:00 does not equal Tokyo 01:00 the next day. The repeated autumn hour is also ordered backwards. Subtraction is not affected.
+
+**5.19 Some valid local times near a calendar changeover are rejected (confirmed).** When the wall date is the last Julian day but the universal date falls in the skipped days, conversion to `UTCDatetime` returns `InvalidDayOfMonth`. Example: 23:30 on 4 Oct 1582 in New York.
+
+**5.20 Uncertainty can round past its limit (confirmed).** Adding values can give an uncertainty such as 10 where 9 is the maximum, so the result is reported invalid. This happened in 134 of 31,668 combinations tried (757 of 29,952 before 5.7 was fixed).
+
 ### 1961-1971
 
 **5.12 UTC in this period is approximate (confirmed).** The library uses a smooth drift. Real UTC had rate changes and small steps. At 18 dates checked against the USNO TAI-UTC formula, the library matched at 1 Jan 1961 and 31 Dec 1971 but was up to 0.93 s high between (1 Jan 1964).
@@ -154,8 +162,8 @@ The conversion's comment says it assumes valid input, but the new arithmetic fun
 
 ### Interface and portability
 
-- **5.13** `isEqualUTCDatetimes`, `isGreaterUTCDatetimes` and four similar functions are still declared (`UltimateDatetime.h:1089-1094`) but now commented out, so C code that calls them will not link. Use the `...Midpoint...` versions, which do the same comparison (from reading).
-- **5.14** `UltimateDT.jl:1049` calls `offsetCalCoords`, which the DLL does not export, so `CalCoords + UTCOffset` fails (confirmed). It is the only missing function. `abs(UTCOffset)` also fails, because the module does not import `Base.abs` (confirmed).
+- **5.13 (fixed: declarations removed)** `isEqualUTCDatetimes`, `isGreaterUTCDatetimes` and four similar functions are still declared (`UltimateDatetime.h:1089-1094`) but now commented out, so C code that calls them will not link. Use the `...Midpoint...` versions, which do the same comparison (from reading).
+- **5.14 (fixed: `offsetCalCoords` added, `Base.abs` imported)** `UltimateDT.jl:1049` calls `offsetCalCoords`, which the DLL does not export, so `CalCoords + UTCOffset` fails (confirmed). It is the only missing function. `abs(UTCOffset)` also fails, because the module does not import `Base.abs` (confirmed).
 - **5.15** Julia files hard-code `Z:\` and `C:\Users\jay\...` paths, and depend on the `Nullables` package. There is no `Project.toml`. `UltimateDT.jl` in the working copy was changed on 2026-12-29 to load DLLs from `D:\Ultimate-Datetime\x64\Debug` first. The two JuliaCon demo scripts were changed the same way. The two `JuliaDemo*.bat` files still use old paths. The DLLs on `Z:` are dated 25 July 2019, a day before the fractional leap-second fix was committed.
 - **5.16** `LocalDatetime.c:38` misspells `__attribute__` in the non-Windows branch (from reading).
 - **5.17** The Visual Studio solution maps the x64 **Release** configuration to **Debug**, so a Release build produces Debug DLLs (from reading).
@@ -170,7 +178,7 @@ Run the test program from a folder containing `datetimetest.input`. It overwrite
 
 | Check | Original | With patch |
 |---|---|---|
-| Project suite | 691/691 | 691/691 |
+| Project suite | 691/691 | 712/712, with 21 tests added |
 | Date to ticks, 1,880,047 dates | 0 wrong | 0 wrong |
 | Ticks to date, same dates | 36,459 wrong | 0 wrong |
 | Gregorian to Julian, 298,403 days, 1583-2399 | 1,845 wrong | 0 wrong |
@@ -194,7 +202,7 @@ The inline tests also passed in 5 runs with both patches together. A failing tes
 From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seconds. The local check exercises only conversion and return, not whether zone rules are right.
 
 **Why the suite misses these bugs.**
-- No input line covers time zones, local times or the new comparisons.
+- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. The branch adds 21 tests, but zone rules are still not covered.
 - Line 668 of `datetimetest.input` is the 31 December bug. It is marked `Fail`, meaning "pass if the answer differs from 2436204". The library answers 2436582, the correct answer is 2436217, and both count as a pass. The working copy now expects 2436217, and `datetimetest.output` is updated to match.
 - The stored `timezoneperiods.output` is out of date, but only in "+/- 10 milliseconds" text that is no longer printed.
 
@@ -210,7 +218,7 @@ From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seco
 
 1. Review and merge `fix-date-conversions`.
 2. Add tests for the dates in section 5, then for zones and local arithmetic.
-3. Check validity at the start of the local arithmetic functions (5.5), and fix 5.6 and 5.7.
+3. Fix the cross-zone comparison (5.18), then 5.19 and 5.20.
 4. Add the IANA files to the repository, then update the zone data and aliases.
 5. Decide whether to finish the 1961-1971 design.
 6. Finish or remove `LocalDatetime`.
