@@ -5856,6 +5856,105 @@ LocalDatetime translateLocalDatetime(LocalDatetime ldt, const char timezone[], u
 		getFutureAdjust(ldt.tzFields));
 }
 
+static TAITicks localTicks(TAITicks tai, LocalDatetime ldt, uint16_t * init)
+{
+	// Compute the local time at an instant, in the time zone, frame and calendar of a LocalDatetime,
+	//	as the ticks of a universal time with the same calendar fields, so local times can be subtracted
+	UTCDatetime utc = deriveUTCDatetime(tai, 99, 0, 1);
+	LocalCalCoordsDT lcc = createLocalCalCoordsDTFromUTCDatetime(utc, getLDTTimeZoneName(ldt),
+		getFrame(ldt.tzFields), ldt.calendar, 1);
+	*init |= lcc.lccInit;
+	if (lcc.lccInit != 0) return tai;
+	utc = createUTCDatetimeFromCalCoords(lcc.cc, 99, 0, 1);
+	*init |= utc.taiInit;
+	return utc.tai;
+}
+
+static LocalDatetime createLocalDatetimeAfterSkip(CalCoords cc, LocalDatetime ldt)
+{
+	// Create a LocalDatetime for a local time that no longer exists, because the clocks now go forward.
+	//	Use the offset before the change, so the time moves later by the amount the clocks go forward.
+	//	  E.g., 02:30 becomes 03:30.
+	uint16_t init = 0;
+	int low = 0, high = 4 * 86400, mid;
+	TAITicks start, midTicks;
+	UTCDatetime utc = createUTCDatetimeFromCalCoords(cc, 99, 0, 1);
+	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
+	// The offset from universal time is less than 2 days.  Search for the last second before the change.
+	start = subtractRelTicksFromTicks(utc.tai, createTAIRelDatetime(0, 2, 0, 0, 0, 0, 0, 0, 99, 0).relTicks);
+	while (high - low > 1)
+	{
+		mid = (low + high) / 2;
+		midTicks = addRelTicksToTicks(start, createTAIRelDatetime(0, mid / 86400, (uint8_t)(mid / 3600 % 24),
+			(uint8_t)(mid / 60 % 60), (uint8_t)(mid % 60), 0, 0, 0, 99, 0).relTicks);
+		if (isLessTicks(localTicks(midTicks, ldt, &init), utc.tai)) low = mid;
+		else high = mid;
+		if (init != 0) return invalidLocalDatetime(init);
+	}
+	midTicks = addRelTicksToTicks(start, createTAIRelDatetime(0, low / 86400, (uint8_t)(low / 3600 % 24),
+		(uint8_t)(low / 60 % 60), (uint8_t)(low % 60), 0, 0, 0, 99, 0).relTicks);
+	midTicks = addRelTicksToTicks(midTicks, diffTicks(utc.tai, localTicks(midTicks, ldt, &init)));
+	if (init != 0) return invalidLocalDatetime(init);
+	utc = deriveUTCDatetime(midTicks, 99, 0, getFutureAdjust(ldt.tzFields));
+	utc.precision = ldt.precision;
+	utc.uncertainty = ldt.uncertainty;
+	return createLocalDatetimeFromUTCDatetime(utc, getLDTTimeZoneName(ldt), getFrame(ldt.tzFields), ldt.calendar,
+		getFutureAdjust(ldt.tzFields));
+}
+
+LocalDatetime adjustLocalDatetime(LocalDatetime ldt)
+{
+	// Adjust a LocalDatetime that was saved before leap seconds were added or the IANA time zone files were
+	//	changed.  Call this for each saved value after updating the library.
+	//
+	//	If the local time and the ticks are still consistent, neither is changed.  Otherwise:
+	//	  If futureAdjust is 1, the local time is preserved and the ticks are recalculated.
+	//		E.g., a meeting at 10:00 is still at 10:00.
+	//	  If futureAdjust is 2, the ticks are preserved and the local time is recalculated.
+	//		E.g., an eclipse still occurs at the same instant.
+	//	  If futureAdjust is 0, no change was expected, but time zone history can be corrected.  The local
+	//		time is preserved.
+	//	The period index and the other fields derived from the time zone are always updated.
+	//
+	//	futureAdjust is unchanged, so this can be called again after the next update.  Rounding is not repeated.
+	UTCDatetime utc;
+	LocalCalCoordsDT lcc;
+	LocalDatetime adj;
+	CalCoords cc = { 0 };
+	const char * timezone = getLDTTimeZoneName(ldt);
+	uint8_t frame = getFrame(ldt.tzFields), bOrA = getBOrA(ldt.tzFields), futureAdjust = getFutureAdjust(ldt.tzFields);
+
+	if (ldt.ldtInit != 0) return ldt;
+	if (timezone[0] == '\0') return invalidLocalDatetime(InvalidTimeZone);
+	// Compute the local time from the ticks
+	adj = createLocalDatetimeFromUTCDatetime(createUTCDatetimeFromLocalDatetime(ldt), timezone, frame,
+		ldt.calendar, futureAdjust);
+	if (futureAdjust == 2 || (adj.ldtInit == 0 && adj.gigayear == ldt.gigayear && adj.year == ldt.year &&
+		adj.month == ldt.month && adj.dayOfMonth == ldt.dayOfMonth && adj.hour == ldt.hour &&
+		adj.minute == ldt.minute && adj.second == ldt.second && getLDTNanoSecond(adj) == getLDTNanoSecond(ldt) &&
+		getLDTAttosecond(adj) == getLDTAttosecond(ldt))) return adj;
+	// Compute the ticks from the local time
+	cc.date.gigayear = ldt.gigayear;
+	cc.date.year = ldt.year;
+	cc.date.month = ldt.month;
+	cc.date.dayOfMonth = ldt.dayOfMonth;
+	cc.date.calendar = ldt.calendar;
+	cc.time.hour = ldt.hour;
+	cc.time.minute = ldt.minute;
+	cc.time.second = ldt.second;
+	cc.time.nanosecond = getLDTNanoSecond(ldt);
+	cc.time.attosecond = getLDTAttosecond(ldt);
+	// If the time is repeated, use the same occurrence as before, or the first if it was not repeated before
+	lcc = createLocalCalCoordsDTFromCalCoords(cc, timezone, frame, 0, futureAdjust);
+	if (lcc.lccInit == MissingBOrA)
+		lcc = createLocalCalCoordsDTFromCalCoords(cc, timezone, frame, (bOrA == 2 ? 2 : 1), futureAdjust);
+	if (lcc.lccInit == InvalidDatetime) return createLocalDatetimeAfterSkip(cc, ldt);
+	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
+	utc = createUTCDatetimeFromLocalCalCoordsDT(lcc, 99, 0);
+	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
+	return packLocalDatetime(lcc, utc.tai, ldt.precision, ldt.uncertainty);
+}
+
 static UTCDatetime comparableUTCDatetime(LocalDatetime ldt)
 {
 	// Create a UTCDatetime with only the fields required by the comparison and subtraction functions,

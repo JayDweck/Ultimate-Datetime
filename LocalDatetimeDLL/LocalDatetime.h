@@ -910,6 +910,10 @@ DLLExport UTCDatetime createUTCDatetimeFromLocalDatetime(LocalDatetime ldt);
 // Translate a LocalDatetime to a specified time zone and frame of reference
 DLLExport LocalDatetime translateLocalDatetime(LocalDatetime ldt, const char timezone[], uint8_t frame);
 
+// Adjust a LocalDatetime that was saved before leap seconds were added or the time zones were changed.
+//	If futureAdjust is 0 or 1, the local time is preserved.  If it is 2, the ticks are preserved.
+DLLExport LocalDatetime adjustLocalDatetime(LocalDatetime ldt);
+
 // LocalDatetime comparison functions, which consider uncertainty and have the same meanings as those for UTCDatetimes
 //	The time zones can be different
 DLLExport int mustEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);

@@ -182,6 +182,32 @@ static void regressionChecks(FILE *ofp)
 	reportCheck(ofp, addRelToLocalDatetime(ldt2, hour1, 1).ldtInit == InvalidMonth && diffLocalDatetimes(ldt, ldt2).relInit != 0 &&
 		!canEqualLocalDatetimes(ldt2, ldt2) && !canBeLessLocalDatetimes(ldt2, ldt), "An invalid LocalDatetime cannot be used in arithmetic or comparisons");
 
+	// Adjust LocalDatetimes that were saved before a change to the time zones or leap seconds.
+	//	Simulate this by changing the ticks without changing the local time.
+	ldt = createLocalDatetime(0, 2030, 7, 4, 12, 0, 0, 5, 0, 1, 5, 0, "America/New_York", 'w', ' ', 1);
+	ldt2 = adjustLocalDatetime(ldt);
+	reportCheck(ofp, isEqualTicks(ldt2.tai, ldt.tai) && ldt2.hour == 12 && ldt2.tzFields == ldt.tzFields, "Adjusting a consistent LocalDatetime does not change it");
+	ldt2 = ldt;
+	ldt2.tai = addRelTicksToTicks(ldt.tai, hour1.relTicks);
+	ldt2 = adjustLocalDatetime(ldt2);
+	reportCheck(ofp, isEqualTicks(ldt2.tai, ldt.tai) && ldt2.hour == 12 && ldt2.precision == 1 && ldt2.uncertainty == 5, "With a futureAdjust of 1, the local time is preserved");
+	ldt = createLocalDatetime(0, 2030, 7, 4, 12, 0, 0, 5, 0, 1, 5, 0, "America/New_York", 'w', ' ', 2);
+	ldt2 = ldt;
+	ldt2.tai = addRelTicksToTicks(ldt.tai, hour1.relTicks);
+	ldt2 = adjustLocalDatetime(ldt2);
+	reportCheck(ofp, !isEqualTicks(ldt2.tai, ldt.tai) && ldt2.hour == 13 && ldt2.precision == 1 && ldt2.uncertainty == 5, "With a futureAdjust of 2, the ticks are preserved");
+	ldt = createLocalDatetime(0, 2018, 11, 4, 1, 30, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', 'a', 1);
+	ldt2 = ldt;
+	ldt2.tai = subtractRelTicksFromTicks(ldt.tai, createTAIRelDatetime(0, 0, 0, 0, 1, 0, 0, 0, 99, 0).relTicks);
+	reportCheck(ofp, isEqualTicks(adjustLocalDatetime(ldt2).tai, ldt.tai), "Adjusting for a leap second keeps the second occurrence of a repeated hour");
+	ldt = createLocalDatetime(0, 2018, 3, 11, 1, 30, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', ' ', 1);
+	ldt.hour = 2;
+	ldt2 = adjustLocalDatetime(ldt);
+	reportCheck(ofp, ldt2.ldtInit == 0 && ldt2.hour == 3 && ldt2.minute == 30 && isEqualTicks(ldt2.tai, addRelTicksToTicks(ldt.tai, hour1.relTicks)),
+		"A local time that no longer exists moves later");
+	ldt = createLocalDatetime(0, 2018, 13, 4, 1, 30, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', ' ', 1);
+	reportCheck(ofp, adjustLocalDatetime(ldt).ldtInit == InvalidMonth, "Adjusting an invalid LocalDatetime reports the error");
+
 	// Offset a CalCoords
 	cc = offsetCalCoords(createCalCoords(0, 2018, 12, 31, 23, 30, 0, 0, 0, 0), createUTCOffset(0, 0, 1, 0, 0, 0, "u-s"));
 	reportCheck(ofp, cc.ccInit == 0 && cc.date.year == 2019 && cc.date.month == 1 && cc.date.dayOfMonth == 1 &&

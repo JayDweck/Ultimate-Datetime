@@ -745,5 +745,11 @@ PASSED Noon plus 24 hours is 11:00 when clocks go back
 PASSED Subtract the 24 hours
 PASSED The occurrences of a repeated hour are 1 hour apart
 PASSED An invalid LocalDatetime cannot be used in arithmetic or comparisons
+PASSED Adjusting a consistent LocalDatetime does not change it
+PASSED With a futureAdjust of 1, the local time is preserved
+PASSED With a futureAdjust of 2, the ticks are preserved
+PASSED Adjusting for a leap second keeps the second occurrence of a repeated hour
+PASSED A local time that no longer exists moves later
+PASSED Adjusting an invalid LocalDatetime reports the error
 PASSED Offsetting a CalCoords carries into the next year
 PASSED A period jump offset cannot be applied to a CalCoords

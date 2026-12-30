@@ -14,7 +14,7 @@ export ==′, !=′, ==″, !=″, ==‴, !=‴, >′, >″, >=′, >=″, <′,
 export TAITicks, TAIRelTicks, UTCDatetime, TAIRelDatetime, UncertainFloat64, DateCoords
 export UTCOffset, UTCDatetime, CalCoords, LocalCalCoordsDT, LocalDatetime
 export asJulian, asGregorian, asCalendar
-export showDatetime, translate, translateToUniversal, timeZoneName
+export showDatetime, translate, adjust, translateToUniversal, timeZoneName
 # Open the C libraries
 # Open preferentially from the repository on the D: drive, then on the Z: drive, which will be the case when working at home
 # UDTLib = Libdl.dlopen("W:\\Shared\\Users\\Jay\\Ultimate Datetime Datatype\\Ultimate Datetime\\x64\\Debug\\UltimateDatetimeDLL")
@@ -1455,6 +1455,11 @@ function translate(z::LocalDatetime; tz="", f=3)
     return checkLocalDatetime(ccall(Libdl.dlsym(LocLib, :translateLocalDatetime), LocalDatetime,
             (LocalDatetime, Cstring, UInt8), z, tz, f))
 end
+# Adjust a LocalDatetime that was saved before leap seconds were added or the time zones were changed
+#   If it was created with fa=1, the local time is preserved.  If fa=2, the instant is preserved.
+function adjust(z::LocalDatetime)
+    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib, :adjustLocalDatetime), LocalDatetime, (LocalDatetime,), z))
+end
 # LocalDatetime comparison functions.  The meanings are the same as for UTCDatetimes.
 #   These compare instants in time, so the time zones can be different.
 function ==(x::LocalDatetime, y::LocalDatetime)
@@ -2121,4 +2126,20 @@ end
     @test LocalDatetime(3,11,2018,"America/New_York",h=12) - TAIRelDatetime(h=23) == LocalDatetime(3,10,2018,"America/New_York",h=12)
     @test TAIRelDatetime(h=1) + ldt5 == ldt6
     @test LocalDatetime(1,1,2017,"Europe/London") - LocalDatetime(12,31,2016,"Europe/London") == TAIRelDatetime(d=1,s=1) # Leap second
+end
+# Simulate a LocalDatetime that was saved before the time zones changed, by changing the ticks but not the local time
+withTicksOf(x, y) = LocalDatetime((f == :tai ? y.tai : getfield(x, f) for f in fieldnames(LocalDatetime))...)
+@testset "Adjustment of saved LocalDatetimes" begin
+    keepLocal = LocalDatetime(7,4,2030,"America/New_York",h=12,p=1,u=5)
+    keepInstant = LocalDatetime(7,4,2030,"America/New_York",h=12,p=1,u=5,fa=2)
+    @test adjust(keepLocal) === keepLocal
+    @test adjust(withTicksOf(keepLocal, keepLocal + TAIRelDatetime(h=1))) === keepLocal
+    @test string(adjust(withTicksOf(keepInstant, keepInstant + TAIRelDatetime(h=1)))) ==
+        "04-Jul-2030 13:00 ± 5 minutes America/New_York"
+    # A LocalDatetime can be saved in a file
+    io = IOBuffer()
+    write(io, Ref(keepLocal))
+    @test position(io) == 48
+    seekstart(io)
+    @test adjust(read!(io, Ref{LocalDatetime}())[]) === keepLocal
 end
