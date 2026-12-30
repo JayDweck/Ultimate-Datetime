@@ -304,13 +304,13 @@ end
 # Get nanoseconds and attoseconds from a UTCDatetime
 #   Must be computed as they are not stored in the data structure to save space
 function getNano(utc::UTCDatetime)
-    return ccall(Libdl.dlsym(UDTLib, :getNanosecond), UInt32,
-            (TAITicks,), utc.tai)
+    return ccall(Libdl.dlsym(UDTLib, :getUTCNanosecond), UInt32,
+            (UTCDatetime,), utc)
 end
 #
 function getAtto(utc::UTCDatetime)
-    return ccall(Libdl.dlsym(UDTLib, :getAttosecond), UInt32,
-            (TAITicks,), utc.tai)
+    return ccall(Libdl.dlsym(UDTLib, :getUTCAttosecond), UInt32,
+            (UTCDatetime,), utc)
 end
 # UTCDatetime comparison functions
 function ==(x::UTCDatetime, y::UTCDatetime)
@@ -2241,6 +2241,20 @@ end
     @test string(LocalDatetime(2,11,2018,"America/New_York",h=2,min=30) + month) == "Nullable{LocalDatetime}()"
     @test LocalCalCoordsDT(10,4,2018,"America/New_York",2,h=12) + month == LocalCalCoordsDT(11,4,2018,"America/New_York",2,h=12)
     @test LocalDatetime(11,4,2018,"America/New_York",h=12) - month == LocalDatetime(10,4,2018,"America/New_York",h=12)
+end
+@testset "UTC from 1961 through 1971" begin
+    # A jump of 0.1 second
+    @test string(UTCDatetime(y=1964,m=4,d=1,p=-9) - UTCDatetime(y=1964,m=3,d=31,h=23,min=59,s=59,p=-9)) == "1.100000015s +/- 1 nanosecond TAI"
+    # The backward jump on 1 Aug 1961
+    before = UTCDatetime(y=1961,m=7,d=31,h=23,min=59,s=59,ns=970000000)
+    after = UTCDatetime(y=1961,m=8,d=1,ns=20000000)
+    @test before.tai < after.tai + TAIRelTicks(ns=1)
+    @test after.tai < before.tai + TAIRelTicks(ns=1) # The same TAI time, to within a nanosecond
+    @test before < after
+    @test before != after
+    @test UltimateDatetime.getNano(before) == 970000000
+    @test UltimateDatetime.getNano(after) == 20000000
+    @test before + (after - before) == after
 end
 # Simulate a LocalDatetime that was saved before the time zones changed, by changing the ticks but not the local time
 withTicksOf(x, y) = LocalDatetime((f == :tai ? y.tai : getfield(x, f) for f in fieldnames(LocalDatetime))...)

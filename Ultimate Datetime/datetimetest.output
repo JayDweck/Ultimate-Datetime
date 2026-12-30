@@ -487,10 +487,10 @@ PASSED 04-Oct-1582 00:00:00.0 +/- 100 milliseconds UTC - 01-Jan-4713 BCE 00:00:0
 PASSED 01-Jan-1958 00:00:00.00000000 +/- 10 nanoseconds UTC - 31-Dec-1957 23:59:59.00000000 +/- 10 nanoseconds UTC = 1.00000000s +/- 20 nanoseconds TAI [Transition to Early Atomic Period]
 PASSED 01-Jan-1958 00:00:01.00000000 +/- 10 nanoseconds UTC - 01-Jan-1958 00:00:00.00000000 +/- 10 nanoseconds UTC = 1.00000002s +/- 20 nanoseconds TAI [First second of Early Atomic Period]
 PASSED 01-Jan-1961 00:00:00.000000000 +/- 1 nanosecond UTC - 31-Dec-1960 23:59:59.000000000 +/- 1 nanosecond UTC = 1.002402015s +/- 2 nanoseconds TAI [Transition to Early UTC Period]
-PASSED 01-Jan-1961 00:00:01.000000000 +/- 1 nanosecond UTC - 01-Jan-1961 00:00:00.000000000 +/- 1 nanosecond UTC = 1.000000024s +/- 2 nanoseconds TAI [First second of Early UTC Period]
-PASSED 01-Jan-1968 00:00:00.000000000 +/- 1 nanosecond UTC - 31-Dec-1967 23:59:59.000000000 +/- 1 nanosecond UTC = 1.013542424s +/- 2 nanoseconds TAI [Transition to Early UTC2 Period]
-PASSED 01-Jan-1968 00:00:01.000000000 +/- 1 nanosecond UTC - 01-Jan-1968 00:00:00.000000000 +/- 1 nanosecond UTC = 1.000000025s +/- 2 nanoseconds TAI [First second of Early UTC2 Period]
-PASSED 01-Jan-1972 00:00:00.000000000 +/- 1 nanosecond UTC - 31-Dec-1971 23:59:59.000000000 +/- 1 nanosecond UTC = 1.107758025s +/- 2 nanoseconds TAI [Transition to Leap Second Period]
+PASSED 01-Jan-1961 00:00:01.000000000 +/- 1 nanosecond UTC - 01-Jan-1961 00:00:00.000000000 +/- 1 nanosecond UTC = 1.000000015s +/- 2 nanoseconds TAI [First second of Early UTC Period]
+PASSED 01-Jan-1968 00:00:00.000000000 +/- 1 nanosecond UTC - 31-Dec-1967 23:59:59.000000000 +/- 1 nanosecond UTC = 1.000000030s +/- 2 nanoseconds TAI [No jump on 1 Jan 1968]
+PASSED 01-Jan-1968 00:00:01.000000000 +/- 1 nanosecond UTC - 01-Jan-1968 00:00:00.000000000 +/- 1 nanosecond UTC = 1.000000030s +/- 2 nanoseconds TAI [First second of 1968]
+PASSED 01-Jan-1972 00:00:00.000000000 +/- 1 nanosecond UTC - 31-Dec-1971 23:59:59.000000000 +/- 1 nanosecond UTC = 1.107758030s +/- 2 nanoseconds TAI [Transition to Leap Second Period]
 PASSED 01-Jan-1972 00:00:01.000000000 +/- 1 nanosecond UTC - 01-Jan-1972 00:00:00.000000000 +/- 1 nanosecond UTC = 1.000000000s +/- 2 nanoseconds TAI [First second of Leap Second Period]
 PASSED 03-Mar-1960 00:00:00.0 +/- 100 milliseconds UTC - 03-Mar-1958 00:00:00.0 +/- 100 milliseconds UTC = 731d 0h 0m 0.9s +/- 200 milliseconds TAI
 PASSED 30-Jun-2012 23:59:60.0 +/- 100 milliseconds UTC - 01-Jul-2012 00:00:00.0 +/- 100 milliseconds UTC = -1.0s +/- 200 milliseconds TAI
@@ -766,5 +766,11 @@ PASSED 1 calendar day includes a leap second
 PASSED Adding 1 month keeps the local time when clocks go back
 PASSED Subtract the 1 month
 PASSED Adding 1 month to a time that does not exist a month later
+PASSED TAI - UTC agrees with the US Naval Observatory from 1961 to 1972
+PASSED Subtract UTCDatetimes across the backward jump on 1 Aug 1961
+PASSED Times before and after a backward jump are different
+PASSED Add 0.1 second across the backward jump
+PASSED A time within the forward jump on 1 Apr 1964 is midnight
+PASSED A LocalDatetime before the backward jump on 1 Feb 1968
 PASSED Offsetting a CalCoords carries into the next year
 PASSED A period jump offset cannot be applied to a CalCoords

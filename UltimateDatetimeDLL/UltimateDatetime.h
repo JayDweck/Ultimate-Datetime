@@ -314,16 +314,14 @@ typedef struct
 		result in an irregular jump of 2.402 milliseconds at the end of the interval.
 		Leap years as for Gregorian period.
 	6. 1 Jan 1961 00:00:00.0 - 31 Dec 1971 23:59:59.999999999999999999 "Early UTC Period"
-		and "Early UTC Period II".  As of 1 Jan 1972 00:00:00, the drift is exactly 10 seconds.
-		This means there was an additionaldrift of 8.577182 seconds between 1 Jan 1961 00:00:00
-		and 1 Jan 1972 00:00:00.  As there was an irregular jump of 0.107758 seconds at the end
-		of the interval, the drift during the period was 8.469424 seconds.  This drift over an 
-		11 year period is equivalent to	adding 24,402,723,609 ticks to an SI second during the 
-		interval.  To best approximate this using adjustments of an integral number of 
-		nanoseconds, apply a 24 nanosecond adjustment for the first 7 years and a 25 nanosecond
-		adjustment for the last 4 years.  This will result in a 5.3001216 second adjustment at the
-		end of 7 years and an 8.4558816 second adjustment at the end of 11 years.  This adjustment
-		is 13.5424 milliseconds too small, so add a 13.5424 millisecond jump at the start of 1968.
+		Uses the values of TAI - UTC published by the US Naval Observatory.  There were 13 periods, each beginning
+		at midnight UTC, with 13, 15 or 30 nanoseconds added to each second.  Unlike the previous period, the drift
+		is continuous, so half a second is 0.5000000075 SI second when 15 nanoseconds are added.
+		There were forward jumps of 0.1 second at the start of 7 of the periods, and of 0.107758 second at
+		the end, when TAI - UTC became exactly 10 seconds.  A TAI time skipped by one of these is
+		considered to be the UTC time immediately after the jump.
+		There were backward jumps of 0.05 second on 1 Aug 1961 and 0.1 second on 1 Feb 1968.  See
+		EarlyUTCPeriods in UltimateDatetime.c.
 		Leap years as for Gregorian period.
 	7. 1 Jan 1972 00:00:00.0 - 31 Dec 2399 23:59:59.999999999999999999 "Leap Second Period"
 		Extend for a full 400 year cycle after the last known leap year
@@ -746,8 +744,6 @@ static const uint16_t uint16Max = 65535;
 // TAITicks EarlyAtomic = createTicks(436320210, 488068800, 0, 0); // 1 Jan 1958 00:00:00
 // TAITicks EarlyUTC = createTicks(436320210, 582763200, 0, 0); // 1 Jan 1961 00:00:00 (unadjusted)
 // TAITicks EarlyUTCadj = createTicks(436320210, 582763201, 422818000, 0); // 1 Jan 1961 00:00:00 (adjusted)
-// TAITicks EarlyUTC2 = createTicks(436320210, 803601600, 0, 0); // 1 Jan 1968 00:00:00 (unadjusted)
-// TAITicks EarlyUTC2adj = createTicks(436320210, 803601606, 736482000, 0); // 1 Jan 1968 00:00:00 (adjusted)
 // TAITicks LeapSecond = createTicks(436320210, 929832010, 0, 0); // 1 Jan 1972 00:00:00 (adjusted)
 // TAITicks32 Start2000 = createTicks{436320211, 813444832, 0, 0}; // 1 Jan 2000 00:00:00 (adjusted)
 // TAITicks PostLeapSecond = createTicks(436320224, 436225636, 0, 0); // 1 Jan 2400 00:00:00 (adjusted)
@@ -763,8 +759,6 @@ static const uint16_t uint16Max = 65535;
 	 static const TAITicks64 EarlyAtomic =	  {436320210488068800, 0};
 	 static const TAITicks64 EarlyUTC =		  {436320210582763200, 0};
 	 static const TAITicks64 EarlyUTCAdj =	  {436320210582763201, 422818000000000000};
-	 static const TAITicks64 EarlyUTC2 =	  {436320210803601600, 0};
-	 static const TAITicks64 EarlyUTC2Adj =	  {436320210803601606, 736482000000000000};
 	 static const TAITicks64 LeapSecond =	  {436320210929832010, 0};
 	 static const TAITicks64 Start2000 =	  {436320211813444832, 0};
 	 static const TAITicks64 PostLeapSecond = {436320224436225610 + numLeapSeconds, 0};
@@ -779,8 +773,6 @@ static const uint16_t uint16Max = 65535;
 	 static const TAITicks32 EarlyAtomic =	  {436320210, 488068800, 0, 0};
 	 static const TAITicks32 EarlyUTC =		  {436320210, 582763200, 0, 0};
 	 static const TAITicks32 EarlyUTCAdj =	  {436320210, 582763201, 422818000, 0};
-	 static const TAITicks32 EarlyUTC2 =	  {436320210, 803601600, 0, 0};
-	 static const TAITicks32 EarlyUTC2Adj =	  {436320210, 803601606, 736482000, 0};
 	 static const TAITicks32 LeapSecond =	  {436320210, 929832010, 0, 0};
 	 static const TAITicks32 Start2000 =	  {436320211, 813444832, 0, 0};
 	 static const TAITicks32 PostLeapSecond = {436320224, 436225610 + numLeapSeconds, 0, 0};
@@ -887,6 +879,12 @@ DLLExport uint32_t getNanosecond (TAITicks t1);
 DLLExport uint32_t getAttosecond64 (TAITicks64 t1);
 DLLExport uint32_t getAttosecond32 (TAITicks32 t1);
 DLLExport uint32_t getAttosecond (TAITicks t1);
+// The nanosecond and attosecond of a UTCDatetime.  These are different than the above for a time just before a
+//	backward jump, which has the same ticks as a time after the jump.
+DLLExport uint32_t getUTCNanosecond(UTCDatetime utc);
+DLLExport uint32_t getUTCAttosecond(UTCDatetime utc);
+// Determine whether a UTCDatetime is one of those times
+DLLExport int isBeforeBackwardJump(UTCDatetime utc);
 
 // 64 and 32 bit relative tick utility functions
 DLLExport uint32_t getGigaseconds64 (TAIRelTicks64 r1);
@@ -1203,6 +1201,11 @@ DLLExport UTCDatetime calcTicks(UTCDatetime utc, uint32_t nanosecond, uint32_t a
 // Derive UTCDatetime from ticks
 DLLExport UTCDatetime deriveUTCDatetime(TAITicks t1, int8_t precision, int8_t uncertainty,
 							uint8_t futureAdjust);
+// Derive UTCDatetime from ticks that can be before or after a backward jump on 1 Aug 1961 or 1 Feb 1968
+DLLExport UTCDatetime deriveUTCDatetimeNearJump(TAITicks t1, int8_t precision, int8_t uncertainty,
+							uint8_t futureAdjust, int beforeJump);
+// Add relative ticks to the ticks of a UTC time that can be before or after a backward jump
+DLLExport TAITicks addRelTicksAcrossJump(TAITicks t1, TAIRelTicks r1, int * beforeJump);
 
 // Adjust a UTCDatetime that was saved before leap seconds were added.
 //	If futureAdjust is 0 or 1, the calendar fields are preserved.  If it is 2, the ticks are preserved.

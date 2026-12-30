@@ -649,7 +649,7 @@ LocalCalCoordsDT createLocalCalCoordsDTFromUTCDatetime(UTCDatetime utc, const ch
 
 	//  Load the cc portion, but do not assume it was initialized correctly
 	lcc.cc = createCalCoords(utc.gigayear, utc.year, utc.month, utc.dayOfMonth, utc.hour, utc.minute,
-		utc.second, getNanosecond(utc.tai), getAttosecond(utc.tai), 0);
+		utc.second, getUTCNanosecond(utc), getUTCAttosecond(utc), 0);
 	lcc.bOrA = 0; // Initial value consistent with creation from UTCDatetime
 	lcc.frame = 0; // Initial value consistent with creation from UTCDatetime
 	lcc.lccInit = utc.taiInit;
@@ -2110,14 +2110,8 @@ TAIRelDatetime diffLocalCalCoordsDTs(LocalCalCoordsDT u1, LocalCalCoordsDT u2)
 	utc1 = createUTCDatetimeFromLocalCalCoordsDT(u1, 99, 0);
 	utc2 = createUTCDatetimeFromLocalCalCoordsDT(u2, 99, 0);
 
-	// The tick values are not meaningful if either input is invalid, so return an error
-	if (utc1.taiInit != 0 || utc2.taiInit != 0) return deriveTAIRelDatetime(MaxRelTimePlus, 99, 0);
-
-	// Subtract the ticks 
-	TAIRelTicks r1 = diffTicks(utc1.tai, utc2.tai);
-
-	// Derive the TAIRelDatetime from the reltick value
-	return deriveTAIRelDatetime(r1, 99, 0);
+	// Subtract the UTCDatetimes, which returns an error if either is invalid
+	return diffUTCDatetimes(utc1, utc2);
 }
 
 LocalCalCoordsDT addRelToLocalCalCoordsDT(LocalCalCoordsDT u1, TAIRelDatetime re1, uint8_t futureAdjust)
@@ -2140,12 +2134,13 @@ LocalCalCoordsDT addRelToLocalCalCoordsDT(LocalCalCoordsDT u1, TAIRelDatetime re
 	}
 
 	// Add the tick values
-	TAITicks t1 = addRelTicksToTicks(utc1.tai, re1.relTicks);
+	int beforeJump = isBeforeBackwardJump(utc1);
+	TAITicks t1 = addRelTicksAcrossJump(utc1.tai, re1.relTicks, &beforeJump);
 
 	// Derive a UTCDatetime from the tick value
 	//  If there was an overflow, t1 will be set to EndOfTimePlus, triggering an error
 	//		in deriveLocalCalCoordsDT
-	utc2 = deriveUTCDatetime(t1, 99, 0, futureAdjust);
+	utc2 = deriveUTCDatetimeNearJump(t1, 99, 0, futureAdjust, beforeJump);
 
 	// Create a LocalCalCoordsDT from utc2
 	return createLocalCalCoordsDTFromUTCDatetime(utc2, u1.timezone, u1.frame, u1.cc.date.calendar, futureAdjust);
@@ -2171,12 +2166,13 @@ LocalCalCoordsDT subtractRelFromLocalCalCoordsDT(LocalCalCoordsDT u1, TAIRelDate
 	}
 
 	// Add the tick values
-	TAITicks t1 = subtractRelTicksFromTicks(utc1.tai, re1.relTicks);
+	int beforeJump = isBeforeBackwardJump(utc1);
+	TAITicks t1 = addRelTicksAcrossJump(utc1.tai, negateRelTicks(re1.relTicks), &beforeJump);
 
 	// Derive a UTCDatetime from the tick value
 	//  If there was an overflow, t1 will be set to EndOfTimePlus, triggering an error
 	//		in deriveLocalCalCoordsDT
-	utc2 = deriveUTCDatetime(t1, 99, 0, futureAdjust);
+	utc2 = deriveUTCDatetimeNearJump(t1, 99, 0, futureAdjust, beforeJump);
 
 	// Create a LocalCalCoordsDT from utc2
 	return createLocalCalCoordsDTFromUTCDatetime(utc2, u1.timezone, u1.frame, u1.cc.date.calendar, futureAdjust);
@@ -5722,9 +5718,9 @@ static LocalCalCoordsDT adjustLocalCalCoordsDT(LocalCalCoordsDT lcc, int8_t prec
 	return createFirstLocalCalCoordsDT(setSecondOfDay(cc, high), lcc);
 }
 
-static LocalDatetime packLocalDatetime(LocalCalCoordsDT lcc, TAITicks tai, int8_t precision, int8_t uncertainty)
+static LocalDatetime packLocalDatetime(LocalCalCoordsDT lcc, UTCDatetime utc, int8_t precision, int8_t uncertainty)
 {
-	// Create a LocalDatetime from a valid LocalCalCoordsDT and the equivalent ticks
+	// Create a LocalDatetime from a valid LocalCalCoordsDT and the equivalent UTCDatetime
 	LocalDatetime ldt = { 0 };
 	UTCOffset gMTOffset;
 	uint8_t fracOffset = 0;
@@ -5737,7 +5733,7 @@ static LocalDatetime packLocalDatetime(LocalCalCoordsDT lcc, TAITicks tai, int8_
 	ldt.hour = lcc.cc.time.hour;
 	ldt.minute = lcc.cc.time.minute;
 	ldt.second = lcc.cc.time.second;
-	ldt.tai = tai;
+	ldt.tai = utc.tai;
 	ldt.precision = precision;
 	ldt.uncertainty = uncertainty;
 	if (lcc.frame != 0)
@@ -5750,6 +5746,7 @@ static LocalDatetime packLocalDatetime(LocalCalCoordsDT lcc, TAITicks tai, int8_
 	//	the time zone, since it could be needed after a translation to a different time zone
 	ldt.tzFields = packTimeZoneFieldsTZNumber(TimeZoneNumbers[lcc.timezoneIndex], lcc.periodIndex, lcc.frame,
 		lcc.ambigS == 1, lcc.ambigW == 1, lcc.beforeFlag == 1, lcc.futureAdjust, fracOffset);
+	if (isBeforeBackwardJump(utc)) ldt.tzFields |= beforeJumpMask;
 	ldt.sToWMinutes = lcc.sToWMinutes;
 	return ldt;
 }
@@ -5784,7 +5781,7 @@ LocalDatetime createLocalDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT lcc, int8
 	//
 	utc = createUTCDatetimeFromLocalCalCoordsDT(lcc, 99, 0);
 	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
-	return packLocalDatetime(lcc, utc.tai, precision, uncertainty);
+	return packLocalDatetime(lcc, utc, precision, uncertainty);
 }
 
 LocalDatetime createLocalDatetime(int8_t gigayear, int32_t year, uint8_t month, uint8_t dayOfMonth,
@@ -5813,7 +5810,7 @@ LocalDatetime createLocalDatetimeFromUTCDatetime(UTCDatetime utc, const char tim
 		return invalidLocalDatetime(InvalidCalendar);
 	lcc = createLocalCalCoordsDTFromUTCDatetime(utc, timezone, frame, calendar, futureAdjust);
 	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
-	return packLocalDatetime(lcc, utc.tai, utc.precision, utc.uncertainty);
+	return packLocalDatetime(lcc, utc, utc.precision, utc.uncertainty);
 }
 
 UTCDatetime createUTCDatetimeFromLocalDatetime(LocalDatetime ldt)
@@ -5826,7 +5823,8 @@ UTCDatetime createUTCDatetimeFromLocalDatetime(LocalDatetime ldt)
 		utc.taiInit = ldt.ldtInit;
 		return utc;
 	}
-	utc = deriveUTCDatetime(ldt.tai, 99, 0, getFutureAdjust(ldt.tzFields));
+	utc = deriveUTCDatetimeNearJump(ldt.tai, 99, 0, getFutureAdjust(ldt.tzFields),
+		(ldt.tzFields & beforeJumpMask) != 0);
 	utc.precision = ldt.precision;
 	utc.uncertainty = ldt.uncertainty;
 	return utc;
@@ -5952,7 +5950,7 @@ LocalDatetime adjustLocalDatetime(LocalDatetime ldt)
 	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
 	utc = createUTCDatetimeFromLocalCalCoordsDT(lcc, 99, 0);
 	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
-	return packLocalDatetime(lcc, utc.tai, ldt.precision, ldt.uncertainty);
+	return packLocalDatetime(lcc, utc, ldt.precision, ldt.uncertainty);
 }
 
 static UTCDatetime comparableUTCDatetime(LocalDatetime ldt)
@@ -5961,6 +5959,7 @@ static UTCDatetime comparableUTCDatetime(LocalDatetime ldt)
 	//	since it is not necessary to compute the calendar fields
 	UTCDatetime utc = { 0 };
 	utc.tai = ldt.tai;
+	utc.second = ((ldt.tzFields & beforeJumpMask) != 0 ? 59 : 0); // Identifies the side of a backward jump
 	utc.precision = ldt.precision;
 	utc.uncertainty = ldt.uncertainty;
 	utc.taiInit = ldt.ldtInit;
@@ -6057,12 +6056,14 @@ TAIRelDatetime diffLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 	return diffUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
 }
 
-static LocalDatetime createLocalDatetimeFromSum(LocalDatetime u1, TAITicks tai, TAIRelDatetime re1, uint8_t futureAdjust)
+static LocalDatetime createLocalDatetimeFromSum(LocalDatetime u1, TAIRelTicks relTicks, TAIRelDatetime re1, uint8_t futureAdjust)
 {
 	// Create the result of adding or subtracting a relative datetime
 	//	The time zone, frame and calendar are unchanged.  The result is not adjusted for the precision,
 	//	  since a period of time, such as 1 day, does not always end at the same local time it began.
-	UTCDatetime utc = deriveUTCDatetime(tai, 99, 0, futureAdjust);
+	int beforeJump = ((u1.tzFields & beforeJumpMask) != 0);
+	TAITicks tai = addRelTicksAcrossJump(u1.tai, relTicks, &beforeJump);
+	UTCDatetime utc = deriveUTCDatetimeNearJump(tai, 99, 0, futureAdjust, beforeJump);
 	PrecisionUncertainty pu = addPrecisionUncertainty(u1.precision, u1.uncertainty, 0,
 		re1.precision, re1.uncertainty, 1);
 	utc.precision = pu.precision;
@@ -6076,7 +6077,7 @@ LocalDatetime addRelToLocalDatetime(LocalDatetime u1, TAIRelDatetime re1, uint8_
 	// Add a TAI relative datetime to a LocalDatetime and return a LocalDatetime
 	if (u1.ldtInit != 0) return u1;
 	if (re1.relInit != 0) return invalidLocalDatetime(InvalidDatetime);
-	return createLocalDatetimeFromSum(u1, addRelTicksToTicks(u1.tai, re1.relTicks), re1, futureAdjust);
+	return createLocalDatetimeFromSum(u1, re1.relTicks, re1, futureAdjust);
 }
 
 LocalDatetime subtractRelFromLocalDatetime(LocalDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust)
@@ -6084,7 +6085,7 @@ LocalDatetime subtractRelFromLocalDatetime(LocalDatetime u1, TAIRelDatetime re1,
 	// Subtract a TAI relative datetime from a LocalDatetime and return a LocalDatetime
 	if (u1.ldtInit != 0) return u1;
 	if (re1.relInit != 0) return invalidLocalDatetime(InvalidDatetime);
-	return createLocalDatetimeFromSum(u1, subtractRelTicksFromTicks(u1.tai, re1.relTicks), re1, futureAdjust);
+	return createLocalDatetimeFromSum(u1, negateRelTicks(re1.relTicks), re1, futureAdjust);
 }
 
 LocalCalCoordsDT addRelCalToLocalCalCoordsDT(LocalCalCoordsDT lcc, RelCalCoords rcc, uint8_t futureAdjust)
@@ -6126,7 +6127,7 @@ LocalDatetime addRelCalToLocalDatetime(LocalDatetime ldt, RelCalCoords rcc, uint
 	utc = createUTCDatetimeFromLocalCalCoordsDT(lcc, 99, 0);
 	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
 	pu = addPrecisionUncertainty(ldt.precision, ldt.uncertainty, 0, rcc.precision, rcc.uncertainty, 0);
-	return packLocalDatetime(lcc, utc.tai, pu.precision, pu.uncertainty);
+	return packLocalDatetime(lcc, utc, pu.precision, pu.uncertainty);
 }
 
 LocalDatetime subtractRelCalFromLocalDatetime(LocalDatetime ldt, RelCalCoords rcc, uint8_t futureAdjust)
@@ -6917,13 +6918,13 @@ uint32_t getLDTNanoSecond(LocalDatetime ldt)
 	//  To compute nanosecond, need to add the fractional second part of the GMT offset,
 	//	which is stored in the tzFields field in hundredths of a second.
 	//
-	return (getNanosecond(ldt.tai) + (uint32_t)getFracOffset(ldt.tzFields) * e7) % e9;
+	return (getUTCNanosecond(comparableUTCDatetime(ldt)) + (uint32_t)getFracOffset(ldt.tzFields) * e7) % e9;
 }
 
 uint32_t getLDTAttosecond(LocalDatetime ldt)
 {
 	// Compute the attosecond field for a LocalDatetime, which is not affected by the time zone
-	return getAttosecond(ldt.tai);
+	return getUTCAttosecond(comparableUTCDatetime(ldt));
 }
 
 const char * getLDTTimeZoneName(LocalDatetime ldt)

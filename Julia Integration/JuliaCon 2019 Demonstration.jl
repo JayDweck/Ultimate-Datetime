@@ -312,14 +312,21 @@ push!(code,CodeFragment("A jump!", :(utce2 - utce1)))
 push!(code,CodeFragment("Create another datetime 1 second later.",
     :(utce3 = UTCDatetime(m=1, d=1, y=1961, h=0, min=0, s=1, p=-9))))
 push!(code,CodeFragment("A longer second!", :(utce3 - utce2)))
-push!(code,CodeFragment("Things changed, again, in 1968.",
-    :(utce1 = UTCDatetime(m=12, d=31, y=1967, h=23, min=59, s=59, p=-9))))
+push!(code,CodeFragment("There were several jumps of 0.1 second, such as on April 1, 1964.",
+    :(utce1 = UTCDatetime(m=3, d=31, y=1964, h=23, min=59, s=59, p=-9))))
 push!(code,CodeFragment("Create another datetime 1 second later.",
-    :(utce2 = UTCDatetime(m=1, d=1, y=1968, h=0, min=0, s=0, p=-9))))
-push!(code,CodeFragment("Another jump!", :(utce2 - utce1)))
+    :(utce2 = UTCDatetime(m=4, d=1, y=1964, h=0, min=0, s=0, p=-9))))
+push!(code,CodeFragment("A bigger jump!", :(utce2 - utce1)))
+push!(code,CodeFragment("On February 1, 1968, there was a jump in the other direction.  This time...",
+    :(utce1 = UTCDatetime(m=1, d=31, y=1968, h=23, min=59, s=59, ns=950000000, p=-9))))
+push!(code,CodeFragment("... and this one, 0.1 second later...",
+    :(utce2 = UTCDatetime(m=2, d=1, y=1968, h=0, min=0, s=0, ns=50000000, p=-9))))
+push!(code,CodeFragment("... have the same TAI time, to within a few nanoseconds.",
+    :(utce2.tai - utce1.tai)))
+push!(code,CodeFragment("But they are still in the correct order.", :(utce1 < utce2)))
 push!(code,CodeFragment("Create another datetime 1 second later.",
-    :(utce3 = UTCDatetime(m=1, d=1, y=1968, h=0, min=0, s=1, p=-9))))
-push!(code,CodeFragment("A slightly longer second!", :(utce3 - utce2)))
+    :(utce3 = UTCDatetime(m=2, d=1, y=1968, h=0, min=0, s=1, ns=50000000, p=-9))))
+push!(code,CodeFragment("An even longer second!", :(utce3 - utce2)))
 push!(code,CodeFragment("Things settled down in 1972.",
     :(utce1 = UTCDatetime(m=12, d=31, y=1971, h=23, min=59, s=59, p=-9))))
 push!(code,CodeFragment("Create another datetime 1 second later.",

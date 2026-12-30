@@ -249,6 +249,50 @@ static void regressionChecks(FILE *ofp)
 	ldt = createLocalDatetime(0, 2018, 2, 11, 2, 30, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', ' ', 1);
 	reportCheck(ofp, addRelCalToLocalDatetime(ldt, month1, 1).ldtInit == InvalidDatetime, "Adding 1 month to a time that does not exist a month later");
 
+	// UTC from 1961 through 1971.  TAI - UTC is from the US Naval Observatory.
+	{
+		static const int utcDate[8][3] = { {1961, 1, 1}, {1961, 8, 1}, {1962, 1, 1}, {1964, 1, 1}, {1965, 7, 1}, {1966, 1, 1}, {1968, 2, 1}, {1972, 1, 1} };
+		static const uint32_t offset[8][2] = { {1, 422818000}, {1, 647570000}, {1, 845858000}, {2, 765794000}, {3, 974706000}, {4, 313170000}, {6, 185682000}, {10, 0} };
+		TAITicks unadjusted = createUTCDatetime(0, 1957, 1, 1, 0, 0, 0, 0, 0, 99, 0, 0, 1).tai;
+		int i, days, numCorrect = 0;
+		for (i = 0; i < 8; i++)
+		{
+			days = (utcDate[i][0] - 1957) * 365 + (utcDate[i][0] - 1957) / 4 + (int)dayOfYearFromDate(createDateCoords(0, utcDate[i][0], (uint8_t)utcDate[i][1], (uint8_t)utcDate[i][2], 0)) - 1;
+			numCorrect += isEqualTicks(createUTCDatetime(0, utcDate[i][0], (uint8_t)utcDate[i][1], (uint8_t)utcDate[i][2], 0, 0, 0, 0, 0, 99, 0, 0, 1).tai,
+				addRelTicksToTicks(unadjusted, createRelTicks(0, (uint32_t)days * 86400 + offset[i][0], offset[i][1], 0, 0)));
+		}
+		reportCheck(ofp, numCorrect == 8, "TAI - UTC agrees with the US Naval Observatory from 1961 to 1972");
+	}
+	// The cases in Negative Jump Detailed Cases.xlsx, to the nearest microsecond, as UTC seconds are 1.000000015 seconds
+	{
+		static const uint32_t before[8] = { 930000000, 970000000, 970000000, 940000000, 960000000, 949000000, 990000000, 950000000 };
+		static const uint32_t after[8] = { 30000000, 30000000, 80000000, 60000000, 40000000, 50000000, 100000000, 50000000 };
+		static const uint32_t difference[8] = { 100000, 60000, 110000, 70000, 80000, 51000, 110000, 100000 };
+		int i, numCorrect = 0;
+		for (i = 0; i < 8; i++)
+		{
+			r = createUTCDatetime(0, 1961, 7, 31, 23, 59, 59, before[i], 0, 99, 0, 0, 1);
+			r2 = createUTCDatetime(0, 1961, 8, 1, 0, 0, 0, after[i], 0, 99, 0, 0, 1);
+			badRel = diffUTCDatetimes(r2, r);
+			numCorrect += (!isNegativeRelTicks(badRel.relTicks) && (getNanoseconds(badRel.relTicks) + 500) / 1000 == difference[i] &&
+				isEqualRelTicks(diffUTCDatetimes(r, r2).relTicks, negateRelTicks(badRel.relTicks)) && mustBeLessUTCDatetimes(r, r2));
+		}
+		reportCheck(ofp, numCorrect == 8, "Subtract UTCDatetimes across the backward jump on 1 Aug 1961");
+	}
+	r = createUTCDatetime(0, 1961, 7, 31, 23, 59, 59, 970000000, 0, 99, 0, 0, 1);
+	r2 = createUTCDatetime(0, 1961, 8, 1, 0, 0, 0, 20000000, 0, 99, 0, 0, 1);
+	reportCheck(ofp, getUTCNanosecond(r) == 970000000 && getUTCNanosecond(r2) == 20000000 && !isEqualMidpointUTCDatetimes(r, r2),
+		"Times before and after a backward jump are different");
+	r = addRelToUTCDatetime(r, createTAIRelDatetime(0, 0, 0, 0, 0, 100000000, 0, 0, 99, 0), 1);
+	reportCheck(ofp, isDate(r, 1961, 8, 1) && r.second == 0 && (getUTCNanosecond(r) + 500) / 1000 == 70000, "Add 0.1 second across the backward jump");
+	r = createUTCDatetime(0, 1964, 3, 31, 23, 59, 59, 0, 0, 99, 0, 0, 1);
+	r2 = addRelToUTCDatetime(r, createTAIRelDatetime(0, 0, 0, 0, 1, 50000000, 0, 0, 99, 0), 1);
+	reportCheck(ofp, isDate(r2, 1964, 4, 1) && r2.second == 0 && getUTCNanosecond(r2) == 0, "A time within the forward jump on 1 Apr 1964 is midnight");
+	ldt = createLocalDatetimeFromUTCDatetime(createUTCDatetime(0, 1968, 1, 31, 23, 59, 59, 950000000, 0, 99, 0, 0, 1), "America/New_York", 2, 0, 1);
+	ldt2 = createLocalDatetimeFromUTCDatetime(createUTCDatetime(0, 1968, 2, 1, 0, 0, 0, 50000000, 0, 99, 0, 0, 1), "Asia/Tokyo", 2, 0, 1);
+	reportCheck(ofp, getLDTNanoSecond(ldt) == 950000000 && createUTCDatetimeFromLocalDatetime(translateLocalDatetime(ldt, "Asia/Tokyo", 2)).second == 59 &&
+		mustBeLessLocalDatetimes(ldt, ldt2), "A LocalDatetime before the backward jump on 1 Feb 1968");
+
 	// Offset a CalCoords
 	cc = offsetCalCoords(createCalCoords(0, 2018, 12, 31, 23, 30, 0, 0, 0, 0), createUTCOffset(0, 0, 1, 0, 0, 0, "u-s"));
 	reportCheck(ofp, cc.ccInit == 0 && cc.date.year == 2019 && cc.date.month == 1 && cc.date.dayOfMonth == 1 &&

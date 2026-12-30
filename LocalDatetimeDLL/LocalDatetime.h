@@ -269,7 +269,9 @@ typedef struct
 							  they need to be added to the getNano result.  If this value were
 							  not stored, it would have to be computed from data in the time
 							  zone period.
-						Bits 30 - 31 - reserved */
+						Bit 30 - set if the time is just before one of the backward jumps of UTC, on 1 Aug 1961 and 1 Feb 1968,
+							  so has the same ticks as a time after the jump
+						Bit 31 - reserved */
 	uint8_t sToWMinutes; /* The DST (aka S-W) offset based on the time zone and DSTR in minutes.
 						 All DST offsets are in even number of minutes, with the largest
 						 in the IANA files being 2 hours.  Could have stored sToWOffset, but
@@ -434,6 +436,7 @@ static const uint32_t tzMask =    0x000001FF; // Lowest 9 bits
 static const uint32_t perMask =   0x0000FE00; // Bits 9 - 15
 static const uint32_t frameMask = 0x00030000; // Bits 16 - 17
 static const uint32_t ambigSMask = 0x00040000; // Bit 18
+static const uint32_t beforeJumpMask = 0x40000000; // Bit 30
 static const uint32_t ambigWMask = 0x00080000; // Bit 19
 static const uint32_t bFlagMask = 0x00100000; // Bit 20
 static const uint32_t faMask =    0x00600000; // Bits 21 - 22
