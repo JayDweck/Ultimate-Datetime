@@ -186,7 +186,7 @@ PASSED 01-Mar-1503 15:03:03.000000400 00000050 +/- 20 attoseconds UTC = 01-Mar-1
 PASSED 01-Jan-1580 15:03:03.000000400 00000050 +/- 20 attoseconds UTC = 01-Jan-1580 15:03:03.000000400 00000050 +/- 20 attoseconds UTC
 PASSED 29-Feb-1580 15:03:03.000000400 00000050 +/- 20 attoseconds UTC = 29-Feb-1580 15:03:03.000000400 00000050 +/- 20 attoseconds UTC
 PASSED 01-Mar-1580 15:03:03.000000400 00000050 +/- 20 attoseconds UTC = 01-Mar-1580 15:03:03.000000400 00000050 +/- 20 attoseconds UTC
-PASSED Invalid precision and/or uncertainty / Future adjustment is greater than 2, or is 0 when datetime is after the last leap second
+PASSED Invalid calendar / Invalid precision and/or uncertainty / Future adjustment is greater than 2, or is 0 when datetime is after the last leap second
 PASSED 31-Dec-1588 15:03:03.000000400 00000050 +/- 20 attoseconds UTC = 31-Dec-1588 15:03:03.000000400 00000050 +/- 20 attoseconds UTC
 PASSED 01-Jan-1589 15:03:03.000000400 00000050 +/- 20 attoseconds UTC = 01-Jan-1589 15:03:03.000000400 00000050 +/- 20 attoseconds UTC
 PASSED 29-Feb-1588 15:03:03.000000400 00000050 +/- 20 attoseconds UTC = 29-Feb-1588 15:03:03.000000400 00000050 +/- 20 attoseconds UTC
@@ -513,7 +513,7 @@ PASSED 16-Aug-2016 00:02:10 +/- 10 seconds UTC - 15-Aug-1957 00:00:00.000000000 
 PASSED 01-Jan-1958 00:00:01.00000000 +/- 10 nanoseconds UTC - 31-Dec-1957 23:59:59.000000000 00000000 +/- 50 attoseconds UTC = 2.00000002s +/- 10 nanoseconds TAI
 PASSED 01-Jan-2016 00:00:00.00000000 +/- 10 nanoseconds UTC - 01-Jan-1972 00:00:00.000000000 00000000 +/- 50 attoseconds UTC = 16,071d 0h 0m 26.00000000s +/- 10 nanoseconds TAI
 PASSED 31-Dec-99,999,999,999 23:59:59.999999999 999999999 +/- 1 attosecond UTC - 25-Dec-13,826,151,189 BCE 12:00:01.000000000 000000000 +/- 2 attoseconds UTC = 41,574,251,721,059d 12h 0m 35.999999999 999999999s +/- 3 attoseconds TAI
-PASSED Datetime is before the Big Bang / Year is invalid / Month is invalid / Invalid day of the month / Hour is greater than 23, minute is greater than 59, and/or second is greater than 60 / Nanosecond is greater than or equal to 1e9 / Attosecond is greater than or equal to 1e9 / Invalid precision and/or uncertainty / Future adjustment is greater than 2, or is 0 when datetime is after the last leap second
+PASSED Datetime is before the Big Bang / Year is invalid / Month is invalid / Invalid day of the month / Invalid calendar / Hour is greater than 23, minute is greater than 59, and/or second is greater than 60 / Nanosecond is greater than or equal to 1e9 / Attosecond is greater than or equal to 1e9 / Invalid precision and/or uncertainty / Future adjustment is greater than 2, or is 0 when datetime is after the last leap second
 PASSED Second equals 60, but this is not a leap second
 PASSED 31-Dec-1971 00:00:00.000000000 0000000 +/- 100 attoseconds UTC has 0 leap seconds
 PASSED 31-Dec-1971 23:59:00.000000000 000000186 +/- 0.5 attosecond UTC has 0 leap seconds
@@ -689,3 +689,24 @@ PASSED When the last Julian date is 18000301, the first Gregorian date is 03/14/
 PASSED When the last Julian date is 19000228, the first Gregorian date is 03/13/1900. [Just before increase to 13 days]
 PASSED When the last Julian date is 19000229, the first Gregorian date is 03/14/1900. [Day when transition to 13 days takes place]
 PASSED When the last Julian date is 19000301, the first Gregorian date is 03/15/1900. [Day after transition to 13 days takes place]
+PASSED Invalid calendar [Invalid calendar]
+PASSED 05-Dec-2010 +/- 29 days UTC [Largest uncertainty in days]
+PASSED Dec-2010 +/- 11 months UTC [Largest uncertainty in months]
+PASSED Invalid precision and/or uncertainty [Uncertainty in days too large]
+PASSED 31 Dec of a leap year before 1582 is derived from ticks
+PASSED 1 Jan 2800 is derived from ticks
+PASSED Julian 31 Dec 1916 is Gregorian 13 Jan 1917
+PASSED Julian 20 Dec 1600 is Gregorian 30 Dec 1600
+PASSED Gregorian 5 Mar 1590 is Julian 23 Feb 1590
+PASSED An invalid UTCDatetime is not ordered
+PASSED An invalid UTCDatetime is not equal to itself
+PASSED A valid, exact UTCDatetime is equal to itself
+PASSED UTCDatetime arithmetic reports invalid input
+PASSED Adding to a local datetime with an invalid time zone reports the error
+PASSED Adding an invalid relative datetime to a local datetime reports an error
+PASSED Subtracting local datetimes reports invalid input
+PASSED Converting a local datetime with an invalid time zone reports the error
+PASSED An invalid local datetime is not ordered or equal
+PASSED 00:30 plus 1 hour is the first 01:30 when clocks go back
+PASSED Offsetting a CalCoords carries into the next year
+PASSED A period jump offset cannot be applied to a CalCoords

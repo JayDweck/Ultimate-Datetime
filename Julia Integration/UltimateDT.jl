@@ -7,6 +7,7 @@ using Nullables
 using Libdl
 import Base: ==, !=, >, <, >=, <=, +, -, >>>, >>, <<
 import Base.show
+import Base.abs
 import Base.*
 import Base.promote_rule  # Need to import this to add promotoe_rules
 export ==′, !=′, ==″, !=″, ==‴, !=‴, >′, >″, >=′, >=″, <′, <″, <=′, <=″
@@ -1054,7 +1055,7 @@ function +(x::CalCoords, y::UTCOffset)
     # Check for invalid operation
     if z.ccInit != 0
         reportUTCConstructionError(stdout, z)
-        return Nullable{UTCOffset}()
+        return Nullable{CalCoords}()
     else
         return z
     end
@@ -1796,6 +1797,16 @@ end
     @test uoffwu18 + uoffuw10 == uoffnp119
     @test uoffsw12 - uoffsw2 == uoffnp120
     @test uoffsw2 - uoffsw12 == -uoffnp120
+end
+@testset "UTCOffset absolute value and offsetting CalCoords" begin
+    @test abs(uoffsw9) == UTCOffset(h=4,m=2,typ="s-w")
+    @test abs(uoffsu5) == uoffsu5
+    @test abs(-3) == 3
+    @test string(CalCoords(12,31,2018,h=23,min=30) + UTCOffset(h=1,typ="u-s")) ==
+    "01-Jan-2019 00:30:00.000000000 000000000 UTC"
+    @test string(CalCoords(1,1,2019,h=0,min=30) + UTCOffset(isneg=1,h=5,typ="u-w")) ==
+    "31-Dec-2018 19:30:00.000000000 000000000 UTC"
+    @test string(CalCoords(1,1,2019) + UTCOffset(h=1,typ="sp1")) == "Nullable{CalCoords}()"
 end
 @testset "CalCoords formatting" begin
     @test string(CalCoords(3,15,2018)) == "15-Mar-2018 00:00:00.000000000 000000000 UTC"

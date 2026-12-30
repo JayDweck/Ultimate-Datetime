@@ -689,3 +689,7 @@
 19000228 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 firstGregorianDate NA 19000313 0 0 0 Just_before_increase_to_13_days
 19000229 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 firstGregorianDate NA 19000314 0 0 0 Day_when_transition_to_13_days_takes_place
 19000301 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 firstGregorianDate NA 19000315 0 0 0 Day_after_transition_to_13_days_takes_place
+0  2010  12  5  12  0  0  0  0  -5  0  12345  UTC  0  0  0  0  0  0  0  0  0  0  0  0  0  0  UTC  0  0  calcTicks  Fail  0  0  0  0 Invalid_calendar
+0  2010  12  5  0  0  0  0  0  3  29  0  UTC  0  0  0  0  0  0  0  0  0  0  0  0  0  0  UTC  0  0  asStringUTCDatetime  05-Dec-2010_+/-_29_days_UTC  0  0  0  0 Largest_uncertainty_in_days
+0  2010  12  1  0  0  0  0  0  4  11  0  UTC  0  0  0  0  0  0  0  0  0  0  0  0  0  0  UTC  0  0  asStringUTCDatetime  Dec-2010_+/-_11_months_UTC  0  0  0  0 Largest_uncertainty_in_months
+0  2010  12  5  0  0  0  0  0  3  30  0  UTC  0  0  0  0  0  0  0  0  0  0  0  0  0  0  UTC  0  0  asStringUTCDatetime  Fail  0  0  0  0 Uncertainty_in_days_too_large

@@ -611,7 +611,7 @@ LocalCalCoordsDT createLocalCalCoordsDTFromUTCDatetime(UTCDatetime utc, const ch
 	uint8_t frame, uint32_t calendar, uint8_t futureAdjust)
 {
 	// Create a LocalCalCoordsDT from a UTCDatetime, time zone elements and calendar
-	LocalCalCoordsDT lcc;
+	LocalCalCoordsDT lcc = { 0 };
 	uint32_t i, j;
 	uint8_t frameInt;
 
@@ -688,6 +688,8 @@ LocalCalCoordsDT createLocalCalCoordsDTFromUTCDatetime(UTCDatetime utc, const ch
 			lcc.cc.date.dayOfMonth) || lcc.cc.time.hour != 23 || lcc.cc.time.minute != 59)
 			lcc.lccInit |= NotALeapSecond;
 	}
+	// The remaining steps require a valid time zone and date
+	if (lcc.lccInit != 0) return lcc;
 	// Do a calendar conversion, if necessary
 	if (calendar != 0) lcc.cc = convertCalToCalendar(lcc.cc, calendar);
 	// Next translate the frame of reference
@@ -1871,6 +1873,41 @@ LocalCalCoords offsetLocalCalCoords(LocalCalCoords lcc, UTCOffset off)
 	return lcc1;
 }
 
+CalCoords offsetCalCoords(CalCoords cc, UTCOffset off)
+{
+	// Apply a UTCOffset to a CalCoords.
+	//	A CalCoords does not have a frame of reference, so use the one the offset starts from.
+	//	Offsets that jump between time zone periods do not apply to a CalCoords.
+	LocalCalCoords lcc = { 0 };
+
+	if (cc.ccInit != 0) return cc;
+	if (off.uOffInit != 0)
+	{
+		cc.ccInit |= InvalidTimeFrame;
+		return cc;
+	}
+	switch (off.offsetType)
+	{
+	case 0: // u-s
+	case 2: // u-w
+		lcc.frame = 0;
+		break;
+	case 1: // s-w
+	case 6: // s-u
+		lcc.frame = 1;
+		break;
+	case 7: // w-s
+	case 8: // w-u
+		lcc.frame = 2;
+		break;
+	default:
+		cc.ccInit |= InvalidTimeFrame;
+		return cc;
+	}
+	lcc.cc = cc;
+	return offsetLocalCalCoords(lcc, off).cc;
+}
+
 int compareLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 {
 	/* Compare the elements of 2 local datetime coordinates.
@@ -1973,20 +2010,26 @@ int compareLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 	return compareCalCoords(lcc1.cc, lcc2.cc);
 }
 
+static int bothValidLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
+{
+	// An invalid value cannot be compared.  Treat it like a floating point NaN - it is
+	//	not equal to anything and every ordering is false.
+	return lcc1.lccInit == 0 && lcc2.lccInit == 0;
+}
 int isEqualLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 {
 	// Use compare function to perform equality check
-	return (compareLocalCalCoordsDT(lcc1, lcc2) == -1);
+	return bothValidLocalCalCoordsDT(lcc1, lcc2) && (compareLocalCalCoordsDT(lcc1, lcc2) == -1);
 }
 int isGreaterLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 {
 	// Use compare function to perform greater than check
-	return (compareLocalCalCoordsDT(lcc1, lcc2) == 1);
+	return bothValidLocalCalCoordsDT(lcc1, lcc2) && (compareLocalCalCoordsDT(lcc1, lcc2) == 1);
 }
 int isLessLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 {
 	// Use compare function to perform less than check
-	return (compareLocalCalCoordsDT(lcc1, lcc2) == 0);
+	return bothValidLocalCalCoordsDT(lcc1, lcc2) && (compareLocalCalCoordsDT(lcc1, lcc2) == 0);
 }
 int isNotEqualLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 {
@@ -1996,13 +2039,13 @@ int isNotEqualLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 int isGreaterOrEqualLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 {
 	// Use less than function
-	return !isLessLocalCalCoordsDT(lcc1, lcc2);
+	return bothValidLocalCalCoordsDT(lcc1, lcc2) && !isLessLocalCalCoordsDT(lcc1, lcc2);
 }
 int isLessOrEqualLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 
 {
 	// Use greater than function
-	return !isGreaterLocalCalCoordsDT(lcc1, lcc2);
+	return bothValidLocalCalCoordsDT(lcc1, lcc2) && !isGreaterLocalCalCoordsDT(lcc1, lcc2);
 }
 
 // Subtract LocalCalCoordsDTs
@@ -2015,6 +2058,9 @@ TAIRelDatetime diffLocalCalCoordsDTs(LocalCalCoordsDT u1, LocalCalCoordsDT u2)
 	// LocalCalCoords do not have precision and uncertainty.
 	utc1 = createUTCDatetimeFromLocalCalCoordsDT(u1, 99, 0);
 	utc2 = createUTCDatetimeFromLocalCalCoordsDT(u2, 99, 0);
+
+	// The tick values are not meaningful if either input is invalid, so return an error
+	if (utc1.taiInit != 0 || utc2.taiInit != 0) return deriveTAIRelDatetime(MaxRelTimePlus, 99, 0);
 
 	// Subtract the ticks 
 	TAIRelTicks r1 = diffTicks(utc1.tai, utc2.tai);
@@ -2034,6 +2080,13 @@ LocalCalCoordsDT addRelToLocalCalCoordsDT(LocalCalCoordsDT u1, TAIRelDatetime re
 	// Create a UTCDatetime, which will create ticks.
 	// LocalCalCoords do not have precision and uncertainty.
 	utc1 = createUTCDatetimeFromLocalCalCoordsDT(u1, 99, 0);
+
+	// The tick values are not meaningful if either input is invalid, so return an error
+	if (utc1.taiInit != 0 || re1.relInit != 0)
+	{
+		u1.lccInit |= (utc1.taiInit != 0 ? utc1.taiInit : InvalidDatetime);
+		return u1;
+	}
 
 	// Add the tick values
 	TAITicks t1 = addRelTicksToTicks(utc1.tai, re1.relTicks);
@@ -2058,6 +2111,13 @@ LocalCalCoordsDT subtractRelFromLocalCalCoordsDT(LocalCalCoordsDT u1, TAIRelDate
 	// Create a UTCDatetime, which will create ticks.
 	// LocalCalCoords do not have precision and uncertainty.
 	utc1 = createUTCDatetimeFromLocalCalCoordsDT(u1, 99, 0);
+
+	// The tick values are not meaningful if either input is invalid, so return an error
+	if (utc1.taiInit != 0 || re1.relInit != 0)
+	{
+		u1.lccInit |= (utc1.taiInit != 0 ? utc1.taiInit : InvalidDatetime);
+		return u1;
+	}
 
 	// Add the tick values
 	TAITicks t1 = subtractRelTicksFromTicks(utc1.tai, re1.relTicks);
@@ -4904,6 +4964,10 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 	uint32_t i, pTZInd;
 	int32_t j, pMin, pMax, pMid, perInd, segInd;
 	//
+	//  An invalid input may not have a usable time zone, so return it with its error code
+	//
+	if (lcc.lccInit != 0) return lcc;
+	//
 	//  Save the input value of lcc
 	//
 	lccInput = lcc;
@@ -5171,6 +5235,8 @@ LocalCalCoordsDT translateFrame(LocalCalCoordsDT lcc, uint8_t frame)
 	// Translate a LocalCalCoordsDT between frames of reference within the same time zone
 	//
 	UTCOffset off;
+	//  An invalid input may not have a usable time zone, so return it with its error code
+	if (lcc.lccInit != 0) return lcc;
 	//  Check for a no-op
 	if (frame == lcc.frame) return lcc;
 	else
@@ -5523,12 +5589,17 @@ LocalDatetime createLocalDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT lcc, int8
 	int8_t uncertainty)
 {
 	// Create a Local Datetime from a LocalCalCoords
-	//	Assume LocalCalCoords is valid
-	LocalDatetime ldt;
+	//	If LocalCalCoords is invalid, return a LocalDatetime with the same error code
+	LocalDatetime ldt = { 0 };
 	UTCDatetime utc;
 	CalCoords ccSave;
 	uint8_t periodIndex, fracOffset;
 	uint32_t timezoneIndex;
+	if (lcc.lccInit != 0)
+	{
+		ldt.ldtInit = lcc.lccInit;
+		return ldt;
+	}
 	//
 	//   Adjust the CalCoords to be consistent with the precision
 	//
@@ -5584,8 +5655,13 @@ UTCDatetime createUTCDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT lcc, int8_t p
 	int8_t uncertainty)
 {
 	// Create a UTCDatetime from a LocalCalCoords
-	//	Assume LocalCalCoords is valid
-	UTCDatetime utc;
+	//	If LocalCalCoords is invalid, return a UTCDatetime with the same error code
+	UTCDatetime utc = { 0 };
+	if (lcc.lccInit != 0)
+	{
+		utc.taiInit = lcc.lccInit;
+		return utc;
+	}
 	//
 	//   Adjust the CalCoords to be consistent with the precision
 	//

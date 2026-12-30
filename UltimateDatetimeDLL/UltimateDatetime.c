@@ -5157,7 +5157,7 @@ uint16_t checkDatetimeElements(int8_t gigayear, int32_t year, uint8_t month,
 	if ( (month == 4 || month == 6 || month == 9 || month == 11) &&
 			(dayOfMonth > 30) ) init |= InvalidDayOfMonth;
 	// Check for valid calendar
-	if (calendar == 0 || calendar == 1 || calendar || 2 ||
+	if (calendar == 0 || calendar == 1 || calendar == 2 ||
 		(calendar >= MinCalendar && calendar <= MaxCalendar))
 	{
 		// February - there can be 0, 1 or 2 leap days
@@ -5872,12 +5872,12 @@ int isValidUncertainty(int8_t uncertainty, int8_t precision, int8_t isRelDatetim
 	//	 by negative values of the uncertainty.
 	//
 	negLower = (isRelDatetime ? -maxUnceraintyTAIRelDatetime[precision + poff - 1] :
-		-maxUnceraintyTAIRelDatetime[precision + poff - 1]);
+		-maxUnceraintyUTCDatetime[precision + poff - 1]);
 	negUpper = (isRelDatetime ? -(maxUnceraintyTAIRelDatetime[precision + poff - 1] + 1) / 2 :
-		-(maxUnceraintyTAIRelDatetime[precision + poff - 1] + 1) / 2);
+		-(maxUnceraintyUTCDatetime[precision + poff - 1] + 1) / 2);
 	posLower = 0;
 	posUpper = (isRelDatetime ? maxUnceraintyTAIRelDatetime[precision + poff] :
-		maxUnceraintyTAIRelDatetime[precision + poff]);
+		maxUnceraintyUTCDatetime[precision + poff]);
 	//
 	return (((uncertainty >= negLower) && (uncertainty <= negUpper)) ||
 			((uncertainty >= posLower) && (uncertainty <= posUpper)));
@@ -6975,11 +6975,18 @@ UncertainDouble createUncertainDouble(double ivalue, double iprecision, double i
 //	Comparisons based on tick values.
 //	  Uncertainties are converted to a number of seconds, which will only be approximate in
 //	   some cases - e.g., all months are assumed to be 30 days.
+//	An invalid UTCDatetime (taiInit != 0) has no meaningful tick value, so it is treated
+//	  like a floating point NaN - it is not equal to anything and every ordering is false.
+static int bothValidUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
+{
+	return u1.taiInit == 0 && u2.taiInit == 0;
+}
+
 //	== 
 int mustEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	//Tick value, precision and uncertainty must be equal
-	return isEqualTicks(u1.tai, u2.tai) && u1.precision == u2.precision &&
+	return bothValidUTCDatetimes(u1, u2) && isEqualTicks(u1.tai, u2.tai) && u1.precision == u2.precision &&
 		u1.uncertainty == 0. && u2.uncertainty == 0.;
 }
 
@@ -6993,21 +7000,21 @@ int mayNotEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 // =='
 int isEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return isEqualTicks(u1.tai, u2.tai);
+	return bothValidUTCDatetimes(u1, u2) && isEqualTicks(u1.tai, u2.tai);
 }
 
 // !='
 int isNotEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Either use isNotEqualTicks or negate isEqualMidpointUTCDatetimes.
-	return isNotEqualTicks(u1.tai, u2.tai);
+	// The negation of isEqualMidpointUTCDatetimes
+	return !isEqualMidpointUTCDatetimes(u1, u2);
 }
 
 // =="
 int canEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of cannotEqualUTCDatetimes
-	return !cannotEqualUTCDatetimes(u1, u2);
+	// The negation of cannotEqualUTCDatetimes, which is only meaningful for valid values
+	return bothValidUTCDatetimes(u1, u2) && !cannotEqualUTCDatetimes(u1, u2);
 }
 
 // !="
@@ -7032,7 +7039,8 @@ int cannotEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 	minu2 = subtractRelFromUTCDatetime(u2,
 		createTAIRelDatetimeFromSecondFrac(
 			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	return isLessTicks(maxu1.tai, minu2.tai) || isLessTicks(maxu2.tai, minu1.tai);
+	return !bothValidUTCDatetimes(u1, u2) ||
+		isLessTicks(maxu1.tai, minu2.tai) || isLessTicks(maxu2.tai, minu1.tai);
 }
 
 // =="'
@@ -7052,7 +7060,7 @@ int isEqualRangeUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 	minu2 = subtractRelFromUTCDatetime(u2,
 		createTAIRelDatetimeFromSecondFrac(
 			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	return isEqualTicks(maxu1.tai, maxu2.tai) && isEqualTicks(minu1.tai, minu2.tai);
+	return bothValidUTCDatetimes(u1, u2) && isEqualTicks(maxu1.tai, maxu2.tai) && isEqualTicks(minu1.tai, minu2.tai);
 }
 
 // !="'
@@ -7076,26 +7084,26 @@ int mustBeGreaterUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 	maxu2 = addRelToUTCDatetime(u2,
 		createTAIRelDatetimeFromSecondFrac(
 			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	return isGreaterTicks(minu1.tai, maxu2.tai);
+	return bothValidUTCDatetimes(u1, u2) && isGreaterTicks(minu1.tai, maxu2.tai);
 }
 
 // <="
 int mayBeLessOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	// The negation of mustBeGreaterUTCDatetimes
-	return !mustBeGreaterUTCDatetimes(u1, u2);
+	return bothValidUTCDatetimes(u1, u2) && !mustBeGreaterUTCDatetimes(u1, u2);
 }
 
 // >'
 int isGreaterMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return isGreaterTicks(u1.tai, u2.tai);
+	return bothValidUTCDatetimes(u1, u2) && isGreaterTicks(u1.tai, u2.tai);
 }
 
 // <='
 int isLessOrEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return isLessOrEqualTicks(u1.tai, u2.tai);
+	return bothValidUTCDatetimes(u1, u2) && isLessOrEqualTicks(u1.tai, u2.tai);
 }
 
 // >"
@@ -7109,14 +7117,14 @@ int canBeGreaterUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 	minu2 = subtractRelFromUTCDatetime(u2,
 		createTAIRelDatetimeFromSecondFrac(
 			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	return isGreaterTicks(maxu1.tai, minu2.tai);
+	return bothValidUTCDatetimes(u1, u2) && isGreaterTicks(maxu1.tai, minu2.tai);
 }
 
 // <=
 int mustBeLessOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	// The negation of canBeGreaterUTCDatetimes
-	return !canBeGreaterUTCDatetimes(u1, u2);
+	return bothValidUTCDatetimes(u1, u2) && !canBeGreaterUTCDatetimes(u1, u2);
 }
 
 // <
@@ -7130,26 +7138,26 @@ int mustBeLessUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 	minu2 = subtractRelFromUTCDatetime(u2,
 		createTAIRelDatetimeFromSecondFrac(
 			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	return isLessTicks(maxu1.tai, minu2.tai);
+	return bothValidUTCDatetimes(u1, u2) && isLessTicks(maxu1.tai, minu2.tai);
 }
 
 // >="
 int mayBeGreaterOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	// The negation of mustBeLessUTCDatetimes
-	return !mustBeLessUTCDatetimes(u1, u2);
+	return bothValidUTCDatetimes(u1, u2) && !mustBeLessUTCDatetimes(u1, u2);
 }
 
 // <'
 int isLessMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return isLessTicks(u1.tai, u2.tai);
+	return bothValidUTCDatetimes(u1, u2) && isLessTicks(u1.tai, u2.tai);
 }
 
 // >='
 int isGreaterOrEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return isGreaterOrEqualTicks(u1.tai, u2.tai);
+	return bothValidUTCDatetimes(u1, u2) && isGreaterOrEqualTicks(u1.tai, u2.tai);
 }
 
 // <"
@@ -7163,50 +7171,15 @@ int canBeLessUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 	maxu2 = addRelToUTCDatetime(u2,
 		createTAIRelDatetimeFromSecondFrac(
 			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	return isLessTicks(minu1.tai, maxu2.tai);
+	return bothValidUTCDatetimes(u1, u2) && isLessTicks(minu1.tai, maxu2.tai);
 }
 
 // >=
 int mustBeGreaterOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	// The negation of canBeLessUTCDatetimes
-	return !canBeLessUTCDatetimes(u1, u2);
+	return bothValidUTCDatetimes(u1, u2) && !canBeLessUTCDatetimes(u1, u2);
 }
-
-//*** The below will be deprecated when the above have been completed.
-//	Perform all comparisons based on the tick count.  This is a relatively lax
-//	notion of equality as the precision, uncertainty, calendar and futureAdjust are
-//	ignored.
-//
-/*int isEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
-{
-	return isEqualTicks(u1.tai, u2.tai);
-}
-
-int isGreaterUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
-{
-	return isGreaterTicks(u1.tai, u2.tai);
-}
-
-int isLessUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
-{
-	return isLessTicks(u1.tai, u2.tai);
-}
-
-int isNotEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
-{
-	return isNotEqualTicks(u1.tai, u2.tai);
-}
-
-int isGreaterOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
-{
-	return isGreaterOrEqualTicks(u1.tai, u2.tai);
-}
-
-int isLessOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
-{
-	return isLessOrEqualTicks(u1.tai, u2.tai);
-}*/
 
 // UTCDatetime utility functions
 double doubleSecondsUTCDatetime(UTCDatetime utc)
@@ -7931,6 +7904,9 @@ TAIRelDatetime diffUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	// Subtract UTCDatetimes and return a TAIRelDatetime
 
+	// The tick values are not meaningful if either input is invalid, so return an error
+	if (!bothValidUTCDatetimes(u1, u2)) return deriveTAIRelDatetime(MaxRelTimePlus, 99, 0);
+
 	// Subtract the ticks 
 	TAIRelTicks r1 = diffTicks(u1.tai, u2.tai);
 
@@ -7947,6 +7923,14 @@ UTCDatetime addRelToUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8_t futu
 	// Add a TAI relative datetime to a UTC datetime and return a UTC datetime.
 	//	Allow for a futureAdjust value different than the input UTC datetime, but
 	//	keep the same calendar.
+
+	// The tick values are not meaningful if either input is invalid, so return an error
+	if (u1.taiInit != 0) return u1;
+	if (re1.relInit != 0)
+	{
+		u1.taiInit = InvalidDatetime;
+		return u1;
+	}
 
 	// Add the tick values
 	TAITicks t1 = addRelTicksToTicks(u1.tai, re1.relTicks);
@@ -7966,6 +7950,14 @@ UTCDatetime subtractRelFromUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8
 	// Subtract a TAI relative datetime from a UTC datetime and return a UTC datetime.
 	//	Allow for a futureAdjust value different than the input UTC datetime, but
 	//	keep the same calendar.
+
+	// The tick values are not meaningful if either input is invalid, so return an error
+	if (u1.taiInit != 0) return u1;
+	if (re1.relInit != 0)
+	{
+		u1.taiInit = InvalidDatetime;
+		return u1;
+	}
 
 	// Add the tick values
 	TAITicks t1 = subtractRelTicksFromTicks(u1.tai, re1.relTicks);

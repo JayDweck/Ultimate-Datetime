@@ -1085,14 +1085,6 @@ DLLExport int isGreaterOrEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u
 DLLExport int canBeLessUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
 DLLExport int mustBeGreaterOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
 
-//**** Deprecate after the above are implemented and tested
-DLLExport int isEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
-DLLExport int isGreaterUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
-DLLExport int isLessUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
-DLLExport int isNotEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
-DLLExport int isGreaterOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
-DLLExport int isLessOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
-
 // UTCDatetime utility functions
 //	Calculate the number of TAI seconds since Creation at a UTC Datetime
 DLLExport double doubleSecondsUTCDatetime(UTCDatetime utc); 

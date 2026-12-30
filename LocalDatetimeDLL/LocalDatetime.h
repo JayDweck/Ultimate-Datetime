@@ -759,6 +759,9 @@ DLLExport const char * asStringLocalCalCoords(LocalCalCoords lcc, char stringCal
 DLLExport LocalCalCoords offsetLocalCalCoords_old(LocalCalCoords lcc, UTCOffset off);
 DLLExport LocalCalCoords offsetLocalCalCoords(LocalCalCoords lcc, UTCOffset off);
 
+// Offset a CalCoords by a UTCOffset
+DLLExport CalCoords offsetCalCoords(CalCoords cc, UTCOffset off);
+
 // Create LocalCalCoordsDT
 DLLExport LocalCalCoordsDT createLocalCalCoordsDT(int8_t gigayear, int32_t year, uint8_t month,
 	uint8_t dayOfMonth, uint8_t hour, uint8_t minute,

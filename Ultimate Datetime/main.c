@@ -2,6 +2,76 @@
 #include "../LocalDatetimeDLL/LocalDatetime.h"
 #include "private.h"
 #include <time.h>
+static void reportCheck(FILE *ofp, int passed, const char *description)
+{
+	fprintf(ofp, "\n%s %s", (passed ? "PASSED" : "FAILED"), description);
+}
+
+static int isDate(UTCDatetime u, int32_t year, uint8_t month, uint8_t dayOfMonth)
+{
+	return u.taiInit == 0 && u.year == year && u.month == month && u.dayOfMonth == dayOfMonth;
+}
+
+static void regressionChecks(FILE *ofp)
+{
+	// Checks that need more than one function call or a local datetime, so do not fit the input file format
+	UTCDatetime bad, good, r;
+	TAIRelDatetime hour1, badRel;
+	LocalCalCoordsDT badL, goodL, l;
+	DateCoords d;
+	CalCoords cc;
+
+	// Dates derived from ticks
+	r = createUTCDatetime(0, 1500, 12, 31, 12, 0, 0, 0, 0, 99, 0, 0, 1);
+	reportCheck(ofp, isDate(deriveUTCDatetime(r.tai, 99, 0, 1), 1500, 12, 31), "31 Dec of a leap year before 1582 is derived from ticks");
+	r = createUTCDatetime(0, 2800, 1, 1, 0, 0, 0, 0, 0, 99, 0, 0, 1);
+	reportCheck(ofp, isDate(deriveUTCDatetime(r.tai, 99, 0, 1), 2800, 1, 1), "1 Jan 2800 is derived from ticks");
+
+	// Calendar conversions
+	r = createUTCDatetime(0, 1916, 12, 31, 12, 0, 0, 0, 0, 99, 0, 1, 1);
+	reportCheck(ofp, isDate(r, 1917, 1, 13), "Julian 31 Dec 1916 is Gregorian 13 Jan 1917");
+	r = createUTCDatetime(0, 1600, 12, 20, 12, 0, 0, 0, 0, 99, 0, 1, 1);
+	reportCheck(ofp, isDate(r, 1600, 12, 30), "Julian 20 Dec 1600 is Gregorian 30 Dec 1600");
+	d = convertToJulian(createDateCoords(0, 1590, 3, 5, 0));
+	reportCheck(ofp, d.year == 1590 && d.month == 2 && d.dayOfMonth == 23, "Gregorian 5 Mar 1590 is Julian 23 Feb 1590");
+
+	// Invalid UTCDatetimes cannot be compared or used in arithmetic
+	hour1 = createTAIRelDatetime(0, 0, 1, 0, 0, 0, 0, 0, 99, 0);
+	badRel = createTAIRelDatetime(0, 0, 99, 0, 0, 0, 0, 0, 99, 0);
+	good = createUTCDatetime(0, 2019, 1, 1, 0, 0, 0, 0, 0, 99, 0, 0, 1);
+	bad = createUTCDatetime(0, 2019, 13, 1, 0, 0, 0, 0, 0, 99, 0, 0, 1);
+	reportCheck(ofp, !mustBeLessUTCDatetimes(bad, good) && !canBeLessUTCDatetimes(bad, good) && !isLessMidpointUTCDatetimes(bad, good) &&
+		!mustBeGreaterUTCDatetimes(good, bad) && !canBeGreaterUTCDatetimes(good, bad) && !isGreaterMidpointUTCDatetimes(good, bad) &&
+		!mayBeLessOrEqualUTCDatetimes(bad, good) && !mayBeGreaterOrEqualUTCDatetimes(good, bad), "An invalid UTCDatetime is not ordered");
+	reportCheck(ofp, !mustEqualUTCDatetimes(bad, bad) && !canEqualUTCDatetimes(bad, bad) && !isEqualMidpointUTCDatetimes(bad, bad) &&
+		mayNotEqualUTCDatetimes(bad, bad) && cannotEqualUTCDatetimes(bad, bad) && isNotEqualMidpointUTCDatetimes(bad, bad), "An invalid UTCDatetime is not equal to itself");
+	reportCheck(ofp, mustEqualUTCDatetimes(good, good) && canEqualUTCDatetimes(good, good) && !cannotEqualUTCDatetimes(good, good), "A valid, exact UTCDatetime is equal to itself");
+	reportCheck(ofp, addRelToUTCDatetime(bad, hour1, 1).taiInit != 0 && subtractRelFromUTCDatetime(good, badRel, 1).taiInit != 0 &&
+		diffUTCDatetimes(good, bad).relInit != 0, "UTCDatetime arithmetic reports invalid input");
+
+	// Local datetimes with a rejected time zone
+	goodL = createLocalCalCoordsDT(0, 2018, 11, 4, 0, 30, 0, 0, 0, 0, "America/New_York", 'w', ' ', 1);
+	badL = createLocalCalCoordsDT(0, 2018, 11, 4, 0, 30, 0, 0, 0, 0, "Not/A_Zone", 'w', ' ', 1);
+	reportCheck(ofp, addRelToLocalCalCoordsDT(badL, hour1, 1).lccInit == InvalidTimeZone &&
+		subtractRelFromLocalCalCoordsDT(badL, hour1, 1).lccInit == InvalidTimeZone, "Adding to a local datetime with an invalid time zone reports the error");
+	reportCheck(ofp, addRelToLocalCalCoordsDT(goodL, badRel, 1).lccInit != 0, "Adding an invalid relative datetime to a local datetime reports an error");
+	reportCheck(ofp, diffLocalCalCoordsDTs(badL, goodL).relInit != 0 && diffLocalCalCoordsDTs(goodL, badL).relInit != 0, "Subtracting local datetimes reports invalid input");
+	reportCheck(ofp, createUTCDatetimeFromLocalCalCoordsDT(badL, 99, 0).taiInit == InvalidTimeZone &&
+		createLocalDatetimeFromLocalCalCoordsDT(badL, 99, 0).ldtInit == InvalidTimeZone &&
+		translateToUniversal(badL).lccInit == InvalidTimeZone && translateFrame(badL, 0).lccInit == InvalidTimeZone, "Converting a local datetime with an invalid time zone reports the error");
+	reportCheck(ofp, !isLessLocalCalCoordsDT(badL, goodL) && !isGreaterOrEqualLocalCalCoordsDT(badL, goodL) &&
+		!isEqualLocalCalCoordsDT(badL, goodL) && isNotEqualLocalCalCoordsDT(badL, goodL), "An invalid local datetime is not ordered or equal");
+	l = addRelToLocalCalCoordsDT(goodL, hour1, 1);
+	reportCheck(ofp, l.lccInit == 0 && l.cc.time.hour == 1 && l.bOrA == 1, "00:30 plus 1 hour is the first 01:30 when clocks go back");
+
+	// Offset a CalCoords
+	cc = offsetCalCoords(createCalCoords(0, 2018, 12, 31, 23, 30, 0, 0, 0, 0), createUTCOffset(0, 0, 1, 0, 0, 0, "u-s"));
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.year == 2019 && cc.date.month == 1 && cc.date.dayOfMonth == 1 &&
+		cc.time.hour == 0 && cc.time.minute == 30, "Offsetting a CalCoords carries into the next year");
+	cc = offsetCalCoords(createCalCoords(0, 2018, 12, 31, 23, 30, 0, 0, 0, 0), createUTCOffset(0, 0, 1, 0, 0, 0, "sp1"));
+	reportCheck(ofp, cc.ccInit != 0, "A period jump offset cannot be applied to a CalCoords");
+}
+
 int main(void)
 {
 	// Test suite
@@ -1526,6 +1596,8 @@ int main(void)
 			fprintf(ofp, "Function %s not found!", functionName);
 		}
 	}
+
+	regressionChecks(ofp);
 
 	// Close the files
 	fclose(ifp);
