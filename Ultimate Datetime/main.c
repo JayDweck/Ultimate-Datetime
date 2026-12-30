@@ -25,12 +25,13 @@ static void regressionChecks(FILE *ofp)
 {
 	// Checks that need more than one function call or a local datetime, so do not fit the input file format
 	UTCDatetime bad, good, r, r2, u;
+	RelCalCoords month1, rcc;
 	TAIRelDatetime hour1, badRel;
 	LocalCalCoordsDT badL, goodL, l;
 	DateCoords d;
 	CalCoords cc;
 	LocalDatetime ldt, ldt2;
-	char string[130];
+	char string[130], string2[130];
 
 	// Dates derived from ticks
 	r = createUTCDatetime(0, 1500, 12, 31, 12, 0, 0, 0, 0, 99, 0, 0, 1);
@@ -220,6 +221,33 @@ static void regressionChecks(FILE *ofp)
 	r2 = adjustUTCDatetime(u);
 	reportCheck(ofp, isEqualTicks(r2.tai, u.tai) && isDate(r2, 2030, 7, 3) && r2.hour == 23 && r2.second == 59 && r2.precision == 3 &&
 		r2.futureAdjust == 2, "With a futureAdjust of 2, the ticks of a UTCDatetime are preserved");
+
+	// RelCalCoords arithmetic
+	month1 = createRelCalCoords(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 99, 0);
+	rcc = createRelCalCoords(0, 1, 14, 3, 25, 61, 61, 500000000, 0, 1, 1, 5);
+	reportCheck(ofp, strcmp(asStringRelCalCoords(rcc, string), "-2 years 2 months 4 days 2h 2m 1.5s +/- 5 minutes") == 0, "Create and format a RelCalCoords");
+	reportCheck(ofp, createRelCalCoords(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 4, 40).rccInit == InvalidRelPrecision &&
+		createRelCalCoords(114, 0, 0, 0, 0, 0, 0, 0, 0, 0, 99, 0).rccInit == RelTimeGtMax, "An invalid RelCalCoords reports the error");
+	cc = addRelCalToCalCoords(createCalCoords(0, 2019, 12, 15, 10, 30, 0, 0, 0, 0), month1);
+	reportCheck(ofp, cc.ccInit == 0 && strcmp(asStringCalCoords(cc, string), asStringCalCoords(createCalCoords(0, 2020, 1, 15, 10, 30, 0, 0, 0, 0), string2)) == 0,
+		"15 Dec 2019 plus 1 month is 15 Jan 2020");
+	reportCheck(ofp, addRelCalToCalCoords(createCalCoords(0, 2019, 1, 31, 0, 0, 0, 0, 0, 0), month1).ccInit == InvalidDayOfMonth, "31 Jan 2019 plus 1 month does not exist");
+	cc = addRelCalToCalCoords(createCalCoords(0, 1964, 2, 29, 0, 0, 0, 0, 0, 0), createRelCalCoords(0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 99, 0));
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.year == 1965 && cc.date.month == 3 && cc.date.dayOfMonth == 29, "29 Feb 1964 plus 1 year and 1 month is 29 Mar 1965");
+	cc = addRelCalToCalCoords(createCalCoords(0, 1752, 9, 2, 0, 0, 0, 0, 0, 17520902), createRelCalCoords(0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 99, 0));
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.month == 9 && cc.date.dayOfMonth == 14, "2 Sep 1752 plus 1 day is 14 Sep 1752 on the British calendar");
+	rcc = diffCalCoords(createCalCoords(0, 2019, 7, 23, 9, 0, 0, 0, 0, 0), createCalCoords(0, 1776, 7, 4, 12, 0, 0, 0, 0, 0));
+	reportCheck(ofp, strcmp(asStringRelCalCoords(rcc, string), "243 years 18 days 21h") == 0, "Subtract CalCoords");
+	rcc = diffCalCoords(createCalCoords(0, 1776, 7, 4, 12, 0, 0, 0, 0, 0), createCalCoords(0, 2019, 7, 23, 9, 0, 0, 0, 0, 0));
+	reportCheck(ofp, strcmp(asStringRelCalCoords(rcc, string), "-243 years 18 days 21h") == 0, "Subtract CalCoords in the opposite order");
+	r = addRelCalToUTCDatetime(createUTCDatetime(0, 2016, 12, 31, 12, 0, 0, 0, 0, 1, 5, 0, 1), createRelCalCoords(0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 99, 0), 1);
+	reportCheck(ofp, isDate(r, 2017, 1, 1) && r.hour == 12 && r.minute == 0 && r.second == 0 && r.precision == 1 && r.uncertainty == 5, "1 calendar day includes a leap second");
+	ldt = createLocalDatetime(0, 2018, 10, 4, 12, 0, 0, 0, 0, 1, 5, 0, "America/New_York", 'w', ' ', 1);
+	ldt2 = addRelCalToLocalDatetime(ldt, month1, 1);
+	reportCheck(ofp, strcmp(asStringLocalDatetime(ldt2, string), "04-Nov-2018 12:00 +/- 5 minutes America/New_York") == 0, "Adding 1 month keeps the local time when clocks go back");
+	reportCheck(ofp, isEqualTicks(subtractRelCalFromLocalDatetime(ldt2, month1, 1).tai, ldt.tai), "Subtract the 1 month");
+	ldt = createLocalDatetime(0, 2018, 2, 11, 2, 30, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', ' ', 1);
+	reportCheck(ofp, addRelCalToLocalDatetime(ldt, month1, 1).ldtInit == InvalidDatetime, "Adding 1 month to a time that does not exist a month later");
 
 	// Offset a CalCoords
 	cc = offsetCalCoords(createCalCoords(0, 2018, 12, 31, 23, 30, 0, 0, 0, 0), createUTCOffset(0, 0, 1, 0, 0, 0, "u-s"));

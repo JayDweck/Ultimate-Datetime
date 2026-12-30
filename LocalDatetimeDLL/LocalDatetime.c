@@ -6087,6 +6087,54 @@ LocalDatetime subtractRelFromLocalDatetime(LocalDatetime u1, TAIRelDatetime re1,
 	return createLocalDatetimeFromSum(u1, subtractRelTicksFromTicks(u1.tai, re1.relTicks), re1, futureAdjust);
 }
 
+LocalCalCoordsDT addRelCalToLocalCalCoordsDT(LocalCalCoordsDT lcc, RelCalCoords rcc, uint8_t futureAdjust)
+{
+	// Add a RelCalCoords to a LocalCalCoordsDT, in the same time zone and frame and on the same calendar
+	//	The time of day is kept when the clocks change, e.g., noon plus 1 day is always noon.
+	LocalCalCoordsDT sum;
+	CalCoords cc;
+	if (lcc.lccInit != 0) return lcc;
+	cc = addRelCalToCalCoords(lcc.cc, rcc);
+	if (cc.ccInit != 0)
+	{
+		lcc.lccInit = cc.ccInit;
+		return lcc;
+	}
+	sum = createLocalCalCoordsDTFromCalCoords(cc, lcc.timezone, lcc.frame, 0, futureAdjust);
+	// If the time is repeated, use the same occurrence as the original, or the first
+	if (sum.lccInit == MissingBOrA)
+		sum = createLocalCalCoordsDTFromCalCoords(cc, lcc.timezone, lcc.frame, (lcc.bOrA == 2 ? 2 : 1), futureAdjust);
+	return sum;
+}
+
+LocalCalCoordsDT subtractRelCalFromLocalCalCoordsDT(LocalCalCoordsDT lcc, RelCalCoords rcc, uint8_t futureAdjust)
+{
+	// Subtract a RelCalCoords from a LocalCalCoordsDT
+	return addRelCalToLocalCalCoordsDT(lcc, negateRelCalCoords(rcc), futureAdjust);
+}
+
+LocalDatetime addRelCalToLocalDatetime(LocalDatetime ldt, RelCalCoords rcc, uint8_t futureAdjust)
+{
+	// Add a RelCalCoords to a LocalDatetime
+	//	The result is not adjusted for the precision, as for addRelToLocalDatetime.
+	LocalCalCoordsDT lcc;
+	UTCDatetime utc;
+	PrecisionUncertainty pu;
+	if (ldt.ldtInit != 0) return ldt;
+	lcc = addRelCalToLocalCalCoordsDT(createLocalCalCoordsDTFromLocalDatetime(ldt), rcc, futureAdjust);
+	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
+	utc = createUTCDatetimeFromLocalCalCoordsDT(lcc, 99, 0);
+	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
+	pu = addPrecisionUncertainty(ldt.precision, ldt.uncertainty, 0, rcc.precision, rcc.uncertainty, 0);
+	return packLocalDatetime(lcc, utc.tai, pu.precision, pu.uncertainty);
+}
+
+LocalDatetime subtractRelCalFromLocalDatetime(LocalDatetime ldt, RelCalCoords rcc, uint8_t futureAdjust)
+{
+	// Subtract a RelCalCoords from a LocalDatetime
+	return addRelCalToLocalDatetime(ldt, negateRelCalCoords(rcc), futureAdjust);
+}
+
 const char * asStringLocalDatetime(LocalDatetime ldt, char stringLDT[])
 {
 	// Format a LocalDatetime as a readable string

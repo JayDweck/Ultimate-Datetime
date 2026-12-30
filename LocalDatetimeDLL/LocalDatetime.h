@@ -946,6 +946,14 @@ DLLExport LocalDatetime addRelToLocalDatetime(LocalDatetime u1, TAIRelDatetime r
 // Subtract TAIRelDatetime from LocalDatetime
 DLLExport LocalDatetime subtractRelFromLocalDatetime(LocalDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust);
 
+// Add relative calendar coordinates, e.g., 1 month, to a local datetime, or subtract them
+//	The time of day is kept when the clocks change.  If the result does not exist, an error is returned.
+//	If the result is repeated, it is the same occurrence as the original, or the first if that was not repeated.
+DLLExport LocalCalCoordsDT addRelCalToLocalCalCoordsDT(LocalCalCoordsDT lcc, RelCalCoords rcc, uint8_t futureAdjust);
+DLLExport LocalCalCoordsDT subtractRelCalFromLocalCalCoordsDT(LocalCalCoordsDT lcc, RelCalCoords rcc, uint8_t futureAdjust);
+DLLExport LocalDatetime addRelCalToLocalDatetime(LocalDatetime ldt, RelCalCoords rcc, uint8_t futureAdjust);
+DLLExport LocalDatetime subtractRelCalFromLocalDatetime(LocalDatetime ldt, RelCalCoords rcc, uint8_t futureAdjust);
+
 // Format a LocalDatetime.  stringLDT must be dimensioned at least 130.
 DLLExport const char * asStringLocalDatetime(LocalDatetime ldt, char stringLDT[]);
 

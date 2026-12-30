@@ -12,7 +12,7 @@ import Base.*
 import Base.promote_rule  # Need to import this to add promotoe_rules
 export ==′, !=′, ==″, !=″, ==‴, !=‴, >′, >″, >=′, >=″, <′, <″, <=′, <=″
 export TAITicks, TAIRelTicks, UTCDatetime, TAIRelDatetime, UncertainFloat64, DateCoords
-export UTCOffset, UTCDatetime, CalCoords, LocalCalCoordsDT, LocalDatetime
+export UTCOffset, UTCDatetime, CalCoords, RelCalCoords, LocalCalCoordsDT, LocalDatetime
 export asJulian, asGregorian, asCalendar
 export showDatetime, translate, adjust, translateToUniversal, timeZoneName
 # Open the C libraries
@@ -948,6 +948,82 @@ function asCalendar(x::CalCoords, y::Number)
                     (CalCoords, UInt32),x,y))
 end
 # Define a struct for UncertainFloat64s
+# Relative calendar coordinates, e.g., 1 year, 2 months and 3 days
+struct RelCalCoords
+    isNegative::UInt8 # 1 for negative, which applies to all of the elements
+    gigayears::UInt8
+    years::UInt32
+    months::UInt8 # 0 - 11.  12 or more months are converted to years.
+    days::UInt32 # Days are not converted to months, as there is no exact conversion
+    hours::UInt8 # 24 hours are converted to a day
+    minutes::UInt8
+    seconds::UInt8
+    nanoseconds::UInt32
+    attoseconds::UInt32
+    precision::Int8 # As for a UTCDatetime
+    uncertainty::Int8
+    rccInit::UInt8 # 0 indicates initialized without error.  The error codes are the same as for a TAIRelDatetime.
+end
+# RelCalCoords constructor
+function RelCalCoords(; gy=0, y=0, m=0, d=0, h=0, min=0, s=0, ns=0, as=0, isneg=false, p=99, u=0)
+    z = ccall(Libdl.dlsym(UDTLib,:createRelCalCoords), RelCalCoords,
+            (UInt8, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt8, Int8, Int8),
+            gy, y, m, d, h, min, s, ns, as, isneg ? 1 : 0, p, u)
+    if z.rccInit != 0
+        sbuf = Vector{UInt8}(undef,800)
+        GC.@preserve sbuf begin
+            buf = ccall(Libdl.dlsym(UDTLib, :reportTAIRelConstructionError), Cstring,
+                (UInt8, Ptr{UInt8}, Cint, Cint), z.rccInit, sbuf, 800, 0)
+            print(stdout, unsafe_string(buf), "\n")
+        end
+        return Nullable{RelCalCoords}()
+    end
+    return z
+end
+# Pretty print RelCalCoords
+function show(io::IO, z::RelCalCoords)
+    sbuf = Vector{UInt8}(undef,130)
+    GC.@preserve sbuf begin
+        buf = ccall(Libdl.dlsym(UDTLib,:asStringRelCalCoords), Cstring, (RelCalCoords, Ptr{UInt8}), z, sbuf)
+        print(io, beautify(unsafe_string(buf)))
+    end
+end
+# Negate RelCalCoords
+function -(x::RelCalCoords)
+    return ccall(Libdl.dlsym(UDTLib,:negateRelCalCoords), RelCalCoords, (RelCalCoords,), x)
+end
+# Report an error or return a valid result.  E.g., January 31st plus 1 month does not exist.
+function checkRelCalResult(z::T, init) where T
+    if init != 0
+        sbuf = Vector{UInt8}(undef,800)
+        GC.@preserve sbuf begin
+            buf = ccall(Libdl.dlsym(UDTLib, :reportUTCConstructionError), Cstring,
+                (UInt16, Ptr{UInt8}, Cint, Cint), init, sbuf, 800, 0)
+            print(stdout, unsafe_string(buf), "\n")
+        end
+        return Nullable{T}()
+    end
+    return z
+end
+# Add RelCalCoords to CalCoords
+function +(x::CalCoords, y::RelCalCoords)
+    z = ccall(Libdl.dlsym(UDTLib,:addRelCalToCalCoords), CalCoords, (CalCoords, RelCalCoords), x, y)
+    return checkRelCalResult(z, z.ccInit)
+end
+# Subtract CalCoords.  The result is the RelCalCoords to add to y to obtain x.
+function -(x::CalCoords, y::CalCoords)
+    return ccall(Libdl.dlsym(UDTLib,:diffCalCoords), RelCalCoords, (CalCoords, CalCoords), x, y)
+end
+# Add RelCalCoords to UTCDatetime
+#    Set futureAdjust to 1
+function +(x::UTCDatetime, y::RelCalCoords)
+    z = ccall(Libdl.dlsym(UDTLib,:addRelCalToUTCDatetime), UTCDatetime, (UTCDatetime, RelCalCoords, UInt8), x, y, 1)
+    return checkRelCalResult(z, z.taiInit)
+end
+# Add in the opposite order
++(x::RelCalCoords, y::Union{CalCoords, UTCDatetime}) = y + x
+# Subtract RelCalCoords
+-(x::Union{CalCoords, UTCDatetime}, y::RelCalCoords) = x + (-y)
 struct UTCOffset
 #= A UTCOffset is used to translate from local time coordinates to UTC.
 The elements are specified as calendar coordinates, instead of as
@@ -1300,6 +1376,14 @@ function -(x::LocalCalCoordsDT, y::TAIRelDatetime)
     return (ccall(Libdl.dlsym(LocLib, :subtractRelFromLocalCalCoordsDT), LocalCalCoordsDT,
                     (LocalCalCoordsDT, TAIRelDatetime, UInt8),x,y,1))
 end
+# Add RelCalCoords to LocalCalCoordsDT, or subtract it
+#    Set futureAdjust to 1
+function +(x::LocalCalCoordsDT, y::RelCalCoords)
+    z = ccall(Libdl.dlsym(LocLib,:addRelCalToLocalCalCoordsDT), LocalCalCoordsDT, (LocalCalCoordsDT, RelCalCoords, UInt8), x, y, 1)
+    return checkRelCalResult(z, z.lccInit)
+end
++(x::RelCalCoords, y::LocalCalCoordsDT) = y + x
+-(x::LocalCalCoordsDT, y::RelCalCoords) = x + (-y)
 # Translate a LocalCalCoordsDT to universal frame of reference
 function translateToUniversal(z::LocalCalCoordsDT)
 #    tzIndex = Ref{Cuint}(0)
@@ -1568,6 +1652,14 @@ function -(x::LocalDatetime, y::TAIRelDatetime)
     return checkLocalDatetime(ccall(Libdl.dlsym(LocLib, :subtractRelFromLocalDatetime), LocalDatetime,
                     (LocalDatetime, TAIRelDatetime, UInt8),x,y,1))
 end
+# Add RelCalCoords to LocalDatetime, or subtract it.  The time of day is kept when the clocks change.
+#    Set futureAdjust to 1
+function +(x::LocalDatetime, y::RelCalCoords)
+    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib,:addRelCalToLocalDatetime), LocalDatetime,
+            (LocalDatetime, RelCalCoords, UInt8), x, y, 1))
+end
++(x::RelCalCoords, y::LocalDatetime) = y + x
+-(x::LocalDatetime, y::RelCalCoords) = x + (-y)
 end # End module UltimateDatetime
 # Unit Tests
 using .UltimateDatetime
@@ -2131,6 +2223,24 @@ end
     @test LocalDatetime(3,11,2018,"America/New_York",h=12) - TAIRelDatetime(h=23) == LocalDatetime(3,10,2018,"America/New_York",h=12)
     @test TAIRelDatetime(h=1) + ldt5 == ldt6
     @test LocalDatetime(1,1,2017,"Europe/London") - LocalDatetime(12,31,2016,"Europe/London") == TAIRelDatetime(d=1,s=1) # Leap second
+end
+@testset "RelCalCoords arithmetic" begin
+    month = RelCalCoords(m=1)
+    @test sizeof(RelCalCoords) == 32
+    @test string(RelCalCoords(y=1,m=14,d=3,h=25,s=1,ns=500000000,isneg=true,p=1,u=5)) == "-2 years 2 months 4 days 1h 1.5s ± 5 minutes"
+    @test string(RelCalCoords(m=1,p=4,u=40)) == "Nullable{RelCalCoords}()"
+    @test CalCoords(12,15,2019,h=10) + month == CalCoords(1,15,2020,h=10)
+    @test month + CalCoords(12,15,2019,h=10) == CalCoords(1,15,2020,h=10)
+    @test string(CalCoords(1,31,2019) + month) == "Nullable{CalCoords}()"
+    @test CalCoords(2,29,1964) + RelCalCoords(y=1,m=1) == CalCoords(3,29,1965)
+    @test CalCoords(3,31,2019) - RelCalCoords(m=1,d=3) == CalCoords(2,28,2019)
+    @test CalCoords(7,23,2019,h=9) - CalCoords(7,4,1776,h=12) === RelCalCoords(y=243,d=18,h=21)
+    @test CalCoords(7,4,1776,h=12) - CalCoords(7,23,2019,h=9) === -RelCalCoords(y=243,d=18,h=21)
+    @test UTCDatetime(y=2016,m=12,d=31,h=12) + RelCalCoords(d=1) == UTCDatetime(y=2017,m=1,d=1,h=12) # Leap second
+    @test string(LocalDatetime(10,4,2018,"America/New_York",h=12,p=1,u=5) + month) == "04-Nov-2018 12:00 ± 5 minutes America/New_York"
+    @test string(LocalDatetime(2,11,2018,"America/New_York",h=2,min=30) + month) == "Nullable{LocalDatetime}()"
+    @test LocalCalCoordsDT(10,4,2018,"America/New_York",2,h=12) + month == LocalCalCoordsDT(11,4,2018,"America/New_York",2,h=12)
+    @test LocalDatetime(11,4,2018,"America/New_York",h=12) - month == LocalDatetime(10,4,2018,"America/New_York",h=12)
 end
 # Simulate a LocalDatetime that was saved before the time zones changed, by changing the ticks but not the local time
 withTicksOf(x, y) = LocalDatetime((f == :tai ? y.tai : getfield(x, f) for f in fieldnames(LocalDatetime))...)

@@ -6780,8 +6780,8 @@ RelCalCoords createRelCalCoords(uint8_t gigayears, uint32_t years, uint32_t mont
 	uint32_t attoseconds, uint8_t isNegative, int8_t precision, int8_t uncertainty)
 {
 	//  Create a RelCalCoords from the elements.
-	uint32_t gy, y, m, d, h, min, sec, nan, att;
-	RelCalCoords rcc;
+	uint64_t gy, y, m, d, h, min, sec, nan, att; // Allow for carries from large values
+	RelCalCoords rcc = { 0 };
 	//
 	//    The values need to be normalized by performing carry operations
 	//
@@ -6790,16 +6790,16 @@ RelCalCoords createRelCalCoords(uint8_t gigayears, uint32_t years, uint32_t mont
 	//
 	rcc.rccInit = 0;
 	//
-	y = years + months / 12;
+	y = (uint64_t)years + months / 12;
 	m = months % 12;
 	gy = gigayears + y / e9;
 	y = y % e9;
 	//
 	//	Check for gy too large
 	//
-	if (gy > 113) rcc.rccInit |= RelTimeGtMax; // gigayears too large
+	if (gy > 113 || (uint64_t)days + hours / 24 + 1 > UINT32_MAX) rcc.rccInit |= RelTimeGtMax; // gigayears or days too large
 	//		Now handle attoseconds through days
-	nan = nanoseconds + attoseconds / e9;
+	nan = (uint64_t)nanoseconds + attoseconds / e9;
 	att = attoseconds % e9;
 	//
 	sec = seconds + nan / e9;
@@ -6829,19 +6829,23 @@ RelCalCoords createRelCalCoords(uint8_t gigayears, uint32_t years, uint32_t mont
 	}
 	if (precision > 99 || precision < maxPrecision || (precision < 99
 		&& precision > minUTCPrecision) || !isValidUncertainty(uncertainty, precision, 0)) 
-		rcc.rccInit |= InvalidPrecision;
+		rcc.rccInit |= InvalidRelPrecision;
 	//
 	//  Fill in the fields
 	//
-	rcc.gigayears = gy;
-	rcc.years = y;
-	rcc.months = m;
-	rcc.days = d;
-	rcc.hours = h;
-	rcc.minutes = min;
-	rcc.seconds = sec;
-	rcc.nanoseconds = nan;
-	rcc.attoseconds = att;
+	rcc.gigayears = (uint8_t)gy;
+	rcc.years = (uint32_t)y;
+	rcc.months = (uint8_t)m;
+	rcc.days = (uint32_t)d;
+	rcc.hours = (uint8_t)h;
+	rcc.minutes = (uint8_t)min;
+	rcc.seconds = (uint8_t)sec;
+	rcc.nanoseconds = (uint32_t)nan;
+	rcc.attoseconds = (uint32_t)att;
+	// Zero is never negative
+	rcc.isNegative = (isNegative && (gy + y + m + d + h + min + sec + nan + att) > 0);
+	rcc.precision = precision;
+	rcc.uncertainty = uncertainty;
 	//
 	return rcc;
 }
@@ -11491,4 +11495,266 @@ UTCDatetime createUTCDatetimeFromCalCoords(CalCoords cc, int8_t precision,
 	return createUTCDatetime(cc.date.gigayear, cc.date.year, cc.date.month, cc.date.dayOfMonth,
 		cc.time.hour, cc.time.minute, cc.time.second, cc.time.nanosecond, cc.time.attosecond,
 		precision, uncertainty, cc.date.calendar, futureAdjust);
+}
+
+//******** RelCalCoords arithmetic
+//
+//	Years and months are added on the calendar, then days, then the time.  To subtract, the steps are reversed,
+//	  so if cc1 + rcc = cc2, then cc2 - rcc = cc1.
+//	The date can be invalid after adding years but before adding months, but must be valid after both.  There is
+//	  no exact way to add days to February 31st, or to return from any date substituted for it.
+//	Days are counted on the calendar, including any skipped by a change from the Julian calendar.
+//	Each day has 86,400 seconds.  A leap second counts as the start of the next minute, unless only years,
+//	  months and days are added.
+
+typedef struct
+{
+	// The number of seconds since midnight on day 0, ignoring leap seconds
+	int64_t seconds;
+	uint32_t nanoseconds;
+	uint32_t attoseconds;
+} CalSeconds;
+
+static int64_t floorDivide(int64_t a, int64_t b)
+{
+	// Divide by a positive number, rounding down
+	return (a >= 0 ? a / b : -((b - 1 - a) / b));
+}
+
+static DateCoords createDateCoordsFromFullYear(int64_t year, uint8_t month, uint8_t dayOfMonth, uint32_t calendar)
+{
+	// Create a DateCoords from a year that includes the gigayears
+	DateCoords date = { 0 };
+	if (year <= -14 * (int64_t)e9 || year > 100 * (int64_t)e9)
+	{
+		date.dateInit = (year < 0 ? NegativeTime : TimeGtMax);
+		return date;
+	}
+	return createDateCoords((int8_t)(year / e9), (int32_t)(year % e9), month, dayOfMonth, calendar);
+}
+
+static int64_t dayNumber(DateCoords date)
+{
+	// Count days using the Julian calendar, which has no skipped days.  Day 0 is 1 Mar 1 BCE.
+	int64_t year;
+	int month;
+	date = convertToJulian(convertToUTCGregorian(date));
+	year = (int64_t)date.gigayear * e9 + date.year - (date.month <= 2);
+	month = (date.month + 9) % 12; // Begin in March, so leap days are at the end of the year
+	return 365 * year + floorDivide(year, 4) + (153 * month + 2) / 5 + date.dayOfMonth - 1;
+}
+
+static DateCoords dateFromDayNumber(int64_t day, uint32_t calendar)
+{
+	// Create a DateCoords on a specified calendar from a count of days
+	int64_t cycle = floorDivide(day, 1461); // 4 years
+	int dayOfCycle = (int)(day - cycle * 1461);
+	int yearOfCycle = min(dayOfCycle / 365, 3);
+	int dayOfYear = dayOfCycle - 365 * yearOfCycle;
+	int month = (5 * dayOfYear + 2) / 153;
+	DateCoords date = createDateCoordsFromFullYear(cycle * 4 + yearOfCycle + (month >= 10),
+		(uint8_t)(month < 10 ? month + 3 : month - 9), (uint8_t)(dayOfYear - (153 * month + 2) / 5 + 1), 1);
+	if (date.dateInit != 0 || calendar == 1) return date;
+	date = convertToUTCGregorian(date);
+	if (calendar != 0) date = convertToCalendar(date, calendar);
+	return createDateCoords(date.gigayear, date.year, date.month, date.dayOfMonth, calendar);
+}
+
+static CalSeconds calSeconds(CalCoords cc)
+{
+	// Convert a CalCoords to seconds
+	CalSeconds cs;
+	cs.seconds = dayNumber(cc.date) * secondsPerDay + cc.time.hour * 3600 + cc.time.minute * 60 + cc.time.second;
+	cs.nanoseconds = cc.time.nanosecond;
+	cs.attoseconds = cc.time.attosecond;
+	return cs;
+}
+
+static CalSeconds addCalSeconds(CalSeconds c1, CalSeconds c2)
+{
+	uint32_t attoseconds = c1.attoseconds + c2.attoseconds;
+	uint32_t nanoseconds = c1.nanoseconds + c2.nanoseconds + attoseconds / e9;
+	c1.attoseconds = attoseconds % e9;
+	c1.seconds += c2.seconds + nanoseconds / e9;
+	c1.nanoseconds = nanoseconds % e9;
+	return c1;
+}
+
+static CalSeconds negateCalSeconds(CalSeconds cs)
+{
+	// Keep the nanoseconds and attoseconds positive
+	cs.seconds = -cs.seconds;
+	if (cs.attoseconds > 0)
+	{
+		cs.attoseconds = e9 - cs.attoseconds;
+		cs.nanoseconds++;
+	}
+	if (cs.nanoseconds > 0)
+	{
+		cs.nanoseconds = e9 - cs.nanoseconds;
+		cs.seconds--;
+	}
+	return cs;
+}
+
+static CalCoords addMonthsToCalCoords(CalCoords cc, int64_t months)
+{
+	// Add months without changing the day of the month.  The date might not exist, e.g., February 31st.
+	int64_t month;
+	if (cc.ccInit != 0 || months == 0) return cc;
+	month = ((int64_t)cc.date.gigayear * e9 + cc.date.year) * 12 + cc.date.month - 1 + months;
+	cc.date = createDateCoordsFromFullYear(floorDivide(month, 12), (uint8_t)(month - 12 * floorDivide(month, 12) + 1),
+		cc.date.dayOfMonth, cc.date.calendar % e9);
+	cc.ccInit |= cc.date.dateInit;
+	return cc;
+}
+
+static CalCoords addDaysTimeToCalCoords(CalCoords cc, RelCalCoords rcc, int isNegative)
+{
+	// Add or subtract the days and time of a RelCalCoords
+	CalSeconds cs, rel;
+	int64_t day;
+	int second;
+	if (cc.ccInit != 0) return cc;
+	if (rcc.hours == 0 && rcc.minutes == 0 && rcc.seconds == 0 && rcc.nanoseconds == 0 && rcc.attoseconds == 0)
+	{
+		if (rcc.days == 0) return cc;
+		// Only days, so keep the time, including a leap second
+		cc.date = dateFromDayNumber(dayNumber(cc.date) + (isNegative ? -(int64_t)rcc.days : (int64_t)rcc.days),
+			cc.date.calendar % e9);
+		cc.ccInit |= cc.date.dateInit;
+		return cc;
+	}
+	rel.seconds = (int64_t)rcc.days * secondsPerDay + rcc.hours * 3600 + rcc.minutes * 60 + rcc.seconds;
+	rel.nanoseconds = rcc.nanoseconds;
+	rel.attoseconds = rcc.attoseconds;
+	cs = addCalSeconds(calSeconds(cc), isNegative ? negateCalSeconds(rel) : rel);
+	day = floorDivide(cs.seconds, secondsPerDay);
+	second = (int)(cs.seconds - day * secondsPerDay);
+	cc.date = dateFromDayNumber(day, cc.date.calendar % e9);
+	cc.time = createTimeCoords((uint8_t)(second / 3600), (uint8_t)(second / 60 % 60), (uint8_t)(second % 60),
+		cs.nanoseconds, cs.attoseconds);
+	cc.ccInit |= cc.date.dateInit | cc.time.timeInit;
+	return cc;
+}
+
+RelCalCoords negateRelCalCoords(RelCalCoords rcc)
+{
+	// Change the sign of a RelCalCoords
+	rcc.isNegative = (!rcc.isNegative && (rcc.gigayears > 0 || rcc.years > 0 || rcc.months > 0 || rcc.days > 0 ||
+		rcc.hours > 0 || rcc.minutes > 0 || rcc.seconds > 0 || rcc.nanoseconds > 0 || rcc.attoseconds > 0));
+	return rcc;
+}
+
+CalCoords addRelCalToCalCoords(CalCoords cc, RelCalCoords rcc)
+{
+	// Add a RelCalCoords to a CalCoords, on the same calendar
+	//	If the date does not exist, e.g., January 31st plus 1 month, ccInit is set to InvalidDayOfMonth.
+	int64_t months = ((int64_t)rcc.gigayears * e9 + rcc.years) * 12 + rcc.months;
+	if (cc.ccInit != 0) return cc;
+	if (rcc.rccInit != 0)
+	{
+		cc.ccInit |= InvalidDatetime;
+		return cc;
+	}
+	if (rcc.isNegative) return addMonthsToCalCoords(addDaysTimeToCalCoords(cc, rcc, 1), -months);
+	return addDaysTimeToCalCoords(addMonthsToCalCoords(cc, months), rcc, 0);
+}
+
+CalCoords subtractRelCalFromCalCoords(CalCoords cc, RelCalCoords rcc)
+{
+	// Subtract a RelCalCoords from a CalCoords
+	return addRelCalToCalCoords(cc, negateRelCalCoords(rcc));
+}
+
+RelCalCoords diffCalCoords(CalCoords cc1, CalCoords cc2)
+{
+	// Subtract CalCoords and return a RelCalCoords, with as many years and months as possible, such that
+	//	cc2 + result = cc1.  If the calendars are different, use the calendar of cc2.
+	CalCoords first = cc2, last = cc1, next;
+	CalSeconds cs, rel;
+	RelCalCoords rcc = { 0 };
+	int64_t months, day;
+	int isNegative;
+	if (cc1.ccInit != 0 || cc2.ccInit != 0)
+	{
+		rcc.rccInit = RelTimeGtMax;
+		rcc.precision = 99;
+		return rcc;
+	}
+	last.date = dateFromDayNumber(dayNumber(cc1.date), cc2.date.calendar % e9);
+	cs = addCalSeconds(calSeconds(last), negateCalSeconds(calSeconds(first)));
+	isNegative = (cs.seconds < 0);
+	if (isNegative)
+	{
+		next = first;
+		first = last;
+		last = next;
+	}
+	months = (((int64_t)last.date.gigayear - first.date.gigayear) * e9 + last.date.year - first.date.year) * 12 +
+		last.date.month - first.date.month;
+	// Find the largest number of months that results in a valid date, which is not after the last date
+	for (;; months--)
+	{
+		next = addMonthsToCalCoords(first, months);
+		if (next.ccInit != 0) continue;
+		rel = addCalSeconds(calSeconds(last), negateCalSeconds(calSeconds(next)));
+		if (rel.seconds >= 0 || months <= 0) break;
+	}
+	day = rel.seconds / secondsPerDay;
+	return createRelCalCoords((uint8_t)(months / 12 / e9), (uint32_t)(months / 12 % e9), (uint32_t)(months % 12),
+		(uint32_t)day, 0, 0, (uint32_t)(rel.seconds - day * secondsPerDay), rel.nanoseconds, rel.attoseconds,
+		(uint8_t)isNegative, 99, 0);
+}
+
+UTCDatetime addRelCalToUTCDatetime(UTCDatetime utc, RelCalCoords rcc, uint8_t futureAdjust)
+{
+	// Add a RelCalCoords to a UTCDatetime
+	//	Unlike addRelToUTCDatetime, a day ends at the same time of day it began, even if there is a leap second.
+	PrecisionUncertainty pu;
+	CalCoords cc;
+	if (utc.taiInit != 0) return utc;
+	cc = addRelCalToCalCoords(createCalCoords(utc.gigayear, utc.year, utc.month, utc.dayOfMonth, utc.hour,
+		utc.minute, utc.second, getNanosecond(utc.tai), getAttosecond(utc.tai), 0), rcc);
+	if (cc.ccInit != 0)
+	{
+		utc.taiInit = cc.ccInit;
+		return utc;
+	}
+	pu = addPrecisionUncertainty(utc.precision, utc.uncertainty, 0, rcc.precision, rcc.uncertainty, 0);
+	return createUTCDatetimeFromCalCoords(cc, pu.precision, pu.uncertainty, futureAdjust);
+}
+
+UTCDatetime subtractRelCalFromUTCDatetime(UTCDatetime utc, RelCalCoords rcc, uint8_t futureAdjust)
+{
+	// Subtract a RelCalCoords from a UTCDatetime
+	return addRelCalToUTCDatetime(utc, negateRelCalCoords(rcc), futureAdjust);
+}
+
+const char * asStringRelCalCoords(RelCalCoords rcc, char stringRCC[])
+{
+	// Format a RelCalCoords, omitting any elements that are zero, e.g., -1 year 2 months 3 days 4h 5m 6.5s +/- 1 minute
+	//	The sign applies to all of the elements.  stringRCC must be dimensioned at least 130.
+	const int len = 130;
+	uint64_t years = (uint64_t)rcc.gigayears * e9 + rcc.years;
+	char fraction[20];
+	int n = 0, i;
+	stringRCC[0] = '\0';
+	if (rcc.isNegative) n += sprintf_s(stringRCC, len, "-");
+	if (years > 0) n += sprintf_s(stringRCC + n, len - n, "%llu year%s ", (unsigned long long)years, years == 1 ? "" : "s");
+	if (rcc.months > 0) n += sprintf_s(stringRCC + n, len - n, "%d month%s ", rcc.months, rcc.months == 1 ? "" : "s");
+	if (rcc.days > 0) n += sprintf_s(stringRCC + n, len - n, "%u day%s ", rcc.days, rcc.days == 1 ? "" : "s");
+	if (rcc.hours > 0) n += sprintf_s(stringRCC + n, len - n, "%dh ", rcc.hours);
+	if (rcc.minutes > 0) n += sprintf_s(stringRCC + n, len - n, "%dm ", rcc.minutes);
+	if (rcc.seconds > 0 || rcc.nanoseconds > 0 || rcc.attoseconds > 0)
+	{
+		sprintf_s(fraction, sizeof(fraction), "%09u%09u", rcc.nanoseconds, rcc.attoseconds);
+		for (i = 17; i >= 0 && fraction[i] == '0'; i--) fraction[i] = '\0';
+		n += sprintf_s(stringRCC + n, len - n, "%d%s%ss ", rcc.seconds, fraction[0] == '\0' ? "" : ".", fraction);
+	}
+	if (n == 0) n += sprintf_s(stringRCC, len, "0 days ");
+	n--; // Remove the last space
+	stringRCC[n] = '\0';
+	if (rcc.precision != 99) sprintf_s(stringRCC + n, len - n, "%s", sprintfUncertaintyUTCDatetime(rcc.uncertainty, rcc.precision));
+	return stringRCC;
 }

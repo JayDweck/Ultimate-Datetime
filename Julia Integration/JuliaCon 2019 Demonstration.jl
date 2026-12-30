@@ -257,6 +257,16 @@ push!(code,CodeFragment("A day does not always have 24 hours.  Begin at noon on 
     :(noon = LocalDatetime(11, 2, 2019, "America/New_York"; h=12, p=1, u=1))))
 push!(code,CodeFragment("24 hours later, it is only 11:00.",
     :(noon + TAIRelDatetime(d=1))))
+push!(code,CodeFragment("1 calendar day later, it is noon again.",
+    :(noon + RelCalCoords(d=1))))
+push!(code,CodeFragment("A RelCalCoords is a period of time on a calendar.",
+    :(period = RelCalCoords(y=1, m=1))))
+push!(code,CodeFragment("The same time of day, 1 year and 1 month later.",
+    :(meet + period)))
+push!(code,CodeFragment("February 29, 2020 plus 1 year does not exist, but plus 1 year and 1 month does.",
+    :(CalCoords(2, 29, 2020) + period)))
+push!(code,CodeFragment("How old is the United States?",
+    :(CalCoords(7, 23, 2019) - CalCoords(7, 4, 1776))))
 push!(code,CodeFragment("1:30 occurs twice that night.  This is the first one...",
     :(first130 = LocalDatetime(11, 3, 2019, "America/New_York"; h=1, min=30, ba=1))))
 push!(code,CodeFragment("... and this is the second one.",

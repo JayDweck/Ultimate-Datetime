@@ -1410,4 +1410,22 @@ DLLExport UTCDatetime createUTCDatetimeFromCalCoords(CalCoords cc, int8_t precis
 	int8_t uncertainty, uint8_t futureAdjust);
 
 
-//******** Add RelCalCoords
+//******** RelCalCoords arithmetic
+//	The date after adding years and months must exist, e.g., January 31st plus 1 month returns an error.
+
+// Add a RelCalCoords to, or subtract it from, a CalCoords.  If cc1 + rcc = cc2, then cc2 - rcc = cc1.
+DLLExport CalCoords addRelCalToCalCoords(CalCoords cc, RelCalCoords rcc);
+DLLExport CalCoords subtractRelCalFromCalCoords(CalCoords cc, RelCalCoords rcc);
+
+// Subtract CalCoords, such that cc2 + result = cc1
+DLLExport RelCalCoords diffCalCoords(CalCoords cc1, CalCoords cc2);
+
+// Change the sign of a RelCalCoords
+DLLExport RelCalCoords negateRelCalCoords(RelCalCoords rcc);
+
+// Add a RelCalCoords to, or subtract it from, a UTCDatetime
+DLLExport UTCDatetime addRelCalToUTCDatetime(UTCDatetime utc, RelCalCoords rcc, uint8_t futureAdjust);
+DLLExport UTCDatetime subtractRelCalFromUTCDatetime(UTCDatetime utc, RelCalCoords rcc, uint8_t futureAdjust);
+
+// Format a RelCalCoords as a readable string.  stringRCC must be dimensioned at least 130.
+DLLExport const char * asStringRelCalCoords(RelCalCoords rcc, char stringRCC[]);

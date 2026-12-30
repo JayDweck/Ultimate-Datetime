@@ -754,5 +754,17 @@ PASSED Adjusting an invalid LocalDatetime reports the error
 PASSED Adjusting a consistent UTCDatetime does not change it
 PASSED With a futureAdjust of 1, the calendar fields of a UTCDatetime are preserved
 PASSED With a futureAdjust of 2, the ticks of a UTCDatetime are preserved
+PASSED Create and format a RelCalCoords
+PASSED An invalid RelCalCoords reports the error
+PASSED 15 Dec 2019 plus 1 month is 15 Jan 2020
+PASSED 31 Jan 2019 plus 1 month does not exist
+PASSED 29 Feb 1964 plus 1 year and 1 month is 29 Mar 1965
+PASSED 2 Sep 1752 plus 1 day is 14 Sep 1752 on the British calendar
+PASSED Subtract CalCoords
+PASSED Subtract CalCoords in the opposite order
+PASSED 1 calendar day includes a leap second
+PASSED Adding 1 month keeps the local time when clocks go back
+PASSED Subtract the 1 month
+PASSED Adding 1 month to a time that does not exist a month later
 PASSED Offsetting a CalCoords carries into the next year
 PASSED A period jump offset cannot be applied to a CalCoords
