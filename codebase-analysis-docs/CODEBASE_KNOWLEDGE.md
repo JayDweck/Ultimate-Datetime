@@ -271,7 +271,7 @@ To run the Windows part on your own computer, close any Julia session that uses 
 
 On Linux or macOS, run `sh build.sh test`, then `sh codebase-analysis-docs/assets/run_checks.sh build/checks.txt`.
 
-On 2026-12-30 the Windows steps passed on a local computer: 791 C tests, all 7 check programs, 358 Julia tests and the demo. The first run on GitHub passed on Windows and found defect 5.29 on Linux and macOS.
+On 2026-12-30 the Windows steps passed on a local computer: 791 C tests, all 7 check programs, 358 Julia tests and the demo. The first run on GitHub passed on Windows and found defect 5.29 on Linux and macOS. With that fixed, commit `159e484` passed everything on all five platforms, with Julia 1.13.6 (and 1.10.14 on Linux x64), and the check results were identical.
 
 ### Linux and macOS
 
@@ -280,7 +280,7 @@ On 2026-12-30 the Windows steps passed on a local computer: 791 C tests, all 7 c
 | Platform | Checked |
 |---|---|
 | Linux x64 (Debian 12, gcc 12.2, in an emulator) | Built with `build.sh`; 777 of 777 C tests pass, with output identical to Windows; all 351 Julia tests pass and the JuliaCon demo runs (Julia 1.10.4) |
-| Linux ARM, macOS Intel and Apple silicon | Compile and link, using Zig from Windows. **Not run** |
+| Linux x64 and ARM (Ubuntu 24.04), macOS 26 Intel and Apple silicon | On GitHub, 2026-12-30: 791 of 791 C tests, all 7 check programs, all 358 Julia tests and the JuliaCon demo pass |
 
 The Xcode projects were not changed or tried. They use the same source files, so the compile errors above are fixed for them too.
 
@@ -405,12 +405,12 @@ Checked with random values from the Big Bang to the year 87 billion on 6 calenda
 
 ## 8. Recommended order
 
-1. Push the automatic tests (section 6) and fix anything they find on Linux or macOS.
+1. Merge the automatic tests (section 6) into `master`.
 2. Update the time zone data when IANA makes a release that matters to you (section 6).
 
 ## 9. Limits
 
-The 32-bit tick build was not tried, and nothing was run on macOS. Formatting, uncertain-number arithmetic and the zone-table builder were only skimmed. Zone results were compared with a separate implementation, not with IANA's own compiler.
+The 32-bit tick build and the Xcode projects were not tried. Formatting, uncertain-number arithmetic and the zone-table builder were only skimmed. Zone results were compared with a separate implementation, not with IANA's own compiler.
 
 ## Assets
 
