@@ -263,6 +263,8 @@ static void regressionChecks(FILE *ofp)
 		}
 		reportCheck(ofp, numCorrect == 8, "TAI - UTC agrees with the US Naval Observatory from 1961 to 1972");
 	}
+	badRel = diffUTCDatetimes(createUTCDatetime(0, 1961, 1, 1, 0, 0, 0, 0, 0, 99, 0, 0, 1), createUTCDatetime(0, 1960, 12, 31, 23, 59, 59, 999999999, 999999999, 99, 0, 0, 1));
+	reportCheck(ofp, getSeconds(badRel.relTicks) == 0 && getNanoseconds(badRel.relTicks) == 0 && getAttoseconds(badRel.relTicks) <= 3, "There is no jump at the end of 1960");
 	// The cases in Negative Jump Detailed Cases.xlsx, to the nearest microsecond, as UTC seconds are 1.000000015 seconds
 	{
 		static const uint32_t before[8] = { 930000000, 970000000, 970000000, 940000000, 960000000, 949000000, 990000000, 950000000 };

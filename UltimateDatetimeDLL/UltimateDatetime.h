@@ -305,17 +305,13 @@ typedef struct
 		that is not a multiple of 400.
 	5. 1 Jan 1958 00:00:00.0 - 31 Dec 1960 23:59:59.999999999999999999 "Early Atomic Period"
 		Day length accounts for the 1.422818 second drift that occurred.  This drift over a
-		3 year period is equivalent to adding 15,025,365,808	ticks (approximately 15 nanoseconds) to an
-		SI second to create a calendar second.  For simplicity and to mmore closely mirror what was
-		done in practice, add 15 nanoseconds to each second.  The 15 nanoseconds will be
-		added at the end of each second.  As such, the time interval from 1 Jan 1958 00:00:00 to
-		1 Jan 1958 00:00:01 will be 1.000000015 second, while the time interval from
-		1 Jan 1958 00:00:00 to 1 Jan 1958 00:00:00.5 will be 0.5 second.  This approach will
-		result in an irregular jump of 2.402 milliseconds at the end of the interval.
+		3 year period is equivalent to adding 15,025,365,808 1208/3699 ticks (approximately 15 nanoseconds) to
+		an SI second to create a calendar second.  The drift is continuous, so there is no jump at the end of the
+		interval.  UTC did not exist, so this is only an approximation of the time in use.
 		Leap years as for Gregorian period.
 	6. 1 Jan 1961 00:00:00.0 - 31 Dec 1971 23:59:59.999999999999999999 "Early UTC Period"
 		Uses the values of TAI - UTC published by the US Naval Observatory.  There were 13 periods, each beginning
-		at midnight UTC, with 13, 15 or 30 nanoseconds added to each second.  Unlike the previous period, the drift
+		at midnight UTC, with 13, 15 or 30 nanoseconds added to each second.  The drift
 		is continuous, so half a second is 0.5000000075 SI second when 15 nanoseconds are added.
 		There were forward jumps of 0.1 second at the start of 7 of the periods, and of 0.107758 second at
 		the end, when TAI - UTC became exactly 10 seconds.  A TAI time skipped by one of these is

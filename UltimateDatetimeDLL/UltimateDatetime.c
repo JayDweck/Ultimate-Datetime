@@ -300,6 +300,63 @@ uint32_t getNanosecond32 (TAITicks32 t1)
 	return t1.nanoseconds;
 }
 
+// Early atomic period, from 1 Jan 1958 through 31 Dec 1960
+//
+//	There was no official UTC, so the 1.422818 seconds that TAI gained is spread evenly over the 94,694,400 seconds,
+//	  which is exactly 15,025,365,808 1208/3699 attoseconds per second.  There is no jump at the end.
+#define earlyAtomicRate 15025365808LL // Whole attoseconds to add to each second
+#define earlyAtomicRateNumerator 1208
+#define earlyAtomicRateDenominator 3699
+
+static int isEarlyAtomic(TAITicks t1)
+{
+	return isGreaterOrEqualTicks(t1, EarlyAtomic) && isLessTicks(t1, EarlyUTCAdj);
+}
+
+static int64_t earlyAtomicDrift(int64_t seconds)
+{
+	// Drift after a number of whole seconds, in attoseconds.  The maximum is 1.422818 seconds.
+	return seconds * earlyAtomicRate + seconds * earlyAtomicRateNumerator / earlyAtomicRateDenominator;
+}
+
+static int64_t earlyAtomicFractionDrift(int64_t fraction)
+{
+	// Drift during a fraction of a second.  Both are in attoseconds.
+	return (int64_t)(((uint64_t)fraction / e9 * earlyAtomicRate + (uint64_t)fraction % e9 * earlyAtomicRate / e9) / e9);
+}
+
+static TAITicks earlyAtomicToTicks(TAITicks unadjusted)
+{
+	// Convert unadjusted ticks, i.e., with 86,400 seconds per day, to ticks between 1958 and 1960
+	TAIRelTicks r1 = diffTicks(unadjusted, EarlyAtomic);
+	int64_t fraction = (int64_t)getNanoseconds(r1) * e9 + getAttoseconds(r1);
+	int64_t drift = earlyAtomicDrift(getSeconds(r1)) + earlyAtomicFractionDrift(fraction);
+	return addRelTicksToTicks(unadjusted, createRelTicks(0, (uint32_t)(drift / e9 / e9), (uint32_t)(drift / e9 % e9),
+		(uint32_t)(drift % e9), 0));
+}
+
+static TAIRelTicks earlyAtomicFromTicks(TAITicks t1)
+{
+	// Convert ticks between 1958 and 1960 to the UTC seconds since 1 Jan 1958, without drift.  This is the inverse of
+	//	earlyAtomicToTicks.
+	TAIRelTicks r1 = diffTicks(t1, EarlyAtomic);
+	int64_t seconds = getSeconds(r1), fraction = (int64_t)getNanoseconds(r1) * e9 + getAttoseconds(r1), remainder;
+	// Find the last second that is not after the ticks
+	remainder = fraction - earlyAtomicDrift(seconds);
+	while (remainder < 0)
+	{
+		seconds--;
+		fraction += e18;
+		remainder = fraction - earlyAtomicDrift(seconds);
+	}
+	// Find the largest fraction of a second that is not after the ticks
+	fraction = remainder - earlyAtomicFractionDrift(remainder - earlyAtomicFractionDrift(remainder));
+	while (fraction + earlyAtomicFractionDrift(fraction) > remainder) fraction--;
+	while (fraction + 1 + earlyAtomicFractionDrift(fraction + 1) <= remainder) fraction++;
+	if (fraction >= e18) fraction = e18 - 1;
+	return createRelTicks(0, (uint32_t)seconds, (uint32_t)(fraction / e9), (uint32_t)(fraction % e9), 0);
+}
+
 // Early UTC, from 1 Jan 1961 through 31 Dec 1971
 //
 //	UTC was kept close to the rotation of the earth by using seconds slightly longer than an SI second, and by
@@ -527,15 +584,8 @@ uint32_t getNanosecond (TAITicks t1)
 		Within the ambiguous region of a backward jump, this is the
 		value after the jump.  Use getUTCNanosecond, if the
 		UTCDatetime is available. */
-	TAIRelTicks r1, r1Adj;
-	if ( isGreaterOrEqualTicks(t1, EarlyAtomic) && isLessTicks(t1, EarlyUTCAdj) )
-	{
-		// Within the early atomic period
-		r1Adj = diffTicks(t1, EarlyAtomic);
-		r1 = unAdjustRelTicks(r1Adj, 0);
-		t1 = addRelTicksToTicks(EarlyAtomic, r1);
-	}
-	else if (isEarlyUTC(t1)) return getNanoseconds(earlyUTCFromTicks(t1, 0));
+	if (isEarlyAtomic(t1)) return getNanoseconds(earlyAtomicFromTicks(t1));
+	if (isEarlyUTC(t1)) return getNanoseconds(earlyUTCFromTicks(t1, 0));
 #ifdef Ticks64
 	return getNanosecond64 (t1);
 #else
@@ -555,10 +605,9 @@ uint32_t getAttosecond32 (TAITicks32 t1)
 
 uint32_t getAttosecond (TAITicks t1)
 {
-	/* Between 1-Jan-1958 and 1-Jan-1961, the corrections are
-		in integral numbers of nanoseconds, so the attoseconds
-		are unaffected.  Between 1-Jan-1961 and 1-Jan-1972, they
-		must be corrected, as for getNanosecond. */
+	/* Between 1-Jan-1958 and 1-Jan-1972, the attosecond must be
+		corrected, as for getNanosecond. */
+	if (isEarlyAtomic(t1)) return getAttoseconds(earlyAtomicFromTicks(t1));
 	if (isEarlyUTC(t1)) return getAttoseconds(earlyUTCFromTicks(t1, 0));
 #ifdef Ticks64
 	return getAttosecond64 (t1);
@@ -3308,7 +3357,9 @@ TAIRelTicks createRelTicks(uint32_t gigaSeconds, uint32_t seconds, uint32_t nano
 
 TAIRelTicks adjustRelTicks(TAIRelTicks r1, uint32_t nanoPerSecondAdjustment)
 {
-	/* Adjust a relative tick value by adding a specified number of nanoseconds
+	/* No longer used to create ticks, as the drift is now continuous.  See earlyAtomicToTicks and earlyUTCToTicks.
+
+		Adjust a relative tick value by adding a specified number of nanoseconds
 		per second.  The adjustment for the ith second is added at the
 		start of the i+1st second.  I.e., there is no adjustment for the 0th
 		second */
@@ -3354,7 +3405,9 @@ TAIRelTicks adjustRelTicks(TAIRelTicks r1, uint32_t nanoPerSecondAdjustment)
 
 TAIRelTicks unAdjustRelTicks(TAIRelTicks r1Adj, uint8_t period)
 {
-	/* Restore the unadjusted relative tick value for a realtive tick value
+	/* No longer used.  See earlyAtomicFromTicks and earlyUTCFromTicks.
+
+		Restore the unadjusted relative tick value for a realtive tick value
 		adjusted by adding 15, 24 or 25 nanoseconds	per second.  The adjustment
 		for the ith second is added at the start of the i+1st second.  I.e., there
 		is no adjustment for the 0th second.
@@ -5000,18 +5053,7 @@ UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecon
 				u2.tai = addRelTicksToTicks(Start1600, createRelTicks(gigaseconds, seconds, nanosecond, attosecond, 0));
 
 				// Handle the early atomic period
-				if (utc.year > 1957 && utc.year < 1961)
-				{
-					/* Correct for the drift.  Need to add a fraction of 1.422818 seconods
-					to every second.  The amount to be added is 15 nanoseconds for each full
-					second elapsed.  The time is effectively
-					added at the start of the next second.  So, for the first second, there is
-					no adjustment, while the second second has an adjustment of 15 nanoseconds.
-					This will result in a jump of 2.402 milliseconds at the end of the interval. */
-					r1 = diffTicks(u2.tai, EarlyAtomic);
-					r1adj = adjustRelTicks(r1, 15);
-					u2.tai = addRelTicksToTicks(EarlyAtomic, r1adj);
-				}
+				if (utc.year > 1957 && utc.year < 1961) u2.tai = earlyAtomicToTicks(u2.tai);
 				// Handle the early UTC period
 				if (utc.year > 1960 && utc.year < 1972) u2.tai = earlyUTCToTicks(u2.tai);
 				// Handle the leap second period
@@ -8915,16 +8957,13 @@ UTCDatetime deriveUTCDatetimeNearJump(TAITicks t1, int8_t precision, int8_t unce
  			utc.second, getNanosecond(t1), getAttosecond(t1), utc.precision, utc.uncertainty, utc.futureAdjust); 
 	}
 
-	if (isGreaterOrEqualTicks(t1, EarlyAtomic) && isLessTicks(t1, EarlyUTCAdj))
+	if (isEarlyAtomic(t1))
 	{
 		// From the beginning of 1958 through the end of 1960
 		utc.futureAdjust = 0;
 
-		// Calculate relative ticks from the start of the period
-		r1Adj = diffTicks(t1, EarlyAtomic);
-
-		// Remove the adjustment
-		r1 = unAdjustRelTicks(r1Adj, 0);
+		// Remove the drift
+		r1 = earlyAtomicFromTicks(t1);
 
 		remSeconds = getSeconds(r1); // Lesss than 1e8 seconds
 		days = remSeconds / secondsPerDay;
@@ -8962,7 +9001,7 @@ UTCDatetime deriveUTCDatetimeNearJump(TAITicks t1, int8_t precision, int8_t unce
 		utc.minute = (uint8_t)(remSeconds / 60);
 		utc.second = (uint8_t)(remSeconds % 60);
 		return adjustUTCDatetimeElements(utc.gigayear, utc.year, utc.month, utc.dayOfMonth, utc.hour, utc.minute, 
- 			utc.second, getNanosecond(t1), getAttosecond(t1), utc.precision, utc.uncertainty, utc.futureAdjust); 
+ 			utc.second, getNanoseconds(r1), getAttoseconds(r1), utc.precision, utc.uncertainty, utc.futureAdjust); 
 
 	}
 

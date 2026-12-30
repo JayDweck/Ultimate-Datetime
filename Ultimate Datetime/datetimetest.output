@@ -486,7 +486,7 @@ PASSED 04-Oct-1582 12:00:00.0 +/- 100 milliseconds UTC - 25-Dec-13,826,151,189 B
 PASSED 04-Oct-1582 00:00:00.0 +/- 100 milliseconds UTC - 01-Jan-4713 BCE 00:00:00.0 +/- 100 milliseconds UTC = 2,299,160d 0h 0m 0.0s +/- 200 milliseconds TAI
 PASSED 01-Jan-1958 00:00:00.00000000 +/- 10 nanoseconds UTC - 31-Dec-1957 23:59:59.00000000 +/- 10 nanoseconds UTC = 1.00000000s +/- 20 nanoseconds TAI [Transition to Early Atomic Period]
 PASSED 01-Jan-1958 00:00:01.00000000 +/- 10 nanoseconds UTC - 01-Jan-1958 00:00:00.00000000 +/- 10 nanoseconds UTC = 1.00000002s +/- 20 nanoseconds TAI [First second of Early Atomic Period]
-PASSED 01-Jan-1961 00:00:00.000000000 +/- 1 nanosecond UTC - 31-Dec-1960 23:59:59.000000000 +/- 1 nanosecond UTC = 1.002402015s +/- 2 nanoseconds TAI [Transition to Early UTC Period]
+PASSED 01-Jan-1961 00:00:00.000000000 +/- 1 nanosecond UTC - 31-Dec-1960 23:59:59.000000000 +/- 1 nanosecond UTC = 1.000000015s +/- 2 nanoseconds TAI [Transition to Early UTC Period]
 PASSED 01-Jan-1961 00:00:01.000000000 +/- 1 nanosecond UTC - 01-Jan-1961 00:00:00.000000000 +/- 1 nanosecond UTC = 1.000000015s +/- 2 nanoseconds TAI [First second of Early UTC Period]
 PASSED 01-Jan-1968 00:00:00.000000000 +/- 1 nanosecond UTC - 31-Dec-1967 23:59:59.000000000 +/- 1 nanosecond UTC = 1.000000030s +/- 2 nanoseconds TAI [No jump on 1 Jan 1968]
 PASSED 01-Jan-1968 00:00:01.000000000 +/- 1 nanosecond UTC - 01-Jan-1968 00:00:00.000000000 +/- 1 nanosecond UTC = 1.000000030s +/- 2 nanoseconds TAI [First second of 1968]
@@ -767,6 +767,7 @@ PASSED Adding 1 month keeps the local time when clocks go back
 PASSED Subtract the 1 month
 PASSED Adding 1 month to a time that does not exist a month later
 PASSED TAI - UTC agrees with the US Naval Observatory from 1961 to 1972
+PASSED There is no jump at the end of 1960
 PASSED Subtract UTCDatetimes across the backward jump on 1 Aug 1961
 PASSED Times before and after a backward jump are different
 PASSED Add 0.1 second across the backward jump

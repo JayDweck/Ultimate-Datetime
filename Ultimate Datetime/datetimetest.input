@@ -486,7 +486,7 @@
 0  1582  10  4  0  0  0  0  0  -1  1  0  UTC  0  0  0  4712 1  1  0  0  0  0  1000000000 -1  1 0 UTC 0 0 diffUTCDatetimes 2,299,160d_0h_0m_0.0s_+/-_200_milliseconds_TAI 0 0 0 0 NA
 0  1958  1  1  0  0   0  0  0  -8  1  0  UTC  0  2   0  1957  12  31  23  59  59  0  0  -8  1  0  UTC  0  0  diffUTCDatetimes  1.00000000s_+/-_20_nanoseconds_TAI 0  0  0  0 Transition_to_Early_Atomic_Period
 0  1958  1  1  0  0   1  0  0  -8  1  0  UTC  0  2   0  1958  1  1  0  0  0  0  0  -8  1  0  UTC  0  0  diffUTCDatetimes  1.00000002s_+/-_20_nanoseconds_TAI 0  0  0  0 First_second_of_Early_Atomic_Period
-0  1961  1  1  0  0   0  0  0  -9  1  0  UTC  0  2   0  1960  12  31  23  59  59  0  0  -9  1  0  UTC  0  0  diffUTCDatetimes  1.002402015s_+/-_2_nanoseconds_TAI 0  0  0  0 Transition_to_Early_UTC_Period
+0  1961  1  1  0  0   0  0  0  -9  1  0  UTC  0  2   0  1960  12  31  23  59  59  0  0  -9  1  0  UTC  0  0  diffUTCDatetimes  1.000000015s_+/-_2_nanoseconds_TAI 0  0  0  0 Transition_to_Early_UTC_Period
 0  1961  1  1  0  0   1  0  0  -9  1  0  UTC  0  2   0  1961  1  1  0  0  0  0  0  -9  1  0  UTC  0  0  diffUTCDatetimes  1.000000015s_+/-_2_nanoseconds_TAI 0  0  0  0 First_second_of_Early_UTC_Period
 0  1968  1  1  0  0   0  0  0  -9  1  0  UTC  0  2   0  1967  12  31  23  59  59  0  0  -9  1  0  UTC  0  0  diffUTCDatetimes  1.000000030s_+/-_2_nanoseconds_TAI 0  0  0  0 No_jump_on_1_Jan_1968
 0  1968  1  1  0  0   1  0  0  -9  1  0  UTC  0  2   0  1968  1  1  0  0  0  0  0  -9  1  0  UTC  0  0  diffUTCDatetimes  1.000000030s_+/-_2_nanoseconds_TAI 0  0  0  0 First_second_of_1968
