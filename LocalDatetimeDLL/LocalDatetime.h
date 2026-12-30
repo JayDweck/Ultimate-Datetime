@@ -5,6 +5,11 @@
 #include "rules.h"
 #include "timezones.h"
 
+// Allow C++ programs to use the libraries
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // The following were computed from a call to createTimeZonePeriods 
 #define maxTimeZonePeriods 127 // The maximum number of periods for a time zone.  Limited by the 7 bits used in LocalDatetime.
 #define maxTimeZoneVersionPeriods 127 // The maximum number of periods for a time zone verson
@@ -969,6 +974,10 @@ DLLExport uint32_t getLDTAttosecond(LocalDatetime ldt);
 // Return the name of the time zone of a LocalDatetime.  Blank if there is none.
 DLLExport const char * getLDTTimeZoneName(LocalDatetime ldt);
 
+// Return a name of a time zone, given its index from 0.  Name 0 is the current name, and the others are older names.
+//	Blank if there is no such time zone or name.
+DLLExport const char * getTimeZoneName(uint32_t timeZoneIndex, uint32_t nameIndex);
+
 // Create a UTCDatetime from a LocalCalCoordsDT
 DLLExport UTCDatetime createUTCDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT cc, int8_t precision,
 	int8_t uncertainty);
@@ -978,5 +987,9 @@ DLLExport LocalCalCoordsDT julianUntilCoords(uint32_t calendar, uint32_t timezon
 
 // Determine the fromCoords associated with the first Gregorian day for a specified time zone and frame of reference
 DLLExport LocalCalCoordsDT gregorianFromCoords(uint32_t calendar, uint32_t timezoneIndex, uint8_t frame);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

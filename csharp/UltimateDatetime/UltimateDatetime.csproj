@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- .NET 5 or later, .NET Core 2.0 or later, and .NET Framework 4.6.1 or later -->
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>10</LangVersion>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Simple properties, such as Month, need no comment -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>UltimateDatetime</RootNamespace>
+    <Version>1.0.0</Version>
+    <Description>Dates and times from the Big Bang to the year 100 billion, with uncertainty, leap seconds, time zones and historical calendars</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/JayDweck/Ultimate-Datetime</RepositoryUrl>
+  </PropertyGroup>
+
+  <!-- Copy the C libraries, which must be built first, next to every program that uses this project -->
+  <PropertyGroup>
+    <NativeFolder Condition="'$(NativeFolder)' == '' and '$(OS)' == 'Windows_NT'">$(MSBuildThisFileDirectory)..\..\x64\Release\</NativeFolder>
+    <NativeFolder Condition="'$(NativeFolder)' == ''">$(MSBuildThisFileDirectory)../../build/</NativeFolder>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(NativeFolder)*UltimateDatetimeDLL.dll;$(NativeFolder)*LocalDatetimeDLL.dll;$(NativeFolder)lib*DatetimeDLL.so;$(NativeFolder)lib*DatetimeDLL.dylib"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="false" />
+  </ItemGroup>
+  <Target Name="CheckNativeLibraries" BeforeTargets="Build">
+    <ItemGroup>
+      <NativeLibrary Include="$(NativeFolder)*LocalDatetimeDLL.*" />
+    </ItemGroup>
+    <Error Condition="'@(NativeLibrary)' == ''" Text="The Ultimate Datetime C libraries were not found in $(NativeFolder).  On Windows, build the Release x64 configuration of Ultimate Datetime.sln first.  On Linux or macOS, run build.sh." />
+  </Target>
+
+</Project>

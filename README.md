@@ -1,6 +1,6 @@
 # Ultimate Datetime
 
-Dates and times from the Big Bang to the year 100 billion, to a resolution of one attosecond (10⁻¹⁸ second). Written in C, with an interface for Julia.
+Dates and times from the Big Bang to the year 100 billion, to a resolution of one attosecond (10⁻¹⁸ second). Written in C, with interfaces for Julia, Python, C++, C# and R.
 
 - **Precision and uncertainty.** A date can be known to the nearest day, or a time to ± 5 minutes. Arithmetic and comparisons take this into account.
 - **Leap seconds.** Differences are exact, including the leap seconds since 1972 and the rate changes and jumps in UTC from 1961 through 1971.
@@ -120,6 +120,26 @@ include("Julia Integration/UltimateDT.jl")
 
 For a guided tour, run `julia "Julia Integration/JuliaCon 2019 Demonstration.jl"` and press Enter to move through each step.
 
+## Using it from Python
+
+Build the library, then run `pip install ./python` in the project folder. It needs 64-bit Python 3.9 or later.
+
+```python
+from ultimate_datetime import *
+meet = LocalDatetime(2019, 7, 23, 10, zone="America/New_York", precision=Precision.MINUTE, uncertainty=1)
+print(meet.to_zone("Asia/Kathmandu"))     # 23-Jul-2019 19:45 ± 1 minute Asia/Kathmandu
+```
+
+## Using it from C++, C# and R
+
+| Language | What to use | How |
+|---|---|---|
+| C++17 | [cpp/ultimate_datetime.hpp](cpp/README.md) | [Chapter 17](MANUAL.md#17-c) |
+| C# and other .NET languages | [csharp/UltimateDatetime](csharp/README.md) | [Chapter 18](MANUAL.md#18-c) |
+| R | [r/](r/README.md): `install.packages("./r", repos = NULL, type = "source")` | [Chapter 19](MANUAL.md#19-r) |
+
+In these three and in [Python](MANUAL.md#16-python), `==` means the same value, and the uncertain comparisons are functions, such as `a.can_equal(b)`.
+
 ## Main types
 
 | Type | What it is |
@@ -139,7 +159,7 @@ For a guided tour, run `julia "Julia Integration/JuliaCon 2019 Demonstration.jl"
 
 ## More information
 
-- [MANUAL.md](MANUAL.md): the user manual, for Julia and C
+- [MANUAL.md](MANUAL.md): the user manual, for every language
 - `codebase-analysis-docs/CODEBASE_KNOWLEDGE.md`: how the code works, how it was checked, and how to update the time zones
 - `UltimateDatetimeDLL/UltimateDatetime.h`: the history of UTC and TAI, and the design
 - `Documents/`: design notes and the JuliaCon 2019 presentation

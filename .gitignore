@@ -240,3 +240,12 @@ ModelManifest.xml
 
 # FAKE - F# Make
 .fake/
+
+# Python
+__pycache__/
+*.egg-info/
+
+# R
+r/src/*.o
+r/src/*.so
+r/src/*.dll

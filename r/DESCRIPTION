@@ -1,0 +1,13 @@
+Package: ultimatedatetime
+Title: Dates and Times with Uncertainty, Leap Seconds, Time Zones and Calendars
+Version: 1.0.0
+Authors@R: person("Jay", "Dweck", role = c("aut", "cre"), email = "JayDweck@users.noreply.github.com")
+Description: Represents any instant from the Big Bang to the year 100 billion, to a
+    resolution of one attosecond, with a precision and an uncertainty. It handles leap
+    seconds, the full history of the IANA time zones, and the Julian, Gregorian, Swedish
+    and other historical calendars.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Depends: R (>= 4.2)
+URL: https://github.com/JayDweck/Ultimate-Datetime
+NeedsCompilation: yes
