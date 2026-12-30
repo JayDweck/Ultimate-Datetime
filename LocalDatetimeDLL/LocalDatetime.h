@@ -3,8 +3,8 @@
 #include "timezones.h"
 
 // The following were computed from a call to createTimeZonePeriods 
-#define maxTimeZonePeriods 54 // The maximum number of periods for a time zone
-#define maxTimeZoneVersionPeriods 52 // The maximum number of periods for a time zone verson
+#define maxTimeZonePeriods 127 // The maximum number of periods for a time zone.  Limited by the 7 bits used in LocalDatetime.
+#define maxTimeZoneVersionPeriods 127 // The maximum number of periods for a time zone verson
 
 #define e7 10000000
 

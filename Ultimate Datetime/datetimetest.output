@@ -719,5 +719,14 @@ PASSED New York on the last British Julian day translates to the first Gregorian
 PASSED The first Swedish Gregorian date is 1 Mar 1753
 PASSED An uncertainty that rounds to 10 moves to the next precision
 PASSED An uncertainty that rounds to 60 seconds becomes 1 minute
+PASSED Rules in universal time - Paris changes at 01:00 UTC
+PASSED Paris 02:30 is skipped when clocks go forward
+PASSED Istanbul is 3 hours ahead of UTC in January, 2018
+PASSED Sydney is on standard time before its first daylight savings rule in 1971
+PASSED Daylight savings time continues through a year without rules - Santiago in 2015
+PASSED A perpetual rule can start after a gap - Haiti since 2017
+PASSED A rule for a Friday on or before the 1st - Jerusalem in 2011
+PASSED A simultaneous change of GMT offset and rule - Samara in 2010
+PASSED Links can be used to create a local datetime and as a translation target
 PASSED Offsetting a CalCoords carries into the next year
 PASSED A period jump offset cannot be applied to a CalCoords

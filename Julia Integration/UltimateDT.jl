@@ -1859,10 +1859,10 @@ lccdt4 = LocalCalCoordsDT(6,30,1972,"America/New_York",1,h=18,min=59,s=60,ns=500
 # Wall time that is ambiguous in wall frame of reference, but not standard frame of reference
 lccdt5 = LocalCalCoordsDT(11,4,2018,"America/Boise",2,h=1,min=15,ba='b')
 # Standard tiem that is ambiguous in standard frame of reference, but not wall frame of reference
-lccdt6 = LocalCalCoordsDT(3,31,1991,"Europe/Zaporozhye",2,h=2,min=15)
-lccdt6a = LocalCalCoordsDT(3,31,1991,"Europe/Zaporozhye",1,h=1,min=15,ba='b')
+lccdt6 = LocalCalCoordsDT(3,31,1991,"Europe/Moscow",2,h=2,min=15)
+lccdt6a = LocalCalCoordsDT(3,31,1991,"Europe/Moscow",1,h=1,min=15,ba='b')
 # Wall time that is ambiguous in wall and standard frames of reference
-lccdt7 = LocalCalCoordsDT(8,24,1941,"Europe/Zaporozhye",2,h=22,min=30,ba='a')
+lccdt7 = LocalCalCoordsDT(9,19,1941,"Europe/Kyiv",2,h=23,min=30,ba='a')
 @testset "LocalCalCoordsDT translation" begin
     @test string(lccdt1) == "29-May-2018 05:10:20.25 America/New_York"
     # Translate wall time to universal time
@@ -1877,11 +1877,11 @@ lccdt7 = LocalCalCoordsDT(8,24,1941,"Europe/Zaporozhye",2,h=22,min=30,ba='a')
         "04-Nov-2018 00:15:00.00 America/Boise Standard"
     # Translate unambiguous wall time to ambiguous standard time
     @test string(translate(lccdt6;f=1)) ==
-        "31-Mar-1991 01:15:00.00 Europe/Zaporozhye Standard (+)"
+        "31-Mar-1991 01:15:00.00 Europe/Moscow Standard (+)"
     # Translate ambiguous standard time to unambiguous wall time
     @test string(translate(lccdt6a,f=2)) ==
-        "31-Mar-1991 01:15:00.00 Europe/Zaporozhye"
+        "31-Mar-1991 01:15:00.00 Europe/Moscow"
     # Translate ambiguous wall time to ambiguous standard time
     @test string(translate(lccdt7;f=1)) ==
-        "24-Aug-1941 22:30:00.00 Europe/Zaporozhye Standard (+)"
+        "19-Sep-1941 22:30:00.00 Europe/Kyiv Standard (+)"
 end

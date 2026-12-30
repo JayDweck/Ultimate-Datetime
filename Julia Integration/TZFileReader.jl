@@ -4,21 +4,12 @@ module FileProcessor # Clears definitions
 using Base
 using Nullables
 using Dates
-# Establish the directory containing the time zone files and the directory to store the
-#  header file
-# Open preferentially on the Z: drive, which will be the case when working at home
-if isdir("Z:")
-  TZFileDir = "Z:\\Ultimate Datetime Datatype\\TZ Database\\TZ Database\\"
-  TZHeaderDir = "Z:\\Ultimate Datetime Datatype\\Ultimate Datetime\\LocalDatetimeDLL\\"
-# Check for local directory on Windows machine
-elseif isdir("C:")
-  TZFileDir = "C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\TZ Database\\TZ Database\\"
-  TZHeaderDir = "C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\Ultimate Datetime\\LocalDatetimeDLL\\"
-# Check for OS / X
-elseif isdir("/Volumes")
-  TZFileDir = "/Volumes/Shared/Ultimate Datetime Datatype/TZ Database/TZ Database/"
-  TZHeaderDir = "/Volumes/Shared/Ultimate Datetime Datatype/Ultimate Datetime/LocalDatetimeDLL/"
-end
+# Establish the directory containing the time zone file and the directory to store the
+#  header files, relative to the location of this script.  A different output directory
+#  can be specified as a command line argument, to review the result before replacing
+#  the headers.
+TZFileDir = joinpath(@__DIR__, "..", "TZ Database", "")
+TZHeaderDir = joinpath(length(ARGS) > 0 ? ARGS[1] : joinpath(@__DIR__, "..", "LocalDatetimeDLL"), "")
 # Create a helper function to add a string to the end of a string array in a dictionary
 function addString(nameDict::Dict{String,Array{String}}, key::AbstractString, incValue::AbstractString)
   if (haskey(nameDict, key))
@@ -29,7 +20,10 @@ function addString(nameDict::Dict{String,Array{String}}, key::AbstractString, in
 end
 #
 # Establish an array of TZ file names
-TZFile = ["africa", "antarctica", "asia", "australasia", "europe", "northamerica", "southamerica"]
+#  This is a single file containing all of the zones, rules and links.  It is in IANA's
+#  "rearguard" form, as this script does not support negative daylight savings time or
+#  the %z abbreviation format.  See the start of the file for how it was created.
+TZFile = ["tzdata-2026f-rearguard.zi"]
 # Create a rule structure
 struct TZRule
   name::String
@@ -86,7 +80,7 @@ struct TimeZone
 end
 # Read each of the TZ files and create the rule header file
 # Declare the array to contain the rules
-rulesArray = Array{String}(undef,3000,9)
+rulesArray = Array{String}(undef,5000,9)
 nrules = 0
 maxRNameLength = 0
 maxAbbrevLength = 0
@@ -187,7 +181,7 @@ for file in TZFile
           global maxAbbrevLength = max(maxAbbrevLength, length(sub))
         end
         # Sometimes a comment and another word or phrase is added at the end of a rule
-        if (sub == "#")
+        if (startswith(sub, "#"))
           break
         elseif (nsubs > 1)
           rulesArray[nrules, nsubs - 1] = sub
@@ -203,16 +197,75 @@ print("Longest abberviation modifier: " * string(maxAbbrevLength) * " characters
 print("Number of candidates for fractional second GMTOff specification: " *
           string(numCandidates) * "\n")
 #
+# Create an array of month abbreviations
+months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+# Create an array of day abbreviations, as ordered by the Dates package
+daysj = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+#
+# Some rules specify a weekday on or before a day of the month (e.g., Sat<=30) or a weekday that
+#  can fall in the next month (e.g., Sun>=29).  The C functions only support a weekday on or after
+#  a day of the month, which must be in the same month.
+#  Rewrite ddd<=n as ddd>=n-6, which is equivalent.  If the 7 day range is not within the month,
+#  replace the rule with a rule for each year, containing the actual date.
+#
+function normalizeWeekdayRules(rules::Array{String}, n::Int)
+  out = Vector{Vector{String}}()
+  for i = 1:n
+    row = [isassigned(rules, i, k) ? rules[i,k] : "-" for k = 1:9]
+    # December 31st at 24:00 is in the next year, which would be outside of the range of years of the rule
+    if (row[5] == "Dec" && row[6] == "31" && startswith(row[7], "24:00"))
+      if (row[3] == "only")
+        row[2] = string(parse(Int, row[2]) + 1)
+      else
+        error("Unsupported rule: " * join(row, " "))
+      end
+      row[5] = "Jan"
+      row[6] = "1"
+      row[7] = "0:00" * row[7][6:end]
+    end
+    m = match(r"^([A-Z][a-z][a-z])([<>])=([0-9]+)$", row[6])
+    if (m === nothing)
+      push!(out, row)
+      continue
+    end
+    month = findfirst(isequal(row[5]), months)
+    day = parse(Int, m[3])
+    first = (m[2] == ">" ? day : day - 6)
+    # Use a non leap year to find the days in the month, since the rule must work in all years
+    if (first >= 1 && first + 6 <= Dates.daysinmonth(2001, month))
+      row[6] = m[1] * ">=" * string(first)
+      push!(out, row)
+      continue
+    end
+    if (row[3] == "max")
+      error("A perpetual rule can fall in another month, which is not supported: " * join(row, " "))
+    end
+    from = parse(Int, row[2])
+    to = (row[3] == "only" ? from : parse(Int, row[3]))
+    for year = from:to
+      date = Dates.Date(year, month, 1) + Dates.Day(first - 1)
+      while (daysj[Dates.dayofweek(date)] != m[1])
+        date += Dates.Day(1)
+      end
+      push!(out, [row[1], string(year), "only", row[4], months[Dates.month(date)],
+                  string(Dates.day(date)), row[7], row[8], row[9]])
+    end
+  end
+  return out
+end
+normalizedRules = normalizeWeekdayRules(rulesArray, nrules)
+nrules = length(normalizedRules)
+for i = 1:nrules
+  rulesArray[i,:] = normalizedRules[i]
+end
+#
 # Create an array of tzRuleVersions from the rulesArray
 # Create a tzRules dictionary, which indexes into the tzRuleVersions array
 #
 tzRuleVersions = Array{TZRule}(undef,nrules)
 tzRules = Dict{String,Array{String}}()
-# Create an array of month abbreviations
-months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-# Createt an array of day abbreviations
+# Create an array of day abbreviations
 days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-daysj = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 # Process the rules array
 maxSavedHours = 0
 maxSavedMinutes = 0
@@ -296,6 +349,9 @@ for i = 1:nrules
       if (dom % 7 == 1)
         week = div(dom,7) + 1
         dom = dom % 7
+      else
+        # The first such weekday on or after any other day of the month
+        week = 1
       end
     elseif (occursin("last",rulesArray[i,6]))
       # lastday specification
@@ -328,7 +384,7 @@ for i = 1:nrules
   at = rulesArray[i,7]
   v = tryparse(Int,string(rulesArray[i,7][end]))
   if (v == nothing)
-    if (rulesArray[i,7[end]] == 'u')
+    if (rulesArray[i,7][end] in ('u', 'g', 'z'))
       basis = 0
     elseif (rulesArray[i,7][end] == 's')
       basis = 1
@@ -379,10 +435,86 @@ for i = 1:nrules
   tzRuleVersions[i] = TZRule(rulesArray[i,1], from, to, month, dom, week, day, hour, minute,
                   second, hundredth, basis, hourssaved, minutessaved, letters)
 end
+#
+# The C function that creates the time zone periods makes 2 assumptions that do not agree with
+#  the IANA definition of a rule:
+#   1. In the first year of a rule, it assumes the last version of the rule for that year also was
+#      in effect at the end of the previous year.  IANA specifies standard time until the first
+#      transition.  This matters in the southern hemisphere, e.g., Australia in January, 1971.
+#   2. In years without any applicable versions, it assumes standard time.  IANA specifies that
+#      the last transition remains in effect, e.g., Chile in 2015.
+#  Add rule versions that become effective on January 1st at 0:00 to explicitly specify the correct
+#  behavior.
+#
+function effectiveOrder(x::TZRule)
+  # Approximate time within the year a rule version becomes effective, used for ordering
+  day = (x.weekNumber == 6 ? 31 : x.afterDayOfMonth + 7 * max(Int(x.weekNumber) - 1, 0))
+  return 10000 * Int(x.transMonth) + 100 * day + Int(x.hourOfTransition)
+end
+function addBoundaryRules(versions::Array{TZRule})
+  perpetual = 1000000000
+  names = unique([v.name for v in versions])
+  out = TZRule[]
+  jan1(name, from, to, hours, minutes, letters) =
+    TZRule(name, from, to, 1, 1, 0, 7, 0, 0, 0, 0, 2, hours, minutes, letters)
+  for name in names
+    group = [v for v in versions if v.name == name]
+    append!(out, group)
+    firstYear = Int(minimum([v.fromYear for v in group]))
+    lastYear = Int(maximum([(v.toYear == perpetual ? v.fromYear : v.toYear) for v in group]))
+    # The last rule version to become effective, if any
+    current = nothing
+    previousYearHasRules = false
+    gapStart = 0
+    for year = firstYear:lastYear + 1
+      active = sort([v for v in group if v.fromYear <= year <= v.toYear], by = effectiveOrder)
+      if (length(active) == 0)
+        # No versions this year.  If time is being saved, continue to do so.
+        if (current !== nothing && (current.hoursSaved != 0 || current.minutesSaved != 0))
+          if (gapStart == 0)
+            gapStart = year
+          end
+          previousYearHasRules = true
+        else
+          previousYearHasRules = false
+        end
+        continue
+      end
+      if (gapStart != 0)
+        push!(out, jan1(name, gapStart, year - 1, current.hoursSaved, current.minutesSaved,
+                        current.abbrevChars))
+        gapStart = 0
+      end
+      last = active[end]
+      if (!previousYearHasRules && (last.hoursSaved != 0 || last.minutesSaved != 0) &&
+          effectiveOrder(active[1]) != 10100)
+        # Standard time until the first transition of the year
+        standard = [v for v in group if v.hoursSaved == 0 && v.minutesSaved == 0]
+        push!(out, jan1(name, year, year, 0, 0, length(standard) > 0 ? standard[1].abbrevChars : ""))
+      end
+      current = last
+      previousYearHasRules = true
+    end
+    if (gapStart != 0)
+      # The rule ended while time was being saved
+      push!(out, jan1(name, gapStart, perpetual, current.hoursSaved, current.minutesSaved,
+                      current.abbrevChars))
+    end
+  end
+  return out
+end
+nIANArules = nrules
+tzRuleVersions = addBoundaryRules(tzRuleVersions)
+nrules = length(tzRuleVersions)
+print("Added " * string(nrules - nIANArules) * " rule versions to specify behavior at the start of a year.\n")
+tzRules = Dict{String,Array{String}}()
+for i = 1:nrules
+  addString(tzRules, tzRuleVersions[i].name, string(i-1))
+end
 # Create another rule versions array, which has all of the versions of a rule contiguous
 tzRuleVersions2 = Array{TZRule}(undef,nrules)
 v2ind = 0
-for key in keys(tzRules)
+for key in sort(collect(keys(tzRules)))
     val = tzRules[key]
     for j = 1:length(val)
         vind = parse(Int, val[j]) + 1
@@ -415,7 +547,7 @@ end
 ruleVersionSet = Dict{String,Array{AppRuleVersionSet}}()
 # Loop through the rule versions deriving the applicable rule sets
 #  tzRules contains the indices of the rules
-for key in keys(tzRules)
+for key in sort(collect(keys(tzRules)))
     firstInd =  parse(Int,tzRules[key][1]) + 1
     lastInd = parse(Int,tzRules[key][end]) + 1
     firstYear = 1000000000
@@ -428,6 +560,8 @@ for key in keys(tzRules)
         if (tzRuleVersions2[i].toYear > lastYear && tzRuleVersions2[i].toYear != 1000000000)
             lastYear = tzRuleVersions2[i].toYear
         end
+        # A perpetual rule version can start after all of the others have ended
+        lastYear = max(lastYear, tzRuleVersions2[i].fromYear)
     end
     # Now find all of the rule versions that start in the same year
     indexArray = Array{Int}(undef,0)
@@ -502,8 +636,8 @@ end
 function combo(x::Array{AppRuleVersionSet})
     return maximum(map(getIndexArrayLength,x))
 end
-function getRuleVersionEffectiveMonth(x::UInt32)
-    return tzRuleVersions2[x+1].transMonth
+function getRuleVersionEffectiveOrder(x::UInt32)
+    return effectiveOrder(tzRuleVersions2[x+1])
 end
 maxRuleVersions =  maximum(map(length,values(tzRules)))
 numRules = length(keys(tzRules))
@@ -636,7 +770,7 @@ write(outfile, "};")
 print("Earliest rule 'from year': ", earliestFromYear, "\n")
 print("Latest rule 'to year': ", latestToYear, "\n")
 # Check for out of sequence rule versions
-for key in keys(tzRules)
+for key in sort(collect(keys(tzRules)))
   val = tzRules[key]
   if (length(val) > 1)
     for i = 2:length(val)
@@ -653,7 +787,7 @@ static const char TZRules[numRules][maxRuleNameLength] =
 {\n"
 write(outfile,structDef)
 # Write each rule name
-for key in keys(tzRules)
+for key in sort(collect(keys(tzRules)))
   write(outfile,"    \u022", key, "\u022,\n")
 end
 write(outfile, "};")
@@ -664,7 +798,7 @@ static const uint32_t TZRuleIndices[numRules][2] =
 {\n"
 write(outfile,structDef)
 # Write each rule index
-for key in keys(tzRules)
+for key in sort(collect(keys(tzRules)))
   write(outfile,"    ", tzRules[key][1], ", ", tzRules[key][end], ",\n")
 end
 write(outfile, "};")
@@ -675,17 +809,17 @@ static const TZRuleSet TZRuleVersionSets[numRuleVersionSets] =
 {\n"
 write(outfile,structDef)
 # Write each rule set in the order of the rules array, sorted by
-#   the month each rule version becomes effective
-for key in keys(tzRules)
+#   when each rule version becomes effective
+for key in sort(collect(keys(tzRules)))
   versionSets = ruleVersionSet[key]
   for set in versionSets
     # Create the output array
-    effectiveMonths = map(getRuleVersionEffectiveMonth, set.versionIndexArray)
-    p = sortperm(effectiveMonths)
-    # Check whether any of the versions have the same effective month
+    effectiveOrders = map(getRuleVersionEffectiveOrder, set.versionIndexArray)
+    p = sortperm(effectiveOrders)
+    # Check whether any of the versions become effective at the same time
     for i = 2:length(p)
-      if (p[i] == p[i-1])
-        print("***** Duplicate effective month! Rule = ", key, " ", set.startYear,
+      if (effectiveOrders[p[i]] == effectiveOrders[p[i-1]])
+        print("***** Duplicate effective date! Rule = ", key, " ", set.startYear,
           " - ", set.endYear, "\n")
       end
     end
@@ -710,7 +844,7 @@ static const uint32_t TZRuleSetIndices[numRules][2] =
 {\n"
 write(outfile,structDef)
 firstind = 0
-for key in keys(tzRules)
+for key in sort(collect(keys(tzRules)))
   lastind = firstind + length(ruleVersionSet[key]) - 1
   write(outfile,"    ",  string(firstind), ", ", string(lastind), ",\n")
   global firstind = lastind + 1
@@ -719,7 +853,7 @@ write(outfile, "};")
 close(outfile)
 # Reread each of the TZ files and create the timezone header file
 # Declare the array to contain the time zones
-tzArray = Array{String}(undef,3000,8)
+tzArray = Array{String}(undef,5000,8)
 ntz = 0
 ntznorep = 0
 maxNameLength = 0
@@ -756,7 +890,7 @@ for file in TZFile
                     global maxAbbrev = sub
                 end
                 # Sometimes a comment and another word or phrase is added at the end of a time zone specification
-                if (sub == "#")
+                if (startswith(sub, "#"))
                     break
                 elseif (nsubs > 1)
                     tzArray[ntz, nsubs - 1] = sub
@@ -772,8 +906,8 @@ for file in TZFile
         # Within a time zone.  Search for continuation lines
         # Every continuation line must have at least GMTOFF, RULES and FORMAT fields
         # Every time zone must end with a blank UNTIL field
-        if (length(line) > 0 && line[1] != '#' && occursin(":", line))
-            # It is a good assumption that a non-comment line with a colon is a time zone continuation lines
+        if (length(line) > 0 && line[1] != '#' && occursin(r"^\s+-?[0-9]", line))
+            # Continuation lines are indented and begin with an offset, which might not contain a colon
             # Consider a continuation line to be a new time zone with the same name
             ntz += 1
             nsubs = 0
@@ -788,7 +922,7 @@ for file in TZFile
                     global maxAbbrev = sub
                 end
                 # Sometimes a comment and another word or phrase is added at the end of a time zone specification
-                if (sub == "#")
+                if (startswith(sub, "#"))
                     nsubs -= 1
                     break
                 else
@@ -943,15 +1077,21 @@ for i = 1:ntz
             break
           end
         end
-        # Sometimes, this field contains a 'ddd>=1' specification
-      elseif (occursin(">=1",tzArray[i,7]))
+        # Sometimes, this field contains a 'ddd>=n' specification
+      elseif (occursin(">=",tzArray[i,7]))
         # Use date functions to resolve to an integer
         # Extract the day of the week
         for j in eachindex(daysj)
           if (tzArray[i,7][1:3] == daysj[j])
-            # Find the day of the month of the last ddd of the until year and month
-            untilDayOfMonth = Dates.dayofmonth(Dates.tofirst(Dates.Date(untilYear,
-                                untilMonth, 1), j))
+            # Find the day of the month of the first ddd on or after n
+            untilDate = Dates.Date(untilYear, untilMonth, parse(Int,tzArray[i,7][6:end]))
+            while (Dates.dayofweek(untilDate) != j)
+              untilDate += Dates.Day(1)
+            end
+            if (Dates.month(untilDate) != untilMonth)
+              error("Until date falls in another month, which is not supported: " * tzArray[i,1])
+            end
+            untilDayOfMonth = Dates.dayofmonth(untilDate)
             break
           end
         end
@@ -964,7 +1104,7 @@ for i = 1:ntz
     if (tzArray[i,8] != "")
       v = tryparse(Int,string(tzArray[i,8][end]))
       if (v == nothing)
-        if (tzArray[i,8][end] == 'u')
+        if (tzArray[i,8][end] in ('u', 'g', 'z'))
           untilBasis = 0
         elseif (tzArray[i,8][end] == 's')
           untilBasis = 1
@@ -996,6 +1136,14 @@ for i = 1:ntz
         end
       end
     end
+  end
+  # An hour of 24 is on the next day
+  if (untilHour >= 24)
+    untilDate = Dates.Date(untilYear, untilMonth, untilDayOfMonth) + Dates.Day(1)
+    untilYear = Dates.year(untilDate)
+    untilMonth = Dates.month(untilDate)
+    untilDayOfMonth = Dates.day(untilDate)
+    untilHour -= 24
   end
   # Create a TimeZone
   timezones[i] = TimeZone(tzArray[i,1], isneg, hour, minute, second, hundredth, dstr,
@@ -1140,7 +1288,7 @@ static const char TimeZones[numTimeZones][maxNamesPerTimeZone][maxTZNameLength] 
 {\n"
 write(outfile, structDef)
 # Write each link
-k = collect(keys(TZNames))
+k = sort(collect(keys(TZNames)))  # Must be in the same order as TimeZoneIndices, below
 for i in eachindex(k)
     v = TZNames[k[i]]
     lenThisLine = 0
@@ -1176,7 +1324,7 @@ static const uint32_t TimeZoneIndices[numTimeZones][2] =
 {\n"
 write(outfile, structDef)
 # Write each time zone index
-for key in keys(TZIndices)
+for key in sort(collect(keys(TZIndices)))
   write(outfile,"    ", TZIndices[key][1], ", ", TZIndices[key][end], ",\n")
   # Check whether a dstr has been specified for the first version of a time zone
   firstVer = parse(Int, TZIndices[key][1])

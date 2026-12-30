@@ -3007,8 +3007,9 @@ int createTimeZonePeriods(void)
 			numNames++;
 		}
 		PeriodTimeZones[i].numNames = numNames;
-		// Establish the names array
-		strcpy_s(PeriodTimeZones[i].names[0], sizeof(TimeZones[i]), TimeZones[i][0]);
+		// Establish the names array, including the links
+		for (j = 0; j < numNames; j++)
+			strcpy_s(PeriodTimeZones[i].names[j], sizeof(PeriodTimeZones[i].names[j]), TimeZones[i][j]);
 		// Create the time zone periods
 		//
 		// Loop through the time zone versions
@@ -3760,6 +3761,8 @@ int createTimeZonePeriods(void)
 							p.beginJump = addUTCOffsets(
 								subtractUTCOffsets(p.gMTOffset, p.gMTOffset),
 								subtractUTCOffsets(p.beginSaved, stow));
+							//  Apply the beginning jump to compute fromCoords
+							p.fromCoords = offsetLocalCalCoords(p.fromCoords, p.beginJump);
 							goto nextPeriod;
 						}
 						else
@@ -4284,14 +4287,24 @@ LocalCalCoords createAtLocalCalCoords(TZRule rule, char timezone[], uint32_t yea
 	//
 	LocalCalCoords lccAt;
 	UTCOffset wtos, stou;
+	// An hour of 24 or more is on the next day, e.g., last Thursday at 24:00
+	uint8_t hour = rule.hourOfTransition % 24, isNextDay = rule.hourOfTransition >= 24;
 	// Create a LocalCalCoords using the frame of reference of the rule
 	//  Check whether a weekday rule or specified day of month is being used
 	if (rule.weekNumber == 0)	lccAt = createLocalCalCoords(0, year, rule.transMonth, rule.afterDayOfMonth, 
-		rule.hourOfTransition, rule.minuteOfTransition, rule.secondOfTransition, 
+		hour, rule.minuteOfTransition, rule.secondOfTransition, 
 		rule.hundredthOfTransition * e7, 0, 0, timezone, rule.frameOfTransition);
 	else lccAt = createLocalCalCoordsFromWeekdayRule(0, year, rule.transMonth, rule.afterDayOfMonth,
-		rule.weekNumber, rule.dayOfWeek, rule.hourOfTransition, rule.minuteOfTransition, rule.secondOfTransition,
+		rule.weekNumber, rule.dayOfWeek, hour, rule.minuteOfTransition, rule.secondOfTransition,
 		rule.hundredthOfTransition * e7, 0, 0, timezone, rule.frameOfTransition);
+	if (isNextDay)
+	{
+		// Move to the next day.  Use the offset function to consider the end of the month and year.
+		//	The offset is applied in standard frame, as it is not a translation.
+		lccAt.frame = 1;
+		lccAt = offsetLocalCalCoords(lccAt, createUTCOffset(0, 1, 0, 0, 0, 0, "sp1"));
+		lccAt.frame = rule.frameOfTransition;
+	}
 	//
 	// Translate frame of reference, if necessary
 	if (rule.frameOfTransition == requiredFrame)
@@ -4605,7 +4618,8 @@ LocalCalCoordsDT computeTZFields(LocalCalCoordsDT lcc)
 	//
 	//  Create the bracketing period segments for the year of lcc
 	//
-	brackSeg = createBracketingSegments(PeriodTimeZones[pTZInd].periods[perInd], lcc.cc.date.year);
+	brackSeg = createBracketingSegments(PeriodTimeZones[pTZInd].periods[perInd],
+			max(lcc.cc.date.year, PeriodTimeZones[pTZInd].periods[perInd].fromCoords.cc.date.year));
 	brackSegU = brackSeg;
 	//  Translate the segments into the appropriate frame of reference
 	gMTOff = PeriodTimeZones[pTZInd].periods[perInd].gMTOffset;
@@ -5184,7 +5198,8 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 		//	This is a wall time.
 		//  Create the bracketing period segments for the year of lcc
 		//
-		brackSeg = createBracketingSegments(PeriodTimeZones[pTZInd].periods[perInd], lcc.cc.date.year);
+		brackSeg = createBracketingSegments(PeriodTimeZones[pTZInd].periods[perInd],
+			max(lcc.cc.date.year, PeriodTimeZones[pTZInd].periods[perInd].fromCoords.cc.date.year));
 		//  Locate the segment into which this LocalCalCoords falls
 		//     Need to consider 2 cases, based on bOrA value
 		//
@@ -5529,7 +5544,8 @@ LocalCalCoordsDT translateFromUniversal(LocalCalCoordsDT lcc, const char timezon
 		//	This is a wall time.
 		//  Create the bracketing period segments for the year of lcc
 		//
-		brackSeg = createBracketingSegments(PeriodTimeZones[pTZInd].periods[perInd], lcc.cc.date.year);
+		brackSeg = createBracketingSegments(PeriodTimeZones[pTZInd].periods[perInd],
+			max(lcc.cc.date.year, PeriodTimeZones[pTZInd].periods[perInd].fromCoords.cc.date.year));
 		brackSegU = brackSeg;
 		//  Translate the segments into universal frame of reference
 		gMTOff = PeriodTimeZones[pTZInd].periods[perInd].gMTOffset;
@@ -5756,7 +5772,7 @@ TZPeriod pBegNoPeriodTZArray(LocalCalCoords lccPrevTZVerUntil, TimeZone tzver, u
 	//
 	//	Only should be used by createTimeZonePeriods
 	//
-	uint32_t prevRuleVersionIndex, ruleVersionIndex, year;
+	uint32_t prevRuleSetIndex, ruleVersionIndex, year;
 	uint8_t j;
 	LocalCalCoords lccBegin, lccNextRuleEffective;
 	TZRule ruleVer;
@@ -5764,7 +5780,7 @@ TZPeriod pBegNoPeriodTZArray(LocalCalCoords lccPrevTZVerUntil, TimeZone tzver, u
 
 	// Compute GMTOffset in the current time zone verson
 	gMTOffset = createUTCOffset(tzver.isNegativeGMTOffset, 0, tzver.hoursOfGMTOffset, tzver.minutesOfGMTOffset,
-		tzver.secondsOfGMTOffset, tzver.hoursOfGMTOffset, "u-s");
+		tzver.secondsOfGMTOffset, tzver.hundredthsOfGMTOffset, "u-s");
 	// Compute the standard time jump
 	sp1 = subtractUTCOffsets(gMTOffset, prevGMTOffset);
 	// Compute the LocalCalCoords at the beginning of the period in standard time
@@ -5774,15 +5790,20 @@ TZPeriod pBegNoPeriodTZArray(LocalCalCoords lccPrevTZVerUntil, TimeZone tzver, u
 	year = lccBegin.cc.date.year;
 
 	//	The effective rule could be the rule that was effective at the end
-	//	of the previous year, which, in this case, could not be from a different rule set.
-	//  This is due to the fact that this function is called already knowing the rule set is
-	//	applicable in the previous year.
-	// Select the last rule in the rule set, as they are ordered by effective month
-	prevRuleVersionIndex = TZRuleVersionSets[ruleSetIndex].
-		ruleVersionIndices[TZRuleVersionSets[ruleSetIndex].numRuleVers - 1];
+	//	of the previous year, which could be from a different rule set, if this is the first year
+	//	the rule set is applicable.  If there is no applicable rule set in the previous year,
+	//	standard time was in effect.
+	prevRuleSetIndex = (year > TZRuleVersionSets[ruleSetIndex].fromYear ? ruleSetIndex :
+		findRuleSetIndex(tzver.daylightSavingsTimeRule, year - 1));
 	//  Need to calculate s-w offset in effect at the At time
-	ruleVer = TZRuleVersions[prevRuleVersionIndex];
-	stowBefore = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved, 0, 0, "s-w");
+	if (prevRuleSetIndex == numRuleVersionSets) stowBefore = createUTCOffset(0, 0, 0, 0, 0, 0, "s-w");
+	else
+	{
+		// Select the last rule in the rule set, as they are ordered by effective date
+		ruleVer = TZRuleVersions[TZRuleVersionSets[prevRuleSetIndex].
+			ruleVersionIndices[TZRuleVersionSets[prevRuleSetIndex].numRuleVers - 1]];
+		stowBefore = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved, 0, 0, "s-w");
+	}
 
 
 	// Loop through the rule versions to find the latest effective datetime before
@@ -5796,20 +5817,35 @@ TZPeriod pBegNoPeriodTZArray(LocalCalCoords lccPrevTZVerUntil, TimeZone tzver, u
 		if (isGreaterLocalCalCoords(lccNextRuleEffective, lccBegin))
 		{
 			// The At datetime is beyond the until datetime, so 
-			//	the rule version before this is the applicable one
-			break;
+			//	the rule version before this is the applicable one.
+			//	The exception is when the GMT offset changes at the same wall time that a rule becomes
+			//	  effective, e.g., Europe/Samara on 28 Mar 2010.  These are intended to be a single
+			//	  change, so the rule version is effective at the start of the period.  This is
+			//	  consistent with the IANA software.
+			lccNextRuleEffective = createAtLocalCalCoords(
+				TZRuleVersions[ruleVersionIndex],
+				tzver.name, year, 2, gMTOffset, stowBefore);
+			if (isGreaterLocalCalCoords(lccNextRuleEffective, lccPrevTZVerUntil)) break;
 		}
-		prevRuleVersionIndex = ruleVersionIndex;
-		ruleVer = TZRuleVersions[prevRuleVersionIndex];
+		ruleVer = TZRuleVersions[ruleVersionIndex];
 		stowBefore = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved, 0, 0, "s-w");
 	}
-	//  The next statement works even if we reached the end of the rule set
-	ruleVer = TZRuleVersions[prevRuleVersionIndex];
-	p.begRule = (j > 0 ? j - 1 : TZRuleVersionSets[ruleSetIndex].numRuleVers - 1);
+	//  If no rule in this rule set is effective, the rule is from a previous rule set, or there is none.
+	//	Indicate this by setting begRule to the number of rule versions.
+	p.begRule = (j > 0 ? j - 1 : (prevRuleSetIndex == ruleSetIndex ? TZRuleVersionSets[ruleSetIndex].numRuleVers - 1 :
+		TZRuleVersionSets[ruleSetIndex].numRuleVers));
 	// Calculate the s-w offset
-	p.beginSaved = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved,
-		0, 0, "s-w");
+	p.beginSaved = stowBefore;
+	if (p.begRule == TZRuleVersionSets[ruleSetIndex].numRuleVers) p.tZSaved = stowBefore;
 	return p;
+}
+
+static int isRuleApplicable(TZRule rule, uint32_t year)
+{
+	// Determine whether a rule version is applicable in a year
+	//	A period extends into the year after the last applicable year of its rule set, until the first
+	//	  rule of the next rule set becomes effective.  The rules do not become effective again in that year.
+	return year >= rule.fromYear && year <= rule.toYear;
 }
 
 BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
@@ -5931,8 +5967,11 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 		brackSeg.segments[0] = perSeg;
 		return brackSeg;
 	}
-	else if (period.nRuleVersions == 1)
+	else if (period.nRuleVersions == 1 &&
+		!(period.begRule == period.nRuleVersions && year == period.fromCoords.cc.date.year))
 	{
+		// The exception is the from year of a period that begins with a rule from a previous rule set
+		//	in effect, e.g., Asia/Manila in 1945, which has a second segment when the rule becomes effective.
 		// There is only one rule verison, so there is only 1 segment.
 		//	 The rule is effective for the entire year in all years after the from year.
 		//   In the from year, if the rule is not effective at the beginning of the year,
@@ -5973,7 +6012,8 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 			perSeg.fromCoords = period.fromCoords;
 			perSeg.sToW = period.beginSaved;
 			begRuleIndex = period.begRule + 1;
-			if (begRuleIndex == period.nRuleVersions) begRuleIndex = 0;
+			// If begRule is the last rule version, or from a previous rule set, start with the first one
+			if (begRuleIndex >= period.nRuleVersions) begRuleIndex = 0;
 			sToWPrev = period.beginSaved;
 		}
 		else if (year - 1 == period.fromCoords.cc.date.year &&
@@ -5993,7 +6033,7 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 			ruleEffective = createAtLocalCalCoords(ruleVer, timezone,
 				year - 1, 2, period.gMTOffset, sToWPrev);
 			// Check whether the rule version becomes effective after fromCoords
-			if (isGreaterLocalCalCoords(ruleEffective, period.fromCoords))
+			if (isRuleApplicable(ruleVer, year - 1) && isGreaterLocalCalCoords(ruleEffective, period.fromCoords))
 			{
 				// The last rule becomes effective after fromCoords
 				//   Find the stow offset associated with the last rule version.
@@ -6038,7 +6078,7 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 				year - 1, 2, period.gMTOffset, sToWPrev);
 			//   If this is after 12/31 0:00, the next to last rule version is effective, otherwise
 			//	  the last rule version is effective.
-			if (isGreaterLocalCalCoords(ruleEffective, begDec31Before))
+			if (isRuleApplicable(ruleVer, year - 1) && isGreaterLocalCalCoords(ruleEffective, begDec31Before))
 			{
 				// The next to last rule version is effective
 				// Create a segment beginning at midnight on 12/31, which will end when the
@@ -6259,8 +6299,12 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 		{
 			// Determine the effective date of rule version i
 			ruleVer = TZRuleVersions[period.ruleVersions[i]];
+			if (!isRuleApplicable(ruleVer, year)) continue;
 			ruleEffective = createAtLocalCalCoords(ruleVer, timezone,
 				year, 2, period.gMTOffset, sToWPrev);
+			// In the from year, ignore rules that became effective before the period started
+			if (year == period.fromCoords.cc.date.year &&
+				isLessOrEqualLocalCalCoords(ruleEffective, period.fromCoords)) continue;
 			// Check whether untilCoords has been reached
 			if (isGreaterOrEqualLocalCalCoords(ruleEffective, period.untilCoords))
 			{
@@ -6277,7 +6321,6 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 			//
 			//  Create another segment
 			//
-			if (i != begRuleIndex) sToWPrev = stow;
 			//   Find the stow offset associated with this rule version.
 			stow = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved, 0, 0, "s-w");
 			//	 Find the jump associated with the transition to this rule version.
@@ -6332,7 +6375,7 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 		//
 		//   Check whether the rule version becomes effective before the end of the day on 1/1
 		//
-		if (isLessLocalCalCoords(ruleEffective, endJan1Before))
+		if (isRuleApplicable(ruleVer, year + 1) && isLessLocalCalCoords(ruleEffective, endJan1Before))
 		{
 			// Rule version becomes effective before the end of Jan 1 of next year
 			//	Determine whether untilCoords is before 
@@ -6352,7 +6395,7 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 				// Store this segment
 				brackSeg.segments[numSeg - 1] = perSeg;
 				// Create another segment
-				sToWPrev = stow;
+				sToWPrev = perSeg.sToW;
 				//   Find the stow offset associated with this rule version.
 				stow = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved, 0, 0, "s-w");
 				//	 Find the jump associated with the transition to this rule version.

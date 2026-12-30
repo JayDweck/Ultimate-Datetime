@@ -12,6 +12,15 @@ static int isDate(UTCDatetime u, int32_t year, uint8_t month, uint8_t dayOfMonth
 	return u.taiInit == 0 && u.year == year && u.month == month && u.dayOfMonth == dayOfMonth;
 }
 
+static int isLocalTime(const char *timezone, int32_t year, uint8_t month, uint8_t day, uint8_t hour, uint8_t minute,
+	uint8_t localDay, uint8_t localHour, uint8_t localMinute)
+{
+	// Check the wall time that corresponds to a UTC time
+	LocalCalCoordsDT l = createLocalCalCoordsDTFromUTCDatetime(createUTCDatetime(0, year, month, day, hour, minute, 0, 0, 0,
+		99, 0, 0, 1), timezone, 2, 0, 1);
+	return l.lccInit == 0 && l.cc.date.dayOfMonth == localDay && l.cc.time.hour == localHour && l.cc.time.minute == localMinute;
+}
+
 static void regressionChecks(FILE *ofp)
 {
 	// Checks that need more than one function call or a local datetime, so do not fit the input file format
@@ -103,6 +112,23 @@ static void regressionChecks(FILE *ofp)
 	reportCheck(ofp, r.taiInit == 0 && r.precision == -4 && r.uncertainty == 1, "An uncertainty that rounds to 10 moves to the next precision");
 	r = addRelToUTCDatetime(createUTCDatetime(0, 2010, 6, 15, 12, 30, 0, 0, 0, 1, -59, 0, 1), createTAIRelDatetime(0, 1, 0, 0, 0, 0, 0, 0, -1, 6), 1);
 	reportCheck(ofp, r.taiInit == 0 && r.precision == 1 && r.uncertainty == 1, "An uncertainty that rounds to 60 seconds becomes 1 minute");
+
+	// Time zone data
+	reportCheck(ofp, isLocalTime("Europe/Paris", 2013, 3, 31, 0, 30, 31, 1, 30) && isLocalTime("Europe/Paris", 2013, 3, 31, 1, 30, 31, 3, 30) &&
+		isLocalTime("Europe/Paris", 2013, 10, 27, 0, 30, 27, 2, 30) && isLocalTime("Europe/Paris", 2013, 10, 27, 1, 30, 27, 2, 30),
+		"Rules in universal time - Paris changes at 01:00 UTC");
+	l = createLocalCalCoordsDT(0, 2013, 3, 31, 2, 30, 0, 0, 0, 0, "Europe/Paris", 'w', ' ', 1);
+	reportCheck(ofp, l.lccInit == InvalidDatetime, "Paris 02:30 is skipped when clocks go forward");
+	reportCheck(ofp, isLocalTime("Europe/Istanbul", 2018, 1, 4, 9, 0, 4, 12, 0), "Istanbul is 3 hours ahead of UTC in January, 2018");
+	reportCheck(ofp, isLocalTime("Australia/Sydney", 1971, 1, 5, 0, 0, 5, 10, 0), "Sydney is on standard time before its first daylight savings rule in 1971");
+	reportCheck(ofp, isLocalTime("America/Santiago", 2015, 7, 1, 12, 0, 1, 9, 0), "Daylight savings time continues through a year without rules - Santiago in 2015");
+	reportCheck(ofp, isLocalTime("America/Port-au-Prince", 2025, 7, 1, 12, 0, 1, 8, 0), "A perpetual rule can start after a gap - Haiti since 2017");
+	reportCheck(ofp, isLocalTime("Asia/Jerusalem", 2011, 3, 31, 23, 30, 1, 2, 30) == 0 && isLocalTime("Asia/Jerusalem", 2011, 4, 1, 0, 30, 1, 3, 30),
+		"A rule for a Friday on or before the 1st - Jerusalem in 2011");
+	reportCheck(ofp, isLocalTime("Europe/Samara", 2010, 3, 27, 22, 30, 28, 2, 30), "A simultaneous change of GMT offset and rule - Samara in 2010");
+	goodL = createLocalCalCoordsDT(0, 2018, 7, 4, 12, 0, 0, 0, 0, 0, "US/Eastern", 'w', ' ', 1);
+	l = translateLocalCalCoordsDT(goodL, "Asia/Istanbul", 2);
+	reportCheck(ofp, goodL.lccInit == 0 && l.lccInit == 0 && l.cc.time.hour == 19, "Links can be used to create a local datetime and as a translation target");
 
 	// Offset a CalCoords
 	cc = offsetCalCoords(createCalCoords(0, 2018, 12, 31, 23, 30, 0, 0, 0, 0), createUTCOffset(0, 0, 1, 0, 0, 0, "u-s"));
