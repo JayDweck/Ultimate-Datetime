@@ -2,7 +2,7 @@
 
 Written 2026-12-29 from the Git repository `Ultimate-Datetime`, branch `master`, commit `21fbeaa` (29 Nov 2019). Paths and line numbers refer to that commit. This replaces the earlier analysis of the September 2018 zip.
 
-**Status, 2026-12-29:** defects 5.0 to 5.7, 5.8 to 5.11, 5.13, 5.14, 5.18 to 5.21 and 5.23 to 5.25, and 5.17, are fixed on `fix-date-conversions` and the DLLs in `x64/Debug` are rebuilt from it. They are committed on the local branch `fix-date-conversions`, not pushed. The descriptions below record commit `21fbeaa` as it was.
+**Status, 2026-12-29:** defects 5.0 to 5.7, 5.8 to 5.11, 5.13, 5.14, 5.17 to 5.21, 5.23 to 5.25 and 5.27 are fixed on `fix-date-conversions` and the DLLs in `x64/Debug` are rebuilt from it. They are committed on the local branch `fix-date-conversions`, not pushed. The descriptions below record commit `21fbeaa` as it was.
 
 **Confirmed** means reproduced by running the C code (VS 2022) or the Julia code (Julia 1.13.6). **From reading** means it was not run.
 
@@ -20,7 +20,7 @@ A C library with a Julia front end for representing any instant from the Big Ban
 | **Julia `UTCDatetime` constructor** | **Often returns wrong values (5.0)**; fix applied on `fix-date-conversions` |
 | Local time zones and local arithmetic | Fixed and updated to IANA 2026f; matches IANA's rules at every change checked |
 | 1961-1971 UTC | Approximate, up to about 0.93 s from USNO; improvement designed, not coded |
-| Packed `LocalDatetime` | Create, convert, translate and display work; comparisons, arithmetic and Julia support still to do (section 6) |
+| Packed `LocalDatetime` | Works in C and Julia; adjusting stored values after new leap seconds or zone rules is still to do (section 6) |
 
 ## 2. What changed after the September 2018 zip
 
@@ -176,6 +176,8 @@ The generator now adds explicit 1 January entries for the first two; the rest is
 
 **5.22 (open) Calendar limits in the far future (confirmed).** Converting a Julian date after the year 4100 to a country calendar leaves it unchanged: Julian 1 Jan 5000 should become 5 Feb 5000. The largest allowed calendar code, 41000228, also gives wrong results at its own changeover. Neither affects any real country calendar before 4100.
 
+**5.27 (fixed) `UTCDatetime` comparisons with month or year uncertainty were wrong (confirmed).** The limits of each range were rounded to the precision, so May 2018 +/- 1 month was said to be before 20 May 2018. The earlier check of these comparisons used only seconds.
+
 ### 1961-1971
 
 **5.12 UTC in this period is approximate (confirmed).** The library uses a smooth drift. Real UTC had rate changes and small steps. At 18 dates checked against the USNO TAI-UTC formula, the library matched at 1 Jan 1961 and 31 Dec 1971 but was up to 0.93 s high between (1 Jan 1964).
@@ -204,7 +206,7 @@ Run the test program from a folder containing `datetimetest.input`. It overwrite
 
 | Check | Original | With patch |
 |---|---|---|
-| Project suite | 691/691 | 742/742, with 51 tests added |
+| Project suite | 691/691 | 749/749, with 58 tests added |
 | Date to ticks, 1,880,047 dates | 0 wrong | 0 wrong |
 | Ticks to date, same dates | 36,459 wrong | 0 wrong |
 | Gregorian to Julian, 298,403 days, 1583-2399 | 1,845 wrong | 0 wrong |
@@ -228,7 +230,7 @@ The inline tests also passed in 5 runs with both patches together. A failing tes
 From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seconds. The local check exercises only conversion and return, not whether zone rules are right.
 
 **Why the suite misses these bugs.**
-- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. The branch adds 51 tests, including some for zone rules.
+- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. The branch adds 58 tests, including some for zone rules.
 - Line 668 of `datetimetest.input` is the 31 December bug. It is marked `Fail`, meaning "pass if the answer differs from 2436204". The library answers 2436582, the correct answer is 2436217, and both count as a pass. The working copy now expects 2436217, and `datetimetest.output` is updated to match.
 - The stored `timezoneperiods.output` is out of date, but only in "+/- 10 milliseconds" text that is no longer printed.
 
@@ -268,15 +270,19 @@ A 48-byte local date and time with its zone, precision, uncertainty and ticks.
 | `createUTCDatetimeFromLocalDatetime`, `createLocalCalCoordsDTFromLocalDatetime` | Convert it |
 | `translateLocalDatetime` | Change its time zone or frame |
 | `asStringLocalDatetime`, `getLDTTimeZoneName`, `getLDTNanoSecond`, `getLDTAttosecond` | Read it |
+| `mustEqualLocalDatetimes` and 19 others | Compare, with the same meanings as for `UTCDatetime` |
+| `diffLocalDatetimes`, `addRelToLocalDatetime`, `subtractRelFromLocalDatetime` | Arithmetic with `TAIRelDatetime` |
 
 - **Permanent zone numbers.** The zone is stored as a number from `TZ Database/zone-numbers.txt`, so stored values still mean the same zone after the zone data changes. Never edit or remove a line in that file; the generator adds new zones at the end. If IANA merges a zone into another, its number refers to the replacement. 440 of 511 numbers are used.
 - **The rule period is not permanent.** It is stored, but the functions above use the ticks and zone instead.
-- **Rounding.** Creating one from local fields rounds to the precision in local time, so a day starts at local midnight, or when the clocks change if there is no midnight. Converting or translating keeps the exact instant and does not round again. 4 July in Tokyo with a precision of days therefore shows as 3 July in New York, and as 4 July again when translated back.
+- **Rounding.** Creating one from local fields rounds to the precision in local time, so a day starts at local midnight, or when the clocks change if there is no midnight. Converting, translating and arithmetic keep the exact instant and do not round again. 4 July in Tokyo with a precision of days therefore shows as 3 July in New York, and as 4 July again when translated back.
 - **futureAdjust** is kept as specified.
+- **Comparisons** are between instants, so the time zones, frames and calendars can differ.
+- **Julia.** `LocalDatetime(m, d, y, tz)` has the same operators as `UTCDatetime`, plus `translate`, `timeZoneName`, and conversions `UTCDatetime(x)`, `LocalCalCoordsDT(x)` and `LocalDatetime(x, tz)`. The Julia struct must match the C struct.
 
-Checked for all 440 zones around every clock change: 95,773 values and 383,092 roundings, with no errors.
+Checked for all 440 zones around every clock change: 95,773 values and 383,092 roundings, with no errors. Comparisons and arithmetic were checked against separate calculations for 239,976 pairs in random zones, also with no errors.
 
-Still to do: comparisons, arithmetic, adjusting stored values after new leap seconds or zone rules, and the Julia type.
+Still to do: adjusting stored values after new leap seconds or zone rules.
 
 ## 7. Before changing the code
 
@@ -293,7 +299,7 @@ Still to do: comparisons, arithmetic, adjusting stored values after new leap sec
 3. Decide whether 5.22 matters.
 4. Update the time zone data when IANA makes a release that matters to you (section 6).
 5. Decide whether to finish the 1961-1971 design.
-6. Finish `LocalDatetime` (section 6).
+6. Write the adjustment of stored `LocalDatetime` values (section 6).
 
 ## 9. Limits
 
@@ -304,4 +310,4 @@ The 32-bit tick build and macOS/Linux builds were not tried. Formatting, uncerta
 - `architecture.mmd`, `local-to-ticks.mmd`: diagram sources
 - `suggested-fixes.patch`: fixes 5.1 to 5.4 and the dormant sign bug; apply with `git apply`
 - `julia-calendar-type.patch`: fix for 5.0; apply with `git apply`
-- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`: the checks above. Compile from the repository root and link the first two libraries
+- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`: the checks above. Compile from the repository root and link the first two libraries
