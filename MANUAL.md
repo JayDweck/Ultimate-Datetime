@@ -1,6 +1,6 @@
 # Ultimate Datetime User Manual
 
-Ultimate Datetime represents any instant from the Big Bang to the end of the year 99,999,999,999, to a resolution of one attosecond (10⁻¹⁸ second). It is a C library with an interface for Julia. This manual covers both equally.
+Ultimate Datetime represents any instant from the Big Bang to the end of the year 99,999,999,999, to a resolution of one attosecond (10⁻¹⁸ second). It is a C library with interfaces for Julia and Python. Chapters 1 to 15 cover C and Julia equally, and explain the ideas that all three share. [Chapter 16](#16-python) is about Python.
 
 Every example was run on 30 December 2026 on Windows, with the library's IANA 2026f time zones and 27 leap seconds, and Julia 1.13.6. The results shown are the program's own.
 
@@ -21,6 +21,7 @@ Every example was run on 30 December 2026 on Windows, with the library's IANA 20
 13. [Errors](#13-errors)
 14. [Limits](#14-limits)
 15. [Troubleshooting](#15-troubleshooting)
+16. [Python](#16-python)
 - [Appendix A. Julia reference](#appendix-a-julia-reference)
 - [Appendix B. C reference](#appendix-b-c-reference)
 
@@ -1327,6 +1328,264 @@ Several threads can use the library at the same time, as long as they don't chan
 
 ---
 
+## 16. Python
+
+The Python package has the same types as Julia and C, used in the way Python programmers expect. It needs 64-bit Python 3.9 or later, and no compiler.
+
+### Install it
+
+Build the C libraries first, as in [Getting started](#build-the-library). Then, in the project folder:
+
+```sh
+pip install ./python
+```
+
+This copies the libraries into the installed package. While you are changing the library itself, use `pip install -e ./python` instead, which uses the project folder directly.
+
+### What is different from Julia and C
+
+| | Python |
+|---|---|
+| Order of a date | Year, month, day, hour, minute, second, nanosecond, attosecond, as in Python's `datetime`. The rest are named. |
+| Years | One number, including the billions: `-4_539_999_999` is 4,540,000,000 BCE |
+| `==` | **The same value**: the same instant and the same uncertainty. In Julia it means "must be equal". |
+| Other comparisons | Methods, such as `a.can_equal(b)` in place of `==″` |
+| Errors | Exceptions |
+| Constants | Names, such as `Precision.MINUTE` and `Frame.STANDARD`. The numbers in the rest of this manual work too. |
+
+### A quick tour
+
+```python
+>>> from ultimate_datetime import *
+>>> meet = LocalDatetime(2019, 7, 23, 10, zone="America/New_York", precision=Precision.MINUTE, uncertainty=1)
+>>> print(meet)
+23-Jul-2019 10:00 ± 1 minute America/New_York
+>>> print(meet.to_zone("Asia/Kathmandu"))
+23-Jul-2019 19:45 ± 1 minute Asia/Kathmandu
+>>> print(meet.to_utc())
+23-Jul-2019 14:00 ± 1 minute UTC
+>>> print(UTCDatetime(2017, 1, 1) - UTCDatetime(2016, 12, 31))    # A leap second
+1d 0h 0m 1.000000000 000000000s TAI
+>>> noon = LocalDatetime(2019, 11, 2, 12, zone="America/New_York", precision=Precision.MINUTE, uncertainty=1)
+>>> print(noon + TAIRelDatetime(days=1))    # Exactly 24 hours later
+03-Nov-2019 11:00 ± 1 minute America/New_York
+>>> print(noon + RelCalCoords(days=1))    # The same time on the next day
+03-Nov-2019 12:00 ± 1 minute America/New_York
+>>> print(UTCDatetime(-4_539_999_999, precision=12, uncertainty=5))    # The age of the Earth
+4,540,000,000 BCE ± 50 megayears UTC
+```
+
+### Dates and times
+
+`UTCDatetime(year, month=1, day=1, hour=0, minute=0, second=0, nanosecond=0, attosecond=0)` takes these named arguments:
+
+| Argument | Meaning | Default |
+|---|---|---|
+| `precision`, `uncertainty` | See [Precision and uncertainty](#precision-and-uncertainty) | `Precision.EXACT`, 0 |
+| `calendar` | A `Calendar`, or a country's last Julian date such as `17520902` | `Calendar.GREGORIAN` |
+| `future_adjust` | What [`adjust`](#12-saving-values-and-updating-the-library) keeps: `FutureAdjust.KEEP_TIME` or `KEEP_INSTANT` | `KEEP_TIME` |
+
+`LocalDatetime` takes the same arguments, and:
+
+| Argument | Meaning | Default |
+|---|---|---|
+| `zone` | The time zone. This is required. | |
+| `occurrence` | 1 or 2, for the first or second of two repeated times | `None` |
+| `frame` | `Frame.WALL`, `STANDARD` or `UNIVERSAL` | `Frame.WALL` |
+
+```python
+>>> t = LocalDatetime(1917, 10, 25, 21, 40, zone="Europe/Moscow", calendar=Calendar.RUSSIA, precision=1, uncertainty=5)
+>>> print(t)
+25-Oct-1917 21:40 ± 5 minutes Europe/Moscow Julian
+>>> print(t.to_utc())
+07-Nov-1917 18:08 ± 5 minutes UTC
+>>> t.year, t.month, t.day, t.hour, t.minute, t.zone
+(1917, 10, 25, 21, 40, 'Europe/Moscow')
+>>> t.precision, t.uncertainty, t.uncertainty_seconds()
+(<Precision.MINUTE: 1>, 5, 300.0)
+>>> t.utc_offset
+<TAIRelDatetime 3h 31m 19.000000000 000000000s TAI>
+>>> UTCDatetime(2019, 7, 23, 10, 30, 15, 123456789).nanosecond
+123456789
+>>> UTCDatetime.from_day_fraction(2019, 7, 23, 0.75, precision=Precision.SECOND)
+<UTCDatetime 23-Jul-2019 18:00:00 ± 500 milliseconds UTC>
+>>> UTCDatetime.from_second_fraction(2019, 7, 23, 10, 0, 15.25, precision=-2)
+<UTCDatetime 23-Jul-2019 10:00:15.25 ± 5 milliseconds UTC>
+```
+
+| Convert | With |
+|---|---|
+| To another zone | `x.to_zone("Asia/Tokyo")` |
+| To standard or universal time | `x.to_frame(Frame.STANDARD)` |
+| Between UTC and a zone | `x.to_utc()`, `u.to_zone("Asia/Tokyo")` |
+| To a `CalCoords` or `DateCoords` | `x.cal_coords`, `x.date` for a `LocalDatetime` |
+| To a TAI count, and back | `u.tai`, `UTCDatetime.from_tai(n)`. It is an integer number of attoseconds. |
+| To text | `str(x)`, or `u.format(Calendar.JULIAN)` for a `UTCDatetime` on another calendar |
+
+`UTCDatetime.now()` and `LocalDatetime.now(zone)` give the time of the computer's clock. `time_zones()` lists the zones, and `time_zones(older_names=True)` adds older names such as `US/Eastern`.
+
+### Python's own datetime
+
+`from_datetime` and `to_datetime` convert to and from Python's `datetime`, and `from_timedelta` and `to_timedelta` do the same for lengths of time. `DateCoords` has `from_date` and `to_date`.
+
+```python
+>>> import datetime
+>>> standard = datetime.datetime(2019, 7, 23, 10, 0, tzinfo=datetime.timezone.utc)
+>>> UTCDatetime.from_datetime(standard, precision=Precision.MINUTE)
+<UTCDatetime 23-Jul-2019 10:00 ± 30 seconds UTC>
+>>> UTCDatetime(2019, 7, 23, 10).to_datetime()
+datetime.datetime(2019, 7, 23, 10, 0, tzinfo=datetime.timezone.utc)
+>>> LocalDatetime.from_datetime(datetime.datetime(2019, 7, 23, 10), zone="Asia/Tokyo")
+<LocalDatetime 23-Jul-2019 10:00:00.000000000 000000000 Asia/Tokyo>
+>>> TAIRelDatetime.from_timedelta(datetime.timedelta(hours=36))
+<TAIRelDatetime 1d 12h 0m 0.000000000 000000000s TAI>
+```
+
+Python's type has no uncertainty, stops at microseconds, and cannot hold a leap second, so some information can be lost. It also uses the Gregorian calendar for all dates, so only dates from 15 October 1582 to the year 9999 can be converted.
+
+### Lengths of time
+
+In Python, the parts of a `TAIRelDatetime` can be any whole numbers, including negative ones, and are added together. For a fraction, use `from_seconds` or `from_days`.
+
+```python
+>>> TAIRelDatetime(hours=36)
+<TAIRelDatetime 1d 12h 0m 0.000000000 000000000s TAI>
+>>> TAIRelDatetime(days=1, minutes=-1, precision=Precision.MINUTE)
+<TAIRelDatetime 23h 59m ± 30 seconds TAI>
+>>> TAIRelDatetime.from_seconds(2.5, precision=-1)
+<TAIRelDatetime 2.5s ± 50 milliseconds TAI>
+>>> -3 * TAIRelDatetime(hours=1)
+<TAIRelDatetime -3h 0m 0.000000000 000000000s TAI>
+>>> TAIRelDatetime(hours=3) / TAIRelDatetime(hours=2)
+<UncertainFloat 1.500 000 000 000 000 ± 6 x 10⁻¹⁶>
+>>> TAIRelDatetime(hours=36).total_seconds()
+129600.0
+```
+
+`RelCalCoords(years=0, months=0, days=0, hours=0, ...)` is a period on a calendar. `end_of_month` is `LDOM`, `NDONM` or `EndOfMonth.ERROR`: see [Adding months](#adding-months-the-end-of-the-month).
+
+```python
+>>> RelCalCoords(years=1, months=14)
+<RelCalCoords 2 years 2 months>
+>>> CalCoords(2019, 1, 31) + RelCalCoords(months=1)
+<CalCoords 28-Feb-2019 00:00:00.000000000 000000000>
+>>> CalCoords(2019, 1, 31) + RelCalCoords(months=1, end_of_month=NDONM)
+<CalCoords 03-Mar-2019 00:00:00.000000000 000000000>
+>>> CalCoords(2019, 7, 23) - CalCoords(1776, 7, 4)
+<RelCalCoords 243 years 19 days>
+```
+
+### Calendars
+
+```python
+>>> DateCoords(1776, 7, 4).to_julian()
+<DateCoords 23-Jun-1776 Julian>
+>>> DateCoords(1917, 10, 25, calendar=Calendar.JULIAN).to_gregorian()
+<DateCoords 07-Nov-1917>
+>>> CalCoords(1752, 9, 2, calendar=Calendar.BRITAIN) + RelCalCoords(days=1)
+<CalCoords 14-Sep-1752 00:00:00.000000000 000000000>
+>>> DateCoords(1776, 7, 4).day_of_week
+<Weekday.THURSDAY: 4>
+>>> DateCoords.from_weekday_rule(2019, 11, 4, Weekday.THURSDAY)    # Thanksgiving
+<DateCoords 28-Nov-2019>
+>>> DateCoords.from_weekday_rule(2019, 5, LAST, Weekday.MONDAY)    # Memorial Day
+<DateCoords 27-May-2019>
+```
+
+### Comparisons
+
+`==` is true if the instant and the uncertainty are both the same, whatever the time zone. So values can be found in lists, and used in sets and as dictionary keys. `<`, `<=`, `>` and `>=` mean "must be", as in Julia.
+
+```python
+>>> a = UTCDatetime(2019, 7, 23, 10, 0, precision=Precision.MINUTE, uncertainty=5)
+>>> b = UTCDatetime(2019, 7, 23, 10, 8, precision=Precision.MINUTE, uncertainty=5)
+>>> a < b    # Must a be earlier?
+False
+>>> a.can_be_less(b), a.is_less_midpoint(b), a.can_equal(b)
+(True, True, True)
+>>> a == a, a.must_equal(a)
+(True, False)
+>>> a == a.to_zone("Asia/Tokyo")
+True
+>>> sorted([b, a], key=lambda t: t.sort_key) == [a, b]
+True
+```
+
+Use `sort_key` to sort by midpoint. The methods are named after the C functions in [Comparisons](#the-operators), with underscores: `mustEqual` is `must_equal`, and `isLessMidpoint` is `is_less_midpoint`.
+
+### Uncertain numbers
+
+`UncertainFloat` works with ordinary numbers.
+
+```python
+>>> length = UncertainFloat(10, precision=1, uncertainty=2)
+>>> length * 3 + 1
+<UncertainFloat 31 ± 6>
+>>> length / UncertainFloat(5, precision=0.1, uncertainty=3)
+<UncertainFloat 2.0 ± 0.5>
+>>> length.value, length.error
+(10.0, 2.0)
+```
+
+### Errors
+
+Every error is a `DatetimeError`, which is a kind of `ValueError`. Three have their own names:
+
+| Exception | When |
+|---|---|
+| `SkippedTimeError` | The clocks went forward and skipped this time |
+| `RepeatedTimeError` | The clocks went back, and you did not give `occurrence` |
+| `DateRangeError` | Before the Big Bang, or after the year 99,999,999,999 |
+
+For the others, `error.code` says what is wrong, such as `ErrorCode.MONTH`.
+
+```python
+>>> UTCDatetime(2019, 2, 29)
+Traceback (most recent call last):
+    ...
+ultimate_datetime.DatetimeError: Invalid day of the month
+>>> LocalDatetime(2019, 3, 10, 2, 30, zone="America/New_York")
+Traceback (most recent call last):
+    ...
+ultimate_datetime.SkippedTimeError: The clocks went forward and skipped this local time
+>>> LocalDatetime(2019, 11, 3, 1, 30, zone="America/New_York")
+Traceback (most recent call last):
+    ...
+ultimate_datetime.RepeatedTimeError: The clocks went back, so this local time happened twice.  Use occurrence=1 for the first or occurrence=2 for the second.
+>>> LocalDatetime(2019, 11, 3, 1, 30, zone="America/New_York", occurrence=2)
+<LocalDatetime 03-Nov-2019 01:30:00.000000000 000000000 America/New_York (+)>
+```
+
+### Save values
+
+Values cannot be changed, so they are safe to share between threads. Save them with `pickle`, or as bytes:
+
+```python
+>>> saved = LocalDatetime(2030, 7, 4, 10, zone="Europe/London").to_bytes()
+>>> len(saved)
+48
+>>> LocalDatetime.from_bytes(saved).adjust()
+<LocalDatetime 04-Jul-2030 10:00:00.000000000 000000000 Europe/London>
+```
+
+Call `adjust()` on saved values after you update the library. Bytes and pickles can be loaded on the same kind of computer.
+
+### Names in Python and C
+
+| Python | C |
+|---|---|
+| `UTCDatetime`, `LocalDatetime`, `TAIRelDatetime`, `RelCalCoords`, `DateCoords`, `CalCoords`, `LocalCalCoordsDT`, `UTCOffset` | The same |
+| `UncertainFloat` | `UncertainDouble` |
+| `x.tai`, `r.total_attoseconds` | `TAITicks`, `TAIRelTicks` |
+| `x.day` | `dayOfMonth` |
+| `occurrence` | `bOrA` |
+| `to_zone`, `to_frame` | `translateLocalDatetime` |
+| `Precision.EXACT` | 99 |
+
+`help(LocalDatetime)` shows everything a type can do.
+
+---
+
 ## Appendix A. Julia reference
 
 ### Constructors
@@ -1461,6 +1720,7 @@ UTCDatetime createUTCDatetimeFromLocalDatetime(LocalDatetime ldt);
 | `asStringLocalDatetime(x, buffer)` | Format it |
 | `translateLocalDatetime(x, zone, frame)` | Change its zone or frame |
 | `getLDTTimeZoneName(x)` | Its zone |
+| `getTimeZoneName(zoneIndex, nameIndex)` | List the zones, counting from 0. Name 0 is the current name, and the others are older ones. Blank at the end of each list. |
 | `getLDTNanoSecond(x)`, `getLDTAttosecond(x)` | Its fraction of a second |
 | `diffLocalDatetimes(a, b)` | `a - b` |
 | `addRelToLocalDatetime(x, r, futureAdjust)`, `subtractRelFromLocalDatetime(...)` | Add or subtract a `TAIRelDatetime` |

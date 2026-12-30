@@ -409,11 +409,17 @@ In Julia: `RelCalCoords(y=1, m=2, d=3)` with `+` and `-`.
 
 Checked with random values from the Big Bang to the year 87 billion on 6 calendars: 879,011 sums and 858,448 differences, with no errors in reversing them. 136,747 sums after 1582 matched Python's calendar. 235,787 `UTCDatetime` and 229,836 `LocalDatetime` sums were also correct. In a later run, 801 uses of `LDOM` and `NDONM` matched a separate calculation.
 
+### Python
+
+`python/ultimate_datetime` calls the C libraries with `ctypes`, so it needs no compiler. `_native.py` has the structures, which must match the C headers, and `_core.py` has the public types. `==` compares ranges (`isEqualRange...`), not `mustEqual...` as in Julia, so that values work in lists, sets and dictionaries. The wrappers planned for C#, C++ and R are to do the same.
+
+`python -m unittest discover python/tests` runs the tests, which include the examples in chapter 16 of the manual. They compare recent local times with Python's `zoneinfo`, and dates with its `datetime`.
+
 ## 7. Before changing the code
 
 - Any static buffer that is changed must be `THREAD_LOCAL`, as in 5.30.
 - A new leap second means updating `numLeapSeconds`, `UTCLeapDates` and `leapTicks` together.
-- Changing a C struct means changing the matching Julia `struct`.
+- Changing a C struct means changing the matching Julia `struct`, and the one in `python/ultimate_datetime/_native.py`.
 - New zone data may exceed `maxTimeZonePeriods` (127), and may use syntax the generator does not support; it stops with an error for the cases known.
 - Dormant: `alignmentInstant` is 3,000 days too late but unused. `adjustPrecisionUncertainty` drops a sign but is never called; the patch fixes it.
 

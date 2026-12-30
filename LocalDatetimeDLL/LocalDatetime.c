@@ -7048,6 +7048,13 @@ uint32_t getLDTAttosecond(LocalDatetime ldt)
 	return getUTCAttosecond(comparableUTCDatetime(ldt));
 }
 
+const char * getTimeZoneName(uint32_t timeZoneIndex, uint32_t nameIndex)
+{
+	// Return a name of a time zone, or a blank string if there is no such time zone or name.  Used by the wrappers for
+	//	other languages to list the time zones.
+	return (timeZoneIndex < numTimeZones && nameIndex < maxNamesPerTimeZone ? TimeZones[timeZoneIndex][nameIndex] : "");
+}
+
 const char * getLDTTimeZoneName(LocalDatetime ldt)
 {
 	// Return the name of the time zone of a LocalDatetime, or a blank string if there is none

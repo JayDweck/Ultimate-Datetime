@@ -1,0 +1,23 @@
+"""Dates and times from the Big Bang to the year 100 billion, to a resolution of one attosecond,
+with precision, uncertainty, leap seconds, time zones and historical calendars.
+
+See MANUAL.md, chapter 16."""
+from ._core import (
+    LAST, CalCoords, Calendar, DateCoords, DateRangeError, DatetimeError, EndOfMonth, ErrorCode, Frame, FutureAdjust,
+    LocalCalCoordsDT, LocalDatetime, Occurrence, Precision, RelCalCoords, RepeatedTimeError, SkippedTimeError,
+    TAIRelDatetime, UncertainFloat, UTCDatetime, UTCOffset, Weekday, time_zones)
+
+LDOM, NDONM = EndOfMonth.LDOM, EndOfMonth.NDONM
+
+# Show these as ultimate_datetime.UTCDatetime, and so on, in messages and help
+for _name in (CalCoords, DateCoords, DateRangeError, DatetimeError, LocalCalCoordsDT, LocalDatetime, RelCalCoords,
+              RepeatedTimeError, SkippedTimeError, TAIRelDatetime, UncertainFloat, UTCDatetime, UTCOffset):
+    _name.__module__ = __name__
+del _name
+
+__version__ = "1.0.0"
+__all__ = [
+    "LAST", "LDOM", "NDONM", "CalCoords", "Calendar", "DateCoords", "DateRangeError", "DatetimeError", "EndOfMonth",
+    "ErrorCode", "Frame", "FutureAdjust", "LocalCalCoordsDT", "LocalDatetime", "Occurrence", "Precision",
+    "RelCalCoords", "RepeatedTimeError", "SkippedTimeError", "TAIRelDatetime", "UncertainFloat", "UTCDatetime",
+    "UTCOffset", "Weekday", "time_zones"]

@@ -969,6 +969,10 @@ DLLExport uint32_t getLDTAttosecond(LocalDatetime ldt);
 // Return the name of the time zone of a LocalDatetime.  Blank if there is none.
 DLLExport const char * getLDTTimeZoneName(LocalDatetime ldt);
 
+// Return a name of a time zone, given its index from 0.  Name 0 is the current name, and the others are older names.
+//	Blank if there is no such time zone or name.
+DLLExport const char * getTimeZoneName(uint32_t timeZoneIndex, uint32_t nameIndex);
+
 // Create a UTCDatetime from a LocalCalCoordsDT
 DLLExport UTCDatetime createUTCDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT cc, int8_t precision,
 	int8_t uncertainty);
