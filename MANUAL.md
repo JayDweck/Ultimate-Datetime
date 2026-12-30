@@ -1690,6 +1690,85 @@ ultimate_datetime.RepeatedTimeError: The clocks went back, so this local time ha
 <LocalDatetime 03-Nov-2019 01:30:00.000000000 000000000 America/New_York (+)>
 ```
 
+### NumPy arrays
+
+To work with many dates at once, use `ultimate_datetime.arrays`. It has an array for each of four types, which works like the single values but on every element. It needs NumPy: `python -m pip install numpy`.
+
+Any argument can be an array. Those that are not apply to every element.
+
+```python
+>>> import numpy as np
+>>> from ultimate_datetime.arrays import *
+>>> starts = UTCDatetimeArray(2019, [1, 4, 7, 10], 1, precision=Precision.DAY, uncertainty=1)
+>>> starts
+<UTCDatetimeArray of 4
+ 01-Jan-2019 ± 1 day UTC
+ 01-Apr-2019 ± 1 day UTC
+ 01-Jul-2019 ± 1 day UTC
+ 01-Oct-2019 ± 1 day UTC>
+>>> starts.month
+array([ 1,  4,  7, 10])
+>>> starts + RelCalCoords(months=1)
+<UTCDatetimeArray of 4
+ 01-Feb-2019 ± 1 day UTC
+ 01-May-2019 ± 1 day UTC
+ 01-Aug-2019 ± 1 day UTC
+ 01-Nov-2019 ± 1 day UTC>
+>>> starts > UTCDatetime(2019, 5)
+array([False, False,  True,  True])
+>>> starts[starts > UTCDatetime(2019, 5)]
+<UTCDatetimeArray of 2
+ 01-Jul-2019 ± 1 day UTC
+ 01-Oct-2019 ± 1 day UTC>
+>>> starts[0]
+<UTCDatetime 01-Jan-2019 ± 1 day UTC>
+>>> (starts - starts[0]).total_seconds()
+array([       0.,  7776000., 15638400., 23587200.])
+>>> UTCDatetime(2019, 1, 31) + RelCalCoordsArray(months=range(4))    # The end of each month
+<UTCDatetimeArray of 4
+ 31-Jan-2019 00:00:00.000000000 000000000 UTC
+ 28-Feb-2019 00:00:00.000000000 000000000 UTC
+ 31-Mar-2019 00:00:00.000000000 000000000 UTC
+ 30-Apr-2019 00:00:00.000000000 000000000 UTC>
+```
+
+Convert from and to NumPy's own `datetime64`. It has no leap seconds, time zone or uncertainty, so these are lost when you convert to it.
+
+```python
+>>> logged = np.array(["2019-03-10T06:59", "2019-03-10T07:00"], "M8[s]")
+>>> times = UTCDatetimeArray.from_datetime64(logged).to_zone("America/New_York")
+>>> times
+<LocalDatetimeArray of 2
+ 10-Mar-2019 01:59:00.000000000 000000000 America/New_York
+ 10-Mar-2019 03:00:00.000000000 000000000 America/New_York>
+>>> times.to_datetime64("s")    # The local times
+array(['2019-03-10T01:59:00', '2019-03-10T03:00:00'],
+      dtype='datetime64[s]')
+>>> times.zone
+array(['America/New_York', 'America/New_York'], dtype='<U16')
+```
+
+If any elements are not valid, the error is the same as for a single value, and `positions` says which ones they are:
+
+```python
+>>> days = np.array([9, 10, 11])
+>>> LocalDatetimeArray(2019, 3, days, 2, 30, zone="America/New_York")
+Traceback (most recent call last):
+    ...
+ultimate_datetime.SkippedTimeError: Element 1: The clocks went forward and skipped this local time
+```
+
+To leave those out, catch the error and use `days = np.delete(days, error.positions)`.
+
+- **Missing values** are not allowed. Remove `NaT` first, with `values[~np.isnat(values)]`.
+- **Sort** with `times[times.argsort()]`, which uses the midpoints.
+- **Join arrays** through their `data`: `UTCDatetimeArray.from_data(np.concatenate([a.data, b.data]))`.
+- **Save an array** with `np.save("times.npy", times.data)`, and load it with `UTCDatetimeArray.from_data(np.load("times.npy"))`.
+- **Arrays of single values**, such as a column in pandas, need converting: `UTCDatetimeArray.from_values(column)`.
+- **Divide lengths** as numbers: `a.total_seconds() / b.total_seconds()`.
+
+With the compiled version, arrays of 20,000 or more are divided between threads, one for each processor up to 8. To choose the number, set the environment variable `ULTIMATE_DATETIME_THREADS` before Python starts. With 8 threads, a million elements were about 4 to 9 times faster than a loop over single values. Smaller arrays use one thread, and gain much less. With `ctypes`, arrays give the same answers but use one thread.
+
 ### Save values
 
 Values cannot be changed, so they are safe to share between threads. Save them with `pickle`, or as bytes:
@@ -2655,6 +2734,32 @@ The 20 [comparisons](#8-comparisons) are used like `a.can_equal(b)`:
 | `time_zones(older_names=False)` | The names of the time zones |
 | `error.code` | The [error code](#appendix-g-error-codes) of a `DatetimeError`, as an `ErrorCode` |
 | `SkippedTimeError`, `RepeatedTimeError`, `DateRangeError` | Kinds of `DatetimeError` |
+
+### Arrays
+
+These are in `ultimate_datetime.arrays`: see [NumPy arrays](#numpy-arrays).
+
+| Array | Of |
+|---|---|
+| `UTCDatetimeArray` | `UTCDatetime` |
+| `LocalDatetimeArray` | `LocalDatetime` |
+| `TAIRelDatetimeArray` | `TAIRelDatetime` |
+| `RelCalCoordsArray` | `RelCalCoords` |
+
+They have most of the members above, with the same names, arguments and operators. They do not have `tai`, `future_adjust`, `utc_offset`, `cal_coords`, `format`, `sort_key` or `now`, and a `RelCalCoordsArray` only has a precision and an uncertainty to read. Use `a[i]` for a single value that has everything. These are only for arrays:
+
+| Use | What it does |
+|---|---|
+| `UTCDatetimeArray.from_datetime64(values, ...)` | Create from NumPy's dates, which are in UTC |
+| `LocalDatetimeArray.from_datetime64(values, zone=zone, ...)` | Create from NumPy's dates, which are local times |
+| `a.to_datetime64(unit="us")` | NumPy's dates. For a `LocalDatetimeArray`, the local times. |
+| `TAIRelDatetimeArray.from_timedelta64(values, ...)`, `a.to_timedelta64(unit="us")` | NumPy's lengths of time |
+| `UTCDatetimeArray.from_values(values)` | Create from a list of single values |
+| `a.to_strings()` | The text of each value |
+| `a.argsort()` | The positions that sort by midpoint |
+| `a.shape`, `a.size`, `a.reshape(shape)`, `len(a)`, `a[i]` | As in NumPy |
+| `a.data`, `UTCDatetimeArray.from_data(data)` | The C structures, to save or join |
+| `error.positions` | Which elements are not valid, counting from 0 through the whole array |
 
 ---
 
