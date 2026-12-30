@@ -25,7 +25,7 @@
 #endif
 #endif
 #ifndef TZDIR
-#define TZDIR	"Z:\\Users\\Jay\\Ultimate Datetime Datatype\\Ultimate Datetime\\TZ Database\\TZFiles" /* Time zone object file directory */
+#define TZDIR	"..\\TZ Database\\TZFiles" /* Time zone object file directory, relative to the test program's directory */
 #endif /* !defined TZDIR */
 
 #ifndef TZDEFAULT
