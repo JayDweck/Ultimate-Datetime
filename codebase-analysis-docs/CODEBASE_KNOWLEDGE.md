@@ -436,6 +436,10 @@ All follow the design of the Python package.
 
 `MANUAL.md` has the ideas in part 1, a chapter for each language in part 2, with the same sections in the same order, and a reference for each language in part 3. `assets/check_manual.py` runs the examples of all six languages, and checks that each reference lists every public function and that the links work. After changing an example, run it with `--update` to put the new output in the manual.
 
+### Memory checks
+
+The "Memory checks" job on GitHub builds the libraries and the Python extension with GCC's AddressSanitizer and UndefinedBehaviorSanitizer, then runs `python/tests/same_answers.py`. It found writes before the start of the text buffers in `asStringUTCDatetime` and `asStringTAIRelDatetime`, reads past the ends of `TZRuleVersionSets` and the precision tables, and a division of 0 by 0 in `doubleMultRelDatetime`. All are fixed.
+
 ## 7. Before changing the code
 
 - Any static buffer that is changed must be `THREAD_LOCAL`, as in 5.30.
