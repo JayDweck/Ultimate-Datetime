@@ -206,7 +206,7 @@ Run the test program from a folder containing `datetimetest.input`. It overwrite
 
 | Check | Original | With patch |
 |---|---|---|
-| Project suite | 691/691 | 755/755, with 64 tests added |
+| Project suite | 691/691 | 758/758, with 67 tests added |
 | Date to ticks, 1,880,047 dates | 0 wrong | 0 wrong |
 | Ticks to date, same dates | 36,459 wrong | 0 wrong |
 | Gregorian to Julian, 298,403 days, 1583-2399 | 1,845 wrong | 0 wrong |
@@ -230,7 +230,7 @@ The inline tests also passed in 5 runs with both patches together. A failing tes
 From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seconds. The local check exercises only conversion and return, not whether zone rules are right.
 
 **Why the suite misses these bugs.**
-- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. The branch adds 64 tests, including some for zone rules.
+- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. The branch adds 67 tests, including some for zone rules.
 - Line 668 of `datetimetest.input` is the 31 December bug. It is marked `Fail`, meaning "pass if the answer differs from 2436204". The library answers 2436582, the correct answer is 2436217, and both count as a pass. The working copy now expects 2436217, and `datetimetest.output` is updated to match.
 - The stored `timezoneperiods.output` is out of date, but only in "+/- 10 milliseconds" text that is no longer printed.
 
@@ -298,9 +298,10 @@ After adding a leap second or new zone data, call `adjustLocalDatetime` (Julia: 
 - `futureAdjust` is not reset, so the value can be adjusted again after the next update.
 - Adjust before converting or comparing. Those use the ticks, so an unadjusted value with `futureAdjust` 1 gives the old instant.
 - Rounding is not repeated. If a day began at 01:00 because the clocks skipped midnight, and new rules restore midnight, it still begins at 01:00.
-- `UTCDatetime` has no equivalent for `futureAdjust` 2. For 1, `calcTicks` recalculates the ticks.
+- `adjustUTCDatetime` (Julia: `adjust`) does the same for a `UTCDatetime`, which only leap seconds affect. It sets `futureAdjust` to 0 once no more leap seconds can be added before the value.
+- From the year 2400 a `UTCDatetime` always has a `futureAdjust` of 0, even if 2 was requested, but its ticks include every known leap second. Its calendar fields are therefore kept and its ticks change. A `LocalDatetime` keeps the 2.
 
-Checked with two builds: the current library saved 307,808 values, and a copy with a leap second in June 2027 and six changed rules or zones adjusted them. Compared with a separate calculation, 0 were wrong, including 592 skipped and 527 repeated times. Adjusting 287,328 values from 1840 to 2044 with no change to the library left all of them the same.
+Checked with two builds: the current library saved 307,808 values, and a copy with a leap second in June 2027 and six changed rules or zones adjusted them. Compared with a separate calculation, 0 were wrong, including 592 skipped and 527 repeated times. Adjusting 287,328 values from 1840 to 2044 with no change to the library left all of them the same. The same test of 300,000 `UTCDatetime` values from 1600 to 2999, concentrated around leap seconds, also had 0 errors.
 
 ## 7. Before changing the code
 
@@ -327,4 +328,4 @@ The 32-bit tick build and macOS/Linux builds were not tried. Formatting, uncerta
 - `architecture.mmd`, `local-to-ticks.mmd`: diagram sources
 - `suggested-fixes.patch`: fixes 5.1 to 5.4 and the dormant sign bug; apply with `git apply`
 - `julia-calendar-type.patch`: fix for 5.0; apply with `git apply`
-- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`: the checks above. For the last three, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries
+- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`, `check_adjust_utc_save.c`, `check_adjust_utc_load.c`, `check_adjust_utc_expected.py`: the checks above. For each set of three `adjust` checks, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries
