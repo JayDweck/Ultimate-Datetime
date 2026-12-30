@@ -354,7 +354,7 @@ const char * asStringUTCOffset(UTCOffset utc)
 {
 	/* Format a UTCOffset as follows:
 		-1d 12:13:24.12 u-s   */
-	static char buffer[20];
+	static THREAD_LOCAL char buffer[20];
 	int len = sizeof(buffer);
 	int ioff = 0, n;
 
@@ -2106,6 +2106,12 @@ LocalCalCoordsDT addRelToLocalCalCoordsDT(LocalCalCoordsDT u1, TAIRelDatetime re
 		return u1;
 	}
 
+	if (isSumBeforeCreation(utc1.tai, re1.relTicks))
+	{
+		u1.lccInit = NegativeTime;
+		return u1;
+	}
+
 	// Add the tick values
 	int beforeJump = isBeforeBackwardJump(utc1);
 	TAITicks t1 = addRelTicksAcrossJump(utc1.tai, re1.relTicks, &beforeJump);
@@ -2135,6 +2141,12 @@ LocalCalCoordsDT subtractRelFromLocalCalCoordsDT(LocalCalCoordsDT u1, TAIRelDate
 	if (utc1.taiInit != 0 || re1.relInit != 0)
 	{
 		u1.lccInit |= (utc1.taiInit != 0 ? utc1.taiInit : InvalidDatetime);
+		return u1;
+	}
+
+	if (isSumBeforeCreation(utc1.tai, negateRelTicks(re1.relTicks)))
+	{
+		u1.lccInit = NegativeTime;
 		return u1;
 	}
 
@@ -4527,12 +4539,46 @@ LocalCalCoords createAtLocalCalCoords(TZRule rule, char timezone[], uint32_t yea
 
 static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc);
 
+static int nearbyYear(DateCoords * date)
+{
+	// The daylight savings time segments of a year are created without gigayears.  For a year that is too far away,
+	//	replace the year with one that has the same calendar and rules.  Return whether it was replaced.
+	//
+	//	The Gregorian calendar repeats every 400 years, including the days of the week, and a gigayear is a multiple
+	//	of 400 years.  After the last period of a time zone begins, the rules are the same every year.  Before 1582,
+	//	leap years repeat every 4 years, and no time zone has any rules.
+	if (date->gigayear > 0 || (date->gigayear == 0 && date->year >= e9 - 2))
+	{
+		date->gigayear = 0;
+		date->year = 4000 + date->year % 400;
+		return 1;
+	}
+	// The first period of a time zone begins in the year of the Big Bang, so do not change that year
+	if ((date->gigayear < 0 && !(date->gigayear == -13 && date->year == bbYear)) ||
+		(date->gigayear == 0 && date->year <= -(e9 - 2)))
+	{
+		date->gigayear = 0;
+		date->year = -400 - (-date->year) % 400;
+		return 1;
+	}
+	return 0;
+}
+
 LocalCalCoordsDT computeTZFields(LocalCalCoordsDT lcc)
 {
 	// Compute the time zone related fields.  Use the Gregorian calendar, since adding an offset on another calendar
 	//	could result in a skipped day, then restore the original date.
 	CalCoords cc = lcc.cc;
 	if (lcc.cc.date.calendar != 0) lcc.cc = convertCalToUTCGregorian(lcc.cc);
+	// A nearby year cannot be used to check for a time after the last one
+	if (lcc.cc.date.gigayear >= 99 && !isBeforeCoords(&lcc, periodCoords(lcc.timezoneIndex,
+		PeriodTimeZones[lcc.timezoneIndex].numPeriods - 1, lcc.frame, 1)))
+	{
+		lcc.cc = cc;
+		lcc.lccInit |= TimeGtMax;
+		return lcc;
+	}
+	nearbyYear(&lcc.cc.date);
 	lcc = computeTZFieldsGregorian(lcc);
 	lcc.cc = cc;
 	return lcc;
@@ -5145,6 +5191,7 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 		// Perform the conversion.  The conversion does not change the frame of reference.
 		lcc.cc = convertCalToUTCGregorian(lcc.cc);
 	}
+	nearbyYear(&lcc.cc.date);
 	//
 	//  If the frame of reference is not universal, translate to universal
 	//
@@ -5851,7 +5898,8 @@ LocalDatetime createLocalDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT lcc, int8
 	//
 	utc = createUTCDatetimeFromLocalCalCoordsDT(lcc, 99, 0);
 	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
-	return packLocalDatetime(lcc, utc, precision, uncertainty);
+	//	 An uncertainty of 0 with a precision means half of a unit, as for a UTCDatetime
+	return packLocalDatetime(lcc, utc, precision, adjustZeroUncertainty(uncertainty, precision, 0));
 }
 
 LocalDatetime createLocalDatetime(int8_t gigayear, int32_t year, uint8_t month, uint8_t dayOfMonth,
@@ -5994,6 +6042,8 @@ LocalDatetime adjustLocalDatetime(LocalDatetime ldt)
 
 	if (ldt.ldtInit != 0) return ldt;
 	if (timezone[0] == '\0') return invalidLocalDatetime(InvalidTimeZone);
+	// Earlier versions could save an uncertainty of 0 with a precision, which means half of a unit
+	ldt.uncertainty = adjustZeroUncertainty(ldt.uncertainty, ldt.precision, 0);
 	// Compute the local time from the ticks
 	adj = createLocalDatetimeFromUTCDatetime(createUTCDatetimeFromLocalDatetime(ldt), timezone, frame,
 		ldt.calendar, futureAdjust);
@@ -6031,7 +6081,7 @@ static UTCDatetime comparableUTCDatetime(LocalDatetime ldt)
 	utc.tai = ldt.tai;
 	utc.second = ((ldt.tzFields & beforeJumpMask) != 0 ? 59 : 0); // Identifies the side of a backward jump
 	utc.precision = ldt.precision;
-	utc.uncertainty = ldt.uncertainty;
+	utc.uncertainty = adjustZeroUncertainty(ldt.uncertainty, ldt.precision, 0); // Could be 0 if saved by an earlier version
 	utc.taiInit = ldt.ldtInit;
 	return utc;
 }
@@ -6133,6 +6183,7 @@ static LocalDatetime createLocalDatetimeFromSum(LocalDatetime u1, TAIRelTicks re
 	//	  since a period of time, such as 1 day, does not always end at the same local time it began.
 	int beforeJump = ((u1.tzFields & beforeJumpMask) != 0);
 	TAITicks tai = addRelTicksAcrossJump(u1.tai, relTicks, &beforeJump);
+	if (isSumBeforeCreation(u1.tai, relTicks)) return invalidLocalDatetime(NegativeTime);
 	UTCDatetime utc = deriveUTCDatetimeNearJump(tai, 99, 0, futureAdjust, beforeJump);
 	PrecisionUncertainty pu = addPrecisionUncertainty(u1.precision, u1.uncertainty, 0,
 		re1.precision, re1.uncertainty, 1);

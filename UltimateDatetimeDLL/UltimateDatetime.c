@@ -1091,7 +1091,9 @@ TAIRelTicks intMultTAIRelTicks(int32_t mult, TAIRelTicks r1)
 	isNegativeResult = ( (isNegativeMult && !isNegativeRelTicks(r1)) || (!isNegativeMult && isNegativeRelTicks(r1)));
 
 	// Perform a conservative check for greater than allowed max using double precision values
-	amult = abs(mult);
+	amult = (isNegativeMult ? 0u - (uint32_t)mult : (uint32_t)mult);
+	//  The remainder of the calculation multiplies by the absolute value, so apply the sign to the relative ticks
+	if (isNegativeMult) r1 = negateRelTicks(r1);
 	gigasecs = (double)(getGigaseconds(r1)) + (double)(getSeconds(r1))/1e9 + (double)(getNanoseconds(r1))/1e18 +
 					(double)(getAttoseconds(r1))/1e27;
 	if ((double)amult * gigasecs > dMaxRelTimeGiga)
@@ -1516,6 +1518,8 @@ TAIRelTicks64 negateRelTicks64(TAIRelTicks64 r1)
 	// Set the value of r2.attoseconds appropriately
 	if (r1.attoseconds < e18)
 	{
+		// Zero is never negative, so that it is equal to any other zero
+		if (r1.seconds == 0 && r1.attoseconds == 0) return r1;
 		// Value is positive; make it negative
 		r2.attoseconds = r1.attoseconds += e18;
 	}
@@ -1536,6 +1540,8 @@ TAIRelTicks32 negateRelTicks32(TAIRelTicks32 r1)
 	// Set the value of r2.attoseconds appropriately
 	if (r1.attoseconds < e9)
 	{
+		// Zero is never negative, so that it is equal to any other zero
+		if (r1.gigaseconds == 0 && r1.seconds == 0 && r1.nanoseconds == 0 && r1.attoseconds == 0) return r1;
 		// Value is positive; make it negative
 		r2.attoseconds = r1.attoseconds += e9;
 	}
@@ -1592,7 +1598,7 @@ TAITicks subtractRelTicksFromTicks(TAITicks t1, TAIRelTicks r1)
 const char * asStringTAITicks64 (TAITicks64 t1)
 {
 	// Format a TAITicks as xxxxxxx.yyyyyy seconds
-	static char buffer [40];
+	static THREAD_LOCAL char buffer [40];
 	char tempbuf [19];
 	int n, m, ibuf;
 	memset(buffer, ' ', sizeof(buffer) - 1);
@@ -1611,7 +1617,7 @@ const char * asStringTAITicks64 (TAITicks64 t1)
 const char * asStringTAITicks32 (TAITicks32 t1)
 {
 	// Format a TAITicks as xxxxxxx.yyyyyy seconds
-	static char buffer [40];
+	static THREAD_LOCAL char buffer [40];
 	char tempbuf [19];
 	int n, m, ibuf;
 	memset(buffer, ' ', sizeof(buffer) - 1);
@@ -1677,7 +1683,7 @@ const char * asStringTAIRelTicks64 (TAIRelTicks64 r1)
 	// Format a TAIRelTicks as -xxxxx.yyyyy seconds
 	// Create a TAITicks to enable the utilization of asStringTAITicks
 	TAITicks64 t1;
-	static char buffer[41];
+	static THREAD_LOCAL char buffer[41];
 	int ioff;
 	t1.seconds = r1.seconds;
 	t1.attoseconds = r1.attoseconds%e18;
@@ -1702,7 +1708,7 @@ const char * asStringTAIRelTicks32 (TAIRelTicks32 r1)
 	// Format a TAIRelTicks as -xxxxx.yyyyy seconds
 	// Create a TAITicks to enable the utilization of asStringTAITicks
 	TAITicks32 t1;
-	static char buffer[41];
+	static THREAD_LOCAL char buffer[41];
 	int ioff;
 	t1.gigaseconds = r1.gigaseconds;
 	t1.seconds = r1.seconds;
@@ -1746,7 +1752,7 @@ const char * asStringUncertainDouble(UncertainDouble u1)
 	//	Assumes precision and uncertainty are valid, which can be ensured by
 	//	  only creating uncertainDoubles via createUncertainDouble
 	//
-	static char buffer[68];
+	static THREAD_LOCAL char buffer[68];
 	char * valbuf, * uncbuf;
 	double value, precision, uncertainty;
 	int lenval, lenunc, i, len;
@@ -1756,6 +1762,7 @@ const char * asStringUncertainDouble(UncertainDouble u1)
 	len = sizeof(buffer);
 	memset(buffer, ' ', len - 1);
 	//
+	if (!isfinite(u1.value)) return (u1.value < 0. ? "-Infinity" : "Infinity"); // E.g., a ratio with a denominator of 0
 	value = u1.value;
 	precision = u1.precision;
 	uncertainty = u1.uncertainty * u1.precision;
@@ -1812,7 +1819,7 @@ const char * asStringTimeCoords(TimeCoords u1)
 	//
 	// Size is: 12:34:56.123456789 123456789, which is 28 characters
 	//
-	static char buffer[29];
+	static THREAD_LOCAL char buffer[29];
 	int len, n;
 	len = sizeof(buffer);
 	n = sprintf_s(buffer, len, "%02d:%02d:%02d.%09d %09d", u1.hour, u1.minute, u1.second,
@@ -1842,7 +1849,7 @@ char * sprintfComma (int32_t n)
     int scale = 1;
 	int m;
 	int loc = 0;
-	static char buffer[15];
+	static THREAD_LOCAL char buffer[15];
 	int len = sizeof(buffer);
 	// Clear the string
 	memset(buffer, ' ', len - 1);
@@ -1899,9 +1906,9 @@ char * sprintfDoubleComma(double value, double precision, int isAdjustable)
 	int i, j, m, nzero, lmantissa, nfracdigits, nfracwrite, ival, iexp;
 	int loc = 0, tloc = 0, ndigits;
 	int bufdim = 32;
-	static char buffer[32];
-	static char tempbuf[32];
-	static char tempbuf2[32];
+	static THREAD_LOCAL char buffer[32];
+	static THREAD_LOCAL char tempbuf[32];
+	static THREAD_LOCAL char tempbuf2[32];
 	int len = sizeof(buffer);
 	// The following factor is used to prevent rounding errors
 	double preverror = 1. + minFracUncertainty;
@@ -2161,7 +2168,7 @@ char * sprintfUncertaintyUTCDatetime(int8_t uncertainty, int8_t precision)
 	-3, use the next smaller multiple of -3.  E.g., if
 	the precision is -4, express the uncertainty in
 	microseconds. */
-	static char buffer[29]; // +/- 16,512,300 femtoseconds
+	static THREAD_LOCAL char buffer[29]; // +/- 16,512,300 femtoseconds
 	static const char* precisionString[] =
 	{
 		"second", "minute", "hour", "day", "month",
@@ -2252,7 +2259,7 @@ char * sprintfUncertaintyTAIRelDatetime (int8_t uncertainty, int8_t precision)
 		-3, use the next smaller multiple of -3.  E.g., if
 		the precision is -4, express the uncertainty in
 		microseconds. */
-	static char buffer[29]; // +/- 16,512,300 femtoseconds
+	static THREAD_LOCAL char buffer[29]; // +/- 16,512,300 femtoseconds
 	static const char* precisionString[] = 
 	{
 		"second", "minute", "hour", "day", "kiloday",
@@ -2336,7 +2343,7 @@ char * sprintfYear (int8_t gigaYear, int32_t year)
 	//   For |years| >= 10000, insert commas
 	//   For years <= 0, append BCE
 
-	static char buffer[19]; // 13,123,456,789 BCE
+	static THREAD_LOCAL char buffer[19]; // 13,123,456,789 BCE
 	char* tempbuf;
 	char* BCE = " BCE";
 	char* zeros = "000,000,000";
@@ -2394,7 +2401,7 @@ char * sprintfDays (uint32_t gigaDays, uint32_t days)
 {
 	// Format the days field in a relative tick elements value
 
-	static char buffer[19]; // 13,123,456,789,123
+	static THREAD_LOCAL char buffer[19]; // 13,123,456,789,123
 	char* tempbuf;
 	char* zeros = "000,000,000";
 	int n;
@@ -2444,7 +2451,7 @@ const char * asStringDatetime(int8_t inGigayear, int32_t inYear, uint8_t inMonth
 	int n, i;
 	int loc, nskip, stop, nleadskip, ncomma, year, gigayear, loc1d;
 	int nadd = 0;
-	static char tempBuffer[130];
+	static THREAD_LOCAL char tempBuffer[130];
 	// Variables required to print time zone
 	char tzBuffer[50];
 	// Variables required to print frame.
@@ -2826,7 +2833,7 @@ const char * asStringTAIRelDatetime (TAIRelDatetime re, char tickElemString[])
 	int loc = 0, nskip, stop, maxLeadingElemRemoved, nfstop;
 	int dloc, hloc, mloc, decloc;
 	int nadd = 0;
-	static char tempBuffer[85];
+	static THREAD_LOCAL char tempBuffer[85];
 	int len = sizeof(tempBuffer);
 	uint16_t m;
 	uint32_t m2;
@@ -3310,8 +3317,8 @@ TAIRelTicks64 createRelTicks64(uint32_t gigaSeconds, uint32_t seconds, uint32_t 
 	carry = r1.attoseconds / e18;
 	r1.seconds += carry;
 	r1.attoseconds -= e18*carry;
-	// Add e18 to attoseconds if negative
-	if (isNegative) r1.attoseconds+=e18;
+	// Add e18 to attoseconds if negative.  Zero is never negative.
+	if (isNegative && (r1.seconds != 0 || r1.attoseconds != 0)) r1.attoseconds+=e18;
 	return r1;
 }
 
@@ -3337,8 +3344,8 @@ TAIRelTicks32 createRelTicks32(uint32_t gigaSeconds, uint32_t seconds, uint32_t 
 	r1.gigaseconds += carry;
 	r1.seconds -= e9*carry;
 
-	// Add e9 to attoseconds if negative
-	if (isNegative) r1.attoseconds+=e9;
+	// Add e9 to attoseconds if negative.  Zero is never negative.
+	if (isNegative && (r1.gigaseconds != 0 || r1.seconds != 0 || r1.nanoseconds != 0 || r1.attoseconds != 0)) r1.attoseconds+=e9;
 	return r1;
 }
 
@@ -3595,7 +3602,7 @@ uint8_t * dayOfYearToMonthDay(uint32_t dayOfYear, uint8_t numLeapDays)
 	// ** Upgraded for Swedish calendar **
 	// Fastest method is to reference an array
 	//   Treat the arrays as 1 based
-	static uint8_t monthDay[2];
+	static THREAD_LOCAL uint8_t monthDay[2];
 	static uint8_t month[366] = 
 	{0,
 	 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
@@ -3901,11 +3908,11 @@ int cumLeapSecondsUnadj(TAITicks unadjt1, int isPotentialLeapSecond)
 		logic.  */
 
 	// Leap second data structures
-	static int initialized = 0;
+	static THREAD_LOCAL int initialized = 0;
 	int i;
 	int cumLeap;
-	static TAIRelTicks oneSecond;
-	static TAITicks unadjLeapSeconds[numLeapSeconds]; // Unadjusted tick count at start of leap second
+	static THREAD_LOCAL TAIRelTicks oneSecond;
+	static THREAD_LOCAL TAITicks unadjLeapSeconds[numLeapSeconds]; // Unadjusted tick count at start of leap second
 
 	// Only call this once
 	if (!initialized)
@@ -3995,11 +4002,11 @@ int cumLeapSecondsAdj(TAITicks adjt1)
 		0, and we can't express negative 0. */
 
 	// Leap second data structures
-	static int initialized = 0;
+	static THREAD_LOCAL int initialized = 0;
 	int i;
 	int cumLeap;
-	static TAIRelTicks oneSecond;
-	static TAITicks adjLeapSeconds[numLeapSeconds]; // Adjusted tick count at start of leap second
+	static THREAD_LOCAL TAIRelTicks oneSecond;
+	static THREAD_LOCAL TAITicks adjLeapSeconds[numLeapSeconds]; // Adjusted tick count at start of leap second
 
 	// Only call this once
 	if (!initialized)
@@ -5281,7 +5288,7 @@ uint16_t checkDateCoordsElements(int8_t gigayear, int32_t year, uint8_t month,
 	if (gigayear > 99) init |= TimeGtMax;
 	// Expand the valid date range by one day on either side to support local datetimes
 	if (gigayear == 100 && year == 0 && month == 1 && dayOfMonth == 1)
-		init &= !TimeGtMax; // 1 Jan 100,000,000,000 is a valid local date
+		init &= ~TimeGtMax; // 1 Jan 100,000,000,000 is a valid local date
    // If gigayear != 0, year and gigayear must have the same sign
 	if (year <= -e9 || year >= e9 ||
 		(gigayear < 0 && year > 0) || (gigayear > 0 && year < 0)) init |= InvalidYear;
@@ -5316,7 +5323,7 @@ uint16_t checkDateCoordsElements(int8_t gigayear, int32_t year, uint8_t month,
 				dayOfYear < bbdayOfYear)) init |= NegativeTime;
 		// Extend one day to support local time
 		if (gigayear == -13 && year == bbYear && month == 12 && dayOfMonth == 24)
-			init &= !NegativeTime; // 24 Dec 13,826,151,189 BCE is a valid local date
+			init &= ~NegativeTime; // 24 Dec 13,826,151,189 BCE is a valid local date
 	   // Finally, for Julian dates, check that the date is not greater than the Julian max date
 		if (calendar == 1)
 		{
@@ -5363,7 +5370,7 @@ uint16_t checkDatetimeElements(int8_t gigayear, int32_t year, uint8_t month,
 	if (gigayear > 99) init |= TimeGtMax;
 	// Expand the valid date range by one day on either side to support local datetimes
 	if (gigayear == 100 && year == 0 && month == 1 && dayOfMonth == 1)
-		init &= !TimeGtMax; // 1 Jan 100,000,000,000 is a valid local date
+		init &= ~TimeGtMax; // 1 Jan 100,000,000,000 is a valid local date
 	// If gigayear != 0, year and gigayear must have the same sign
 	if (year <= -e9 || year >= e9 ||
 		(gigayear < 0 && year > 0) || (gigayear > 0 && year < 0)) init |= InvalidYear;
@@ -5408,7 +5415,7 @@ uint16_t checkDatetimeElements(int8_t gigayear, int32_t year, uint8_t month,
 			init |= NegativeTime;
 		// Extend one day to support local time
 		if (gigayear == -13 && year == bbYear && month == 12 && dayOfMonth == 24)
-			init &= !NegativeTime; // 24 Dec 13,826,151,189 BCE is a valid local date
+			init &= ~NegativeTime; // 24 Dec 13,826,151,189 BCE is a valid local date
 		// Finally, for Julian dates, check that the date is not greater than the Julian max date
 		if (calendar == 1)
 		{
@@ -6346,6 +6353,25 @@ UTCDatetime createUTCDatetime(int8_t gigayear, int32_t year, uint8_t month,
 		second, nanosecond, attosecond, precision, uncertainty, futureAdjust);
 }
 
+static uint32_t splitSeconds(double seconds, uint32_t * remSeconds, uint32_t * nanoseconds, uint32_t * attoseconds)
+{
+	// Split a non-negative number of seconds into gigaseconds, which are returned, seconds, nanoseconds and
+	//	attoseconds.  Each remainder is exact and is never negative.  A remainder calculated by subtracting a
+	//	quotient, such as nanoseconds / 1e9, can be slightly negative, which is a large unsigned number.
+	double whole = floor(seconds), rem = fmod(whole, 1e9), nano = (seconds - whole) * 1e9, wholeNano = floor(nano), atto;
+	if (wholeNano > 999999999.)
+	{
+		// The multiplication was rounded up to a full second
+		wholeNano = 999999999.;
+		nano = 1e9;
+	}
+	atto = floor((nano - wholeNano) * 1e9);
+	*remSeconds = (uint32_t)rem;
+	*nanoseconds = (uint32_t)wholeNano;
+	*attoseconds = (uint32_t)(atto > 999999999. ? 999999999. : atto);
+	return (uint32_t)((whole - rem) / 1e9);
+}
+
 UTCDatetime createUTCDatetimeFromDayFrac(int8_t gigayear, int32_t year, uint8_t month,
 						   uint8_t dayOfMonth, double dayFrac,
 						   int8_t precision, int8_t uncertainty, uint32_t calendar, 
@@ -6358,7 +6384,7 @@ UTCDatetime createUTCDatetimeFromDayFrac(int8_t gigayear, int32_t year, uint8_t 
 	int wholeSeconds, extraSecond;
 	int8_t maxPrec;
 	uint8_t hour, minute, second;
-	uint32_t nanosecond, attosecond;
+	uint32_t nanosecond, attosecond, remSeconds;
 
 	// Check datetime elements
 	uint16_t init = checkDatetimeElements(gigayear, year, month, dayOfMonth, 0, 0,
@@ -6410,9 +6436,8 @@ UTCDatetime createUTCDatetimeFromDayFrac(int8_t gigayear, int32_t year, uint8_t 
 	extraSecond = isLeapSecondDay(gigayear, year, month, dayOfMonth);
 
 	seconds = dayFrac * (double)(secondsPerDay + extraSecond);
-	wholeSeconds = (int)(floor(seconds));
-	nanosecond = (int)((seconds - wholeSeconds) * 1e9);
-	attosecond = (int)((seconds - wholeSeconds - nanosecond/1e9) * 1e18);
+	splitSeconds(seconds, &remSeconds, &nanosecond, &attosecond);
+	wholeSeconds = (int)remSeconds;
 
 	hour = (uint8_t) (wholeSeconds / 3600);
 
@@ -6447,7 +6472,7 @@ UTCDatetime createUTCDatetimeFromSecondFrac(int8_t gigayear, int32_t year, uint8
 	int wholeSeconds;
 	int8_t maxPrec;
 	uint8_t second;
-	uint32_t nanosecond, attosecond;
+	uint32_t nanosecond, attosecond, remSeconds;
 
 	// Check datetime elements
 	uint16_t init = checkDatetimeElements(gigayear, year, month, dayOfMonth, hour, minute,
@@ -6495,9 +6520,8 @@ UTCDatetime createUTCDatetimeFromSecondFrac(int8_t gigayear, int32_t year, uint8
 
 	// Add a second to day length for days with leap seconds
 
-	wholeSeconds = (int)(floor(secondsPlusFrac));
-	nanosecond = (int)((secondsPlusFrac - wholeSeconds) * 1e9);
-	attosecond = (int)((secondsPlusFrac - wholeSeconds - nanosecond/1e9) * 1e18);
+	splitSeconds(secondsPlusFrac, &remSeconds, &nanosecond, &attosecond);
+	wholeSeconds = (int)remSeconds;
 
 	second = (uint8_t)wholeSeconds;
 
@@ -6618,8 +6642,9 @@ DateCoords createDateCoordsFromDayOfYear(int8_t gigayear, int32_t year, uint32_t
 	uint16_t init = checkDateCoordsElements(gigayear, year, 1, 1, calendar);
 
 	// January 1st could be an invalid date, so reset init
-	init &= !InvalidDayOfMonth;
-	init &= !InvalidMonth;
+	init &= ~InvalidDayOfMonth;
+	//	The Big Bang was on 25 December, so January 1st of that year is not valid either
+	if (gigayear == -13 && year == bbYear) init &= ~NegativeTime;
 
 	// If any of the tests failed, set dateInit and return
 	if (init != 0)
@@ -6727,53 +6752,29 @@ DateCoords createDateCoordsFromWeekdayRule(int8_t gigayear, int32_t year, uint8_
 	uint8_t weekNumber, uint8_t dayOfWeek, uint32_t calendar)
 {
 	// Construct a DateCoords from a weekday rule
-	DateCoords y1;
+	//	If there is no such date, e.g., the 5th Monday of a month with 4, dateInit is InvalidDayOfMonth
+	DateCoords y1 = { 0 };
+	uint16_t init;
 
-	// Check the validity of the elements, setting day of month to 1
-
-	// Check DateCoords elements
-	uint16_t init = checkDateCoordsElements(gigayear, year, month, 1, calendar);
-
-	// The first of the month could be an invalid date, so reset init
-	init &= !InvalidMonth;
-
-	// If any of the tests failed, set dateInit and return
-	if (init != 0)
-	{
-		y1.gigayear = 0;
-		y1.year = 0;
-		y1.month = 0;
-		y1.dayOfMonth = 0;
-		y1.calendar = 0;
-		y1.dateInit = init;
-		return y1;
-	}
-	// Determine the day of the month
-	y1.dayOfMonth = dayOfMonthFromWeekdayRule(gigayear, year, month, afterDayOfMonth,
+	// Determine the day of the month, which is 0 if any of the elements is invalid or there is no such date
+	uint8_t dayOfMonth = dayOfMonthFromWeekdayRule(gigayear, year, month, afterDayOfMonth,
 		weekNumber, dayOfWeek, calendar);
-	// Check validity
-	if (y1.dayOfMonth == 0)
+
+	if (dayOfMonth == 0)
 	{
-		// Invalid specification
-		y1.gigayear = 0;
-		y1.year = 0;
-		y1.month = 0;
-		y1.dayOfMonth = 0;
-		y1.calendar = 0;
-		y1.dateInit = init |= InvalidDayOfMonth;
-		abort();
+		// Report any other errors.  Use the 26th, as in dayOfMonthFromWeekdayRule.
+		init = checkDateCoordsElements(gigayear, year, month, 26, calendar) & ~InvalidDayOfMonth;
+		y1.dateInit = (init != 0 ? init : InvalidDayOfMonth);
 		return y1;
 	}
-	else
-	{
-		// Populate the other fields of y1
-		y1.gigayear = gigayear;
-		y1.year = year;
-		y1.month = month;
-		y1.calendar = calendar;
-		y1.dateInit = init;
-		return y1;
-	}
+
+	// Populate the fields of y1
+	y1.gigayear = gigayear;
+	y1.year = year;
+	y1.month = month;
+	y1.dayOfMonth = dayOfMonth;
+	y1.calendar = calendar;
+	return y1;
 }
 
 TimeCoords createTimeCoords(uint8_t hour, uint8_t minute,
@@ -6896,10 +6897,7 @@ TAIRelDatetime createTAIRelDatetimeFromDayFrac(double daysPlusFrac,
 	}
 
 	// Calculate the elements
-	gigaseconds = (uint32_t)(floor(secondsPlusFrac / 1e9));
-	seconds = (uint32_t)(floor(secondsPlusFrac - gigaseconds*1e9));
-	nanoseconds = (uint32_t)(floor((secondsPlusFrac - gigaseconds*1e9 - seconds)*1e9));
-	attoseconds = (uint32_t)(floor((secondsPlusFrac - gigaseconds*1e9 - seconds - nanoseconds/1e9)*1e18));
+	gigaseconds = splitSeconds(secondsPlusFrac, &seconds, &nanoseconds, &attoseconds);
 
 	re1.relTicks = createRelTicks(gigaseconds, seconds, nanoseconds, attoseconds, isNegative);
 	// If precision is unspecified, set to maxPrecision
@@ -6974,10 +6972,7 @@ TAIRelDatetime createTAIRelDatetimeFromSecondFrac(double secondsPlusFrac,
 	}
 
 	// Calculate the elements
-	gigaseconds = (uint32_t)(floor(secondsPlusFrac / 1e9));
-	seconds = (uint32_t)(floor(secondsPlusFrac - gigaseconds*1e9));
-	nanoseconds = (uint32_t)(floor((secondsPlusFrac - gigaseconds*1e9 - seconds)*1e9));
-	attoseconds = (uint32_t)(floor((secondsPlusFrac - gigaseconds*1e9 - seconds - nanoseconds/1e9)*1e18));
+	gigaseconds = splitSeconds(secondsPlusFrac, &seconds, &nanoseconds, &attoseconds);
 
 	re1.relTicks = createRelTicks(gigaseconds, seconds, nanoseconds, attoseconds, isNegative);
 	// If precision is unspecified, set to maxPrecision
@@ -7074,9 +7069,9 @@ UncertainDouble createUncertainDouble(double ivalue, double iprecision, double i
 {
 	// Ensure the validity of the precision and uncertainty for an uncertain double
 	//
-	double value, precision, uncertainty, unadjprecision, redfact;
+	double value, precision, uncertainty, unadjprecision, redfact, scale;
 	int bufdim = 18, m, adjPrec = 0;
-	static char tempbuf[18];
+	char tempbuf[18], digits[40];
 
 	UncertainDouble u1;
 
@@ -7190,7 +7185,21 @@ UncertainDouble createUncertainDouble(double ivalue, double iprecision, double i
 	if (value != 0. && (floor(log10(fabs(value))) < floor(log10(precision)))) value = 0.;
 
 	//  Adjust the value based on the precision
-	if (value != 0.) value = trunc(value / precision + 0.5) * precision;
+	//	Powers of 10 below 1 are not exact, but their inverses are, so use those to avoid an error in the last digit.
+	//	E.g., 1.5 must not become 1.5000000000000002.
+	if (value != 0. && precision < 1.)
+	{
+		scale = -floor(log10(precision) + 0.5); // Number of decimal places
+		if (scale <= 22. && value * pow(10., scale) < 1.e15) value = trunc(value * pow(10., scale) + 0.5) / pow(10., scale);
+		else
+		{
+			// Powers of 10 above 10^22 are not exact either, and adding 0.5 is not exact with 16 digits,
+			//	so round the decimal digits
+			sprintf_s(digits, sizeof(digits), "%.*e", (int)(floor(log10(value)) + scale), value);
+			value = atof(digits);
+		}
+	}
+	else if (value != 0.) value = trunc(value / precision + 0.5) * precision;
 
 	//	Create the uncertainDouble and return
 	if (ivalue < 0. && value != 0.)
@@ -8087,7 +8096,7 @@ TAIRelDatetime deriveTAIRelDatetime(TAIRelTicks r1, int8_t precision, int8_t unc
 	re.seconds = remSeconds % 60;
 
 	re.precision = precision;
-	re.uncertainty = uncertainty;
+	re.uncertainty = adjustZeroUncertainty(uncertainty, precision, 1);
 	re.relTicks = r1;
 	return adjustRelDatetimeElements(re.gigadays, re.days, re.hours, re.minutes, re.seconds, getNanoseconds(r1),
 		getAttoseconds(r1), isNegativeRelTicks(r1), re.precision, re.uncertainty);
@@ -8148,6 +8157,13 @@ UTCDatetime adjustUTCDatetime(UTCDatetime utc)
 	return adj;
 }
 
+int isSumBeforeCreation(TAITicks t1, TAIRelTicks r1)
+{
+	// Determine whether adding relative ticks gives a time before the Big Bang.  addRelTicksToTicks returns the
+	//	Big Bang in this case, which is useful for the limits of a range, but is not a correct sum.
+	return isNegativeRelTicks(r1) && isLessRelTicks(diffTicks(t1, Creation), negateRelTicks(r1));
+}
+
 UTCDatetime addRelToUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust)
 {
 	// Add a TAI relative datetime to a UTC datetime and return a UTC datetime.
@@ -8159,6 +8175,12 @@ UTCDatetime addRelToUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8_t futu
 	if (re1.relInit != 0)
 	{
 		u1.taiInit = InvalidDatetime;
+		return u1;
+	}
+
+	if (isSumBeforeCreation(u1.tai, re1.relTicks))
+	{
+		u1.taiInit = NegativeTime;
 		return u1;
 	}
 
@@ -8187,6 +8209,12 @@ UTCDatetime subtractRelFromUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8
 	if (re1.relInit != 0)
 	{
 		u1.taiInit = InvalidDatetime;
+		return u1;
+	}
+
+	if (isSumBeforeCreation(u1.tai, negateRelTicks(re1.relTicks)))
+	{
+		u1.taiInit = NegativeTime;
 		return u1;
 	}
 
@@ -8385,10 +8413,7 @@ TAIRelDatetime doubleMultRelDatetime(UncertainDouble rr, TAIRelDatetime re1)
 		gigaprod = amult * gigasecs;
 
 		// Derive the elements of r2
-		r2gig = (uint32_t)floor(gigaprod);
-		r2sec = (uint32_t)floor((gigaprod - (double)r2gig)*1e9);
-		r2nan = (uint32_t)floor((gigaprod - (double)r2gig - (double)(r2sec) / 1e9)*1e18);
-		r2att = (uint32_t)floor((gigaprod - (double)r2gig - (double)(r2sec) / 1e9 - (double)(r2nan) / 1e18)*1e27);
+		r2gig = splitSeconds(amult * fabs(doubleSeconds(r1)), &r2sec, &r2nan, &r2att);
 		r2 = createRelTicks(r2gig, r2sec, r2nan, r2att, 0);
 
 		// Even if the value passed the initial check, might still be greater than the allowed max
@@ -8552,7 +8577,7 @@ TAIRelDatetime intMultRelDatetime(int32_t mult, TAIRelDatetime re1)
 	TAIRelTicks r1;
 
 	// Express re1 as a number of gigaseconds in the form of a double
-	gigasecs = doubleSeconds(re1.relTicks) / 1.e9;
+	gigasecs = fabs(doubleSeconds(re1.relTicks)) / 1.e9;
 
 	// Perform a conservative check for greater than allowed max using double precision values
 	amult = fabs((double)mult);
@@ -8569,7 +8594,7 @@ TAIRelDatetime intMultRelDatetime(int32_t mult, TAIRelDatetime re1)
 		r1 = intMultTAIRelTicks(mult, re1.relTicks);
 
 		// Even if the value passed the initial check, might still be greater than the allowed max
-		if (isGreaterRelTicks(r1, MaxRelTime))
+		if (isGreaterRelTicks(r1, MaxRelTime) || isLessRelTicks(r1, negateRelTicks(MaxRelTime)))
 		{
 			r1 = MaxRelTimePlus;
 			precision = 99;
@@ -8678,7 +8703,7 @@ UTCDatetime deriveUTCDatetimeNearJump(TAITicks t1, int8_t precision, int8_t unce
 	}
 	utc.futureAdjust = futureAdjust;
 	utc.precision = precision;
-	utc.uncertainty = uncertainty;
+	utc.uncertainty = (utc.taiInit == 0 ? adjustZeroUncertainty(uncertainty, precision, 0) : uncertainty);
 
 	utc.tai = t1;
 	// Return if any parameters are invalid
@@ -9413,9 +9438,9 @@ UTCDatetime deriveUTCDatetimeNearJump(TAITicks t1, int8_t precision, int8_t unce
 //
 //	// Expand the valid date range by one day on either side to support local dates
 //	if (gigayear == 100 && year == 0 && month == 1 && dayOfMonth == 1) 
-//					init &= !TimeGtMax; // 1 Jan 100,000,000,000 is a valid local date
+//					init &= ~TimeGtMax; // 1 Jan 100,000,000,000 is a valid local date
 //	if (gigayear == -13 && year == bbYear && month == 12 && dayOfMonth == 24)
-//					init &= !NegativeTime; // 24 Dec 13,826,151,189 BCE is a valid local date
+//					init &= ~NegativeTime; // 24 Dec 13,826,151,189 BCE is a valid local date
 //
 //	// If any of the above tests have failed, return
 //	if (init != 0)
@@ -9707,9 +9732,11 @@ uint8_t dayOfMonthFromWeekdayRule(int8_t gigayear, int32_t year, uint8_t month, 
 	//	Set dayOfMonth to 26 when calling checkDateTimeElements to avoid false failure during
 	//		December of the creation year.
 	uint16_t init = checkDateCoordsElements(gigayear, year, month, 26, calendar);
+	//	A country can skip the 26th when it changes calendar, which does not affect the validity of the rule
+	init &= ~InvalidDayOfMonth;
 	//	Jan 1 in year 100,000,000,000 is a valid local datetime so correct if this flagged an error
 	if (gigayear == 100 && year == 0 && month == 1 && onOrAfterDayOfMonth == 1 && weekNumber == 1)
-		init &= !TimeGtMax; // 1 Jan 100,000,000,000 is a valid local date
+		init &= ~TimeGtMax; // 1 Jan 100,000,000,000 is a valid local date
 
 	if (init != 0) return 0;
 
@@ -9793,10 +9820,10 @@ uint8_t dayOfMonthFromWeekdayRule(int8_t gigayear, int32_t year, uint8_t month, 
 	}
 
 	// Find the day of the week of the day of the offset
-	//  First find the index of the offset day
+	//  First find the index of the offset day.  If it is 0 or was skipped, use the next valid day.
 	for (i = 0; i < numValidDays; i++)
 	{
-		if (validDays[i] == onOrAfterDayOfMonth) break;
+		if (validDays[i] >= onOrAfterDayOfMonth) break;
 	}
 	offsetIndex = i;
 

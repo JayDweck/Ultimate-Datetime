@@ -444,6 +444,15 @@ function TAIRelDatetime(; gd = 0, d = 0, h = 0, m = 0, s = 0, ns = 0, as = 0,
     # Check for valid h, m, s, ns, as specification
     # Convert isneg to an integer
     isneg ? ineg = 1 : ineg = 0
+    # dfrac and splusfrac specify the entire length, so cannot be combined with the other elements
+    if (dfrac != 0.0 || splusfrac != 0.0) && (gd != 0 || d != 0 || h != 0 || m != 0)
+        println("Over specification")
+        return Nullable{TAIRelDatetime}()
+    end
+    if isneg
+        dfrac = -abs(dfrac)
+        splusfrac = -abs(splusfrac)
+    end
     if (s != 0 || ns != 0 || as != 0)
         if (dfrac != 0.0 || splusfrac != 0.0)
             println("Over specification")
@@ -479,6 +488,14 @@ function TAIRelDatetime(; gd = 0, d = 0, h = 0, m = 0, s = 0, ns = 0, as = 0,
     else
         return rel
     end
+end
+# Report an error or return a valid TAIRelDatetime.  E.g., the result of a multiplication can be too large.
+function checkTAIRelDatetime(rel::TAIRelDatetime)
+    if rel.relInit != 0
+        reportTAIRelConstructionError(stdout, rel)
+        return Nullable{TAIRelDatetime}()
+    end
+    return rel
 end
 # Report errors found during construction of a TAIRelDatetime
 function reportTAIRelConstructionError(io::IO,rel::TAIRelDatetime)
@@ -523,17 +540,17 @@ function >=(x::TAIRelDatetime, y::TAIRelDatetime)
 end
 # Add 2 TAIRelDatetimes
 function +(x::TAIRelDatetime, y::TAIRelDatetime)
-    return (ccall((:addRelDatetimes,UDTPath), TAIRelDatetime,
+    return checkTAIRelDatetime(ccall((:addRelDatetimes,UDTPath), TAIRelDatetime,
                     (TAIRelDatetime, TAIRelDatetime),x,y))
 end
 # Subtract 2 TAIRelDatetimes
 function -(x::TAIRelDatetime, y::TAIRelDatetime)
-    return (ccall((:subtractRelDatetimes,UDTPath), TAIRelDatetime,
+    return checkTAIRelDatetime(ccall((:subtractRelDatetimes,UDTPath), TAIRelDatetime,
                     (TAIRelDatetime, TAIRelDatetime),x,y))
 end
 # Multiply a TAIRelDatetime by a 32-bit integer
 function *(x::Int, y::TAIRelDatetime)
-    return (ccall((:intMultRelDatetime,UDTPath), TAIRelDatetime,
+    return checkTAIRelDatetime(ccall((:intMultRelDatetime,UDTPath), TAIRelDatetime,
                     (Int32, TAIRelDatetime),x,y))
 end
 # Multiply a 32-bit integer by a TAIRelDatetimes
@@ -687,7 +704,7 @@ function Base.:/(x::UncertainFloat64, y::UncertainFloat64)
 end
 # Multiply a TAIRelDatetime by an uncertain floating point value
 function *(x::UncertainFloat64, y::TAIRelDatetime)
-    return (ccall((:doubleMultRelDatetime,UDTPath), TAIRelDatetime,
+    return checkTAIRelDatetime(ccall((:doubleMultRelDatetime,UDTPath), TAIRelDatetime,
                     (UncertainFloat64, TAIRelDatetime),x,y))
 end
 # Multiply an uncertain floating point value by a TAIRelDatetime
@@ -716,8 +733,9 @@ end
 # Add TAIRelDatetime to UTCDatetime
 #    Set futureAdjust to 1
 function +(x::UTCDatetime, y::TAIRelDatetime)
-    return (ccall((:addRelToUTCDatetime,UDTPath), UTCDatetime,
-                    (UTCDatetime, TAIRelDatetime, UInt8),x,y,1))
+    z = ccall((:addRelToUTCDatetime,UDTPath), UTCDatetime,
+                    (UTCDatetime, TAIRelDatetime, UInt8),x,y,1)
+    return checkRelCalResult(z, z.taiInit)
 end
 # Add UTCDatetime to TAIRelDatetime
 function +(x::TAIRelDatetime, y::UTCDatetime)
@@ -726,8 +744,9 @@ end
 # Subtract TAIRelDatetime from UTCDatetime
 #    Set futureAdjust to 1
 function -(x::UTCDatetime, y::TAIRelDatetime)
-    return (ccall((:subtractRelFromUTCDatetime,UDTPath), UTCDatetime,
-                    (UTCDatetime, TAIRelDatetime, UInt8),x,y,1))
+    z = ccall((:subtractRelFromUTCDatetime,UDTPath), UTCDatetime,
+                    (UTCDatetime, TAIRelDatetime, UInt8),x,y,1)
+    return checkRelCalResult(z, z.taiInit)
 end
 # Adjust a UTCDatetime that was saved before leap seconds were added
 #   If futureAdjust is 0 or 1, the calendar fields are preserved.  If it is 2, the instant is preserved.
@@ -775,7 +794,7 @@ function DateCoords(dayOfYear::Number, y::Number; cal=0, gy=0)
     end
 end
 #   From year and weekday rule
-function DateCoords(y::Number, m::Number, w::Number, d::Number; cal=0, gy=0, after=0)
+function DateCoords(y::Number, m::Number, w::Number, d::Number; cal=0, gy=0, after=1)
     y = (ccall((:createDateCoordsFromWeekdayRule,UDTPath), DateCoords,
             (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt32),gy, y, m, after, w, d, cal))
     # Check dateInit
@@ -900,7 +919,7 @@ function CalCoords(dayOfYear::Number, y::Number; cal=0, gy=0, h=0,
     end
 end
 #   From year and weekday rule
-function CalCoords(y::Number, m::Number, w::Number, d::Number; cal=0, gy=0, after=0,
+function CalCoords(y::Number, m::Number, w::Number, d::Number; cal=0, gy=0, after=1,
     h=0, min=0, s=0, ns=0, as=0)
     y = (ccall((:createCalCoordsFromWeekdayRule,UDTPath), CalCoords,
             (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32,
@@ -1391,8 +1410,9 @@ end
 # Add TAIRelDatetime to LocalCalCoordsDT
 #    Set futureAdjust to 1
 function +(x::LocalCalCoordsDT, y::TAIRelDatetime)
-    return (ccall((:addRelToLocalCalCoordsDT,LocPath), LocalCalCoordsDT,
-                    (LocalCalCoordsDT, TAIRelDatetime, UInt8),x,y,1))
+    z = ccall((:addRelToLocalCalCoordsDT,LocPath), LocalCalCoordsDT,
+                    (LocalCalCoordsDT, TAIRelDatetime, UInt8),x,y,1)
+    return checkRelCalResult(z, z.lccInit)
 end
 # Add LocalCalCoordsDT to TAIRelDatetime
 function +(x::TAIRelDatetime, y::LocalCalCoordsDT)
@@ -1401,8 +1421,9 @@ end
 # Subtract TAIRelDatetime from LocalCalCoordsDT
 #    Set futureAdjust to 1
 function -(x::LocalCalCoordsDT, y::TAIRelDatetime)
-    return (ccall((:subtractRelFromLocalCalCoordsDT,LocPath), LocalCalCoordsDT,
-                    (LocalCalCoordsDT, TAIRelDatetime, UInt8),x,y,1))
+    z = ccall((:subtractRelFromLocalCalCoordsDT,LocPath), LocalCalCoordsDT,
+                    (LocalCalCoordsDT, TAIRelDatetime, UInt8),x,y,1)
+    return checkRelCalResult(z, z.lccInit)
 end
 # Add RelCalCoords to LocalCalCoordsDT, or subtract it
 #    Set futureAdjust to 1
@@ -2312,4 +2333,29 @@ withTicksOf(x, y) = LocalDatetime((f == :tai ? y.tai : getfield(x, f) for f in f
     @test position(io) == 48
     seekstart(io)
     @test adjust(read!(io, Ref{LocalDatetime}())[]) === keepLocal
+end
+@testset "Edge cases" begin
+    hour = TAIRelDatetime(h=1)
+    @test -3 * hour == -(3 * hour)
+    @test hour * -3 == TAIRelDatetime(h=3,isneg=true)
+    @test string(2 * TAIRelDatetime(gd=41000)) == "Nullable{TAIRelDatetime}()"
+    # Weekday rules
+    @test DateCoords(2019,11,4,4) == DateCoords(11,28,2019) # The fourth Thursday in November
+    @test string(DateCoords(2019,11,5,1)) == "Nullable{DateCoords}()" # There is no fifth Monday
+    @test string(CalCoords(2019,11,5,1)) == "Nullable{CalCoords}()"
+    # An uncertainty that is not specified is half a unit
+    day = LocalDatetime(7,4,2019,"Asia/Tokyo",p=3)
+    @test string(day) == "04-Jul-2019 ± 12 hours Asia/Tokyo"
+    @test !(day == day)
+    @test day ==‴ day
+    @test string(UTCDatetime(UTCDatetime(y=2019).tai,p=1)) == "01-Jan-2019 00:00 ± 30 seconds UTC"
+    # Results outside the range of dates
+    @test string(UTCDatetime(gy=99,y=999999999,m=12,d=31) + TAIRelDatetime(d=1)) == "Nullable{UTCDatetime}()"
+    @test string(creation - hour) == "Nullable{UTCDatetime}()"
+    @test string(LocalDatetime(creation,"UTC") - hour) == "Nullable{LocalDatetime}()"
+    # A fraction specifies the entire length
+    @test string(TAIRelDatetime(d=1,splusfrac=2.5)) == "Nullable{TAIRelDatetime}()"
+    @test string(TAIRelDatetime(h=1,splusfrac=2.5)) == "Nullable{TAIRelDatetime}()"
+    @test TAIRelDatetime(splusfrac=2.5,isneg=true) == TAIRelDatetime(splusfrac=-2.5)
+    @test UncertainFloat64(1.5).value == 1.5
 end

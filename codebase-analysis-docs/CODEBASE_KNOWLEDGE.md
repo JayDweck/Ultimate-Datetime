@@ -203,6 +203,20 @@ Checked with 240,000 times, half close to the jumps: all were within 1 attosecon
 - **5.15 (fixed)** Julia files had hard-coded paths. `UltimateDT.jl` now looks for the libraries in its own project folder first: on Windows, `x64/Release`, or `x64/Debug` if it is newer or the only one; on Linux and macOS, `build`. The demo loads the `UltimateDT.jl` beside it. The code still depends on the `Nullables` package, and there is no `Project.toml`.
 - **5.16 (fixed)** The Linux and macOS build did not compile: `__attribute__` was misspelled in an invalid declaration, and `strcpy_s` and `strnlen_s` only exist on Windows. There was also no build file for Linux.
 - **5.29 (fixed)** `sprintfDays` told `sprintf_s` that its 19-byte buffer had 20 bytes. The text always fit, so results were right, but Ubuntu and macOS check the size and stopped the program whenever a `TAIRelDatetime` was formatted. Found by the first run on GitHub.
+
+### Found while writing the manual (all confirmed and fixed, 2026-12-30)
+
+- **5.30 Dates were wrong when several threads used the library.** `dayOfYearToMonthDay` returned a shared static buffer, which every conversion from ticks to a date, and between calendars, uses. With 8 threads adding an hour to different dates, 61,190 of 24,000,000 results had the wrong date. Buffers and tables that change are now separate for each thread.
+- **5.31 Multiplying a duration by a negative integer lost the sign**, so -3 x 1 hour was +3 hours.
+- **5.32 Multiplying a duration by a decimal was sometimes 4.29 seconds wrong**, about once in several thousand multiplications, such as 603,384 s x 143.75. A slightly negative remainder became a large unsigned number. The same calculation in the constructors that take a fraction could be wrong by about 4 ns. `splitSeconds` now uses exact remainders: 0 errors in 400,000 products.
+- **5.33 A weekday rule with no matching date called `abort()`.** It now returns `InvalidDayOfMonth`. An earliest day of 0, which was the default in Julia, read past the valid days; a day skipped by the calendar did too. Both now mean the next day that exists. A calendar change that skipped the 26th made every rule in that month fail.
+- **5.34 A `LocalDatetime` with a precision and an uncertainty of 0 was treated as exact by `==`.** It now means half a unit, as for a `UTCDatetime`. So do the functions that derive values from ticks. `adjust` corrects saved values.
+- **5.35 `LocalDatetime` rejected most dates more than a billion years away**, as "within a skipped period". Daylight saving segments were created without the gigayear. `nearbyYear` now uses an equivalent year, since the calendar repeats every 400 years.
+- **5.36 Results outside the range of dates.** Subtracting past the Big Bang returned the Big Bang; it is now `NegativeTime`. Julia showed nonsense after the last date, and now reports an error.
+- **5.37 The C headers could only be included in one file.** They now have include guards and `static inline` functions.
+- **5.38 Smaller ones.** `&= !Flag` cleared every error instead of one, in 6 places. Zero could be negative, so it was not equal to zero. An `UncertainDouble` of 1.5 became 1.5000000000000002. A ratio with a denominator of 0 displayed as "I x 10F", now "Infinity". Julia's `TAIRelDatetime` ignored the days when `dfrac` or `splusfrac` was given, and now reports an error.
+
+For 120,000 random cases, dates, local times, comparisons and weekday results are identical before and after these fixes; only the last digits of decimal calculations changed.
 - **5.17 (fixed)** The Visual Studio solution maps the x64 **Release** configuration to **Debug**, so a Release build produces Debug DLLs (from reading).
 
 ## 6. Building and testing
@@ -259,7 +273,7 @@ Time zones use three tables in `LocalDatetime.c`:
 
 The period and segment searches compare dates with `isBeforeCoords`, which requires both to be on the Gregorian calendar and in the same zone and frame. Use `isLessLDTLCC` anywhere else.
 
-`compare_time_zone_versions.c` writes results that must not change between two builds. It gave the same output before and after each step of this work for 3,960,000 cases in all 440 zones. `check_time_zone_threads.c` found no differences with 16 threads.
+`compare_time_zone_versions.c` writes results that must not change between two builds. It gave the same output before and after each step of this work for 3,960,000 cases in all 440 zones. `check_time_zone_threads.c` found no differences with 16 threads, but its threads all do the same work in the same order, so it missed 5.30. `check_threads_dates.c` gives each thread a different date.
 
 ### Automatic tests
 
@@ -397,7 +411,7 @@ Checked with random values from the Big Bang to the year 87 billion on 6 calenda
 
 ## 7. Before changing the code
 
-- Several string formatters share static buffers, so they are not thread-safe.
+- Any static buffer that is changed must be `THREAD_LOCAL`, as in 5.30.
 - A new leap second means updating `numLeapSeconds`, `UTCLeapDates` and `leapTicks` together.
 - Changing a C struct means changing the matching Julia `struct`.
 - New zone data may exceed `maxTimeZonePeriods` (127), and may use syntax the generator does not support; it stops with an error for the cases known.
@@ -405,8 +419,7 @@ Checked with random values from the Big Bang to the year 87 billion on 6 calenda
 
 ## 8. Recommended order
 
-1. Merge the automatic tests (section 6) into `master`.
-2. Update the time zone data when IANA makes a release that matters to you (section 6).
+1. Update the time zone data when IANA makes a release that matters to you (section 6).
 
 ## 9. Limits
 
@@ -417,4 +430,4 @@ The 32-bit tick build and the Xcode projects were not tried. Formatting, uncerta
 - `architecture.mmd`, `local-to-ticks.mmd`: diagram sources
 - `suggested-fixes.patch`: fixes 5.1 to 5.4 and the dormant sign bug; apply with `git apply`
 - `julia-calendar-type.patch`: fix for 5.0; apply with `git apply`
-- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`, `check_adjust_utc_save.c`, `check_adjust_utc_load.c`, `check_adjust_utc_expected.py`, `check_relcal.c`, `check_relcal_expected.py`, `check_relcal_datetimes.c`, `check_early_utc.c`, `check_early_utc_expected.py`, `check_early_atomic.c`, `check_early_atomic_expected.py`, `check_far_calendars.c`, `compare_time_zone_versions.c`, `check_time_zone_threads.c`, `benchmark.c`, `benchmark.jl`: the checks above. `run_checks.sh` runs the seven that need no other files, and `test_windows.bat` builds and tests on Windows. For each set of three `adjust` checks, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries
+- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`, `check_adjust_utc_save.c`, `check_adjust_utc_load.c`, `check_adjust_utc_expected.py`, `check_relcal.c`, `check_relcal_expected.py`, `check_relcal_datetimes.c`, `check_early_utc.c`, `check_early_utc_expected.py`, `check_early_atomic.c`, `check_early_atomic_expected.py`, `check_far_calendars.c`, `compare_time_zone_versions.c`, `check_time_zone_threads.c`, `benchmark.c`, `benchmark.jl`: the checks above. `check_threads_dates.c` and `check_edge_cases.c` cover defects 5.30 to 5.38. `run_checks.sh` runs the nine that need no other files, and `test_windows.bat` builds and tests on Windows. For each set of three `adjust` checks, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries
