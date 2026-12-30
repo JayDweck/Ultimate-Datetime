@@ -1955,7 +1955,7 @@ int compareLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 				GMTOffset1 = PeriodTimeZones[lcc1.timezoneIndex].periods[lcc1.periodIndex].gMTOffset;
 				lcc1 = offsetLocalCalCoordsDT(lcc1, negateUTCOffset(GMTOffset1));
 			}
-			if (lcc2.frame == 2)
+			if (lcc2.frame == 1)
 			{
 				// Translate to universal frame of reference
 				GMTOffset2 = PeriodTimeZones[lcc2.timezoneIndex].periods[lcc2.periodIndex].gMTOffset;
@@ -1999,7 +1999,7 @@ int compareLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 			GMTOffset1 = PeriodTimeZones[lcc1.timezoneIndex].periods[lcc1.periodIndex].gMTOffset;
 			lcc1 = offsetLocalCalCoordsDT(lcc1, negateUTCOffset(GMTOffset1));
 		}
-		if (lcc2.frame == 2)
+		if (lcc2.frame == 1)
 		{
 			// Translate to universal frame of reference
 			GMTOffset2 = PeriodTimeZones[lcc2.timezoneIndex].periods[lcc2.periodIndex].gMTOffset;

@@ -2,7 +2,7 @@
 
 Written 2026-12-29 from the Git repository `Ultimate-Datetime`, branch `master`, commit `21fbeaa` (29 Nov 2019). Paths and line numbers refer to that commit. This replaces the earlier analysis of the September 2018 zip.
 
-**Status, 2026-12-29:** defects 5.0 to 5.7, 5.13 and 5.14 are fixed on `fix-date-conversions` and the DLLs in `x64/Debug` are rebuilt from it. They are committed on the local branch `fix-date-conversions`, not pushed. The descriptions below record commit `21fbeaa` as it was.
+**Status, 2026-12-29:** defects 5.0 to 5.7, 5.13, 5.14 and 5.18 are fixed on `fix-date-conversions` and the DLLs in `x64/Debug` are rebuilt from it. They are committed on the local branch `fix-date-conversions`, not pushed. The descriptions below record commit `21fbeaa` as it was.
 
 **Confirmed** means reproduced by running the C code (VS 2022) or the Julia code (Julia 1.13.6). **From reading** means it was not run.
 
@@ -146,13 +146,13 @@ The conversion's comment says it assumes valid input, but the new arithmetic fun
 
 **5.11 `getLDTNanoSecond` (from reading).** `LocalDatetime.c:6308` adds hundredths of a second as if they were nanoseconds.
 
-### Found while fixing 5.5 to 5.7, still open
+### Found while fixing 5.5 to 5.7
 
-**5.18 Comparing local times in different zones is wrong (confirmed).** `compareLocalCalCoordsDT` never converts its second value from standard to universal time: after converting it from wall time it tests `lcc2.frame == 2` where `== 1` is needed, in two places. New York 12:00 equals London 17:00 on 4 July 2018, but London 17:00 does not equal New York 12:00, and New York 12:00 does not equal Tokyo 01:00 the next day. The repeated autumn hour is also ordered backwards. Subtraction is not affected.
+**5.18 Comparing local times in different zones is wrong (confirmed; now fixed).** `compareLocalCalCoordsDT` never converted its second value from standard to universal time: after converting it from wall time it tested `lcc2.frame == 2` where `== 1` is needed, in two places. Checked against tick order, 83,079 of 1,350,000 comparisons were wrong before the fix and none after. Before the fix: New York 12:00 equals London 17:00 on 4 July 2018, but London 17:00 does not equal New York 12:00, and New York 12:00 does not equal Tokyo 01:00 the next day. The repeated autumn hour is also ordered backwards. Subtraction is not affected.
 
-**5.19 Some valid local times near a calendar changeover are rejected (confirmed).** When the wall date is the last Julian day but the universal date falls in the skipped days, conversion to `UTCDatetime` returns `InvalidDayOfMonth`. Example: 23:30 on 4 Oct 1582 in New York.
+**5.19 (open) Some valid local times near a calendar changeover are rejected (confirmed).** When the wall date is the last Julian day but the universal date falls in the skipped days, conversion to `UTCDatetime` returns `InvalidDayOfMonth`. Example: 23:30 on 4 Oct 1582 in New York.
 
-**5.20 Uncertainty can round past its limit (confirmed).** Adding values can give an uncertainty such as 10 where 9 is the maximum, so the result is reported invalid. This happened in 134 of 31,668 combinations tried (757 of 29,952 before 5.7 was fixed).
+**5.20 (open) Uncertainty can round past its limit (confirmed).** Adding values can give an uncertainty such as 10 where 9 is the maximum, so the result is reported invalid. This happened in 134 of 31,668 combinations tried (757 of 29,952 before 5.7 was fixed).
 
 ### 1961-1971
 
@@ -178,7 +178,7 @@ Run the test program from a folder containing `datetimetest.input`. It overwrite
 
 | Check | Original | With patch |
 |---|---|---|
-| Project suite | 691/691 | 712/712, with 21 tests added |
+| Project suite | 691/691 | 715/715, with 24 tests added |
 | Date to ticks, 1,880,047 dates | 0 wrong | 0 wrong |
 | Ticks to date, same dates | 36,459 wrong | 0 wrong |
 | Gregorian to Julian, 298,403 days, 1583-2399 | 1,845 wrong | 0 wrong |
@@ -202,7 +202,7 @@ The inline tests also passed in 5 runs with both patches together. A failing tes
 From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seconds. The local check exercises only conversion and return, not whether zone rules are right.
 
 **Why the suite misses these bugs.**
-- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. The branch adds 21 tests, but zone rules are still not covered.
+- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. The branch adds 24 tests, but zone rules are still not covered.
 - Line 668 of `datetimetest.input` is the 31 December bug. It is marked `Fail`, meaning "pass if the answer differs from 2436204". The library answers 2436582, the correct answer is 2436217, and both count as a pass. The working copy now expects 2436217, and `datetimetest.output` is updated to match.
 - The stored `timezoneperiods.output` is out of date, but only in "+/- 10 milliseconds" text that is no longer printed.
 
@@ -218,7 +218,7 @@ From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seco
 
 1. Review and merge `fix-date-conversions`.
 2. Add tests for the dates in section 5, then for zones and local arithmetic.
-3. Fix the cross-zone comparison (5.18), then 5.19 and 5.20.
+3. Fix 5.19 and 5.20.
 4. Add the IANA files to the repository, then update the zone data and aliases.
 5. Decide whether to finish the 1961-1971 design.
 6. Finish or remove `LocalDatetime`.
@@ -232,4 +232,4 @@ From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seco
 - `architecture.mmd`, `local-to-ticks.mmd`: diagram sources
 - `suggested-fixes.patch`: fixes 5.1 to 5.4 and the dormant sign bug; apply with `git apply`
 - `julia-calendar-type.patch`: fix for 5.0; apply with `git apply`
-- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`: the checks above. Compile from the repository root and link the first two libraries
+- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`: the checks above. Compile from the repository root and link the first two libraries

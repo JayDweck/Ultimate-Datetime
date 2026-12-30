@@ -708,5 +708,8 @@ PASSED Subtracting local datetimes reports invalid input
 PASSED Converting a local datetime with an invalid time zone reports the error
 PASSED An invalid local datetime is not ordered or equal
 PASSED 00:30 plus 1 hour is the first 01:30 when clocks go back
+PASSED New York 12:00 equals London 17:00 in either order
+PASSED New York 12:00 equals Tokyo 01:00 the next day in either order
+PASSED The first 01:30 is before the second 01:30 when clocks go back
 PASSED Offsetting a CalCoords carries into the next year
 PASSED A period jump offset cannot be applied to a CalCoords

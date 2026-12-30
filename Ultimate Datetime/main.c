@@ -64,6 +64,16 @@ static void regressionChecks(FILE *ofp)
 	l = addRelToLocalCalCoordsDT(goodL, hour1, 1);
 	reportCheck(ofp, l.lccInit == 0 && l.cc.time.hour == 1 && l.bOrA == 1, "00:30 plus 1 hour is the first 01:30 when clocks go back");
 
+	// Compare local datetimes in different time zones and in a repeated hour
+	goodL = createLocalCalCoordsDT(0, 2018, 7, 4, 12, 0, 0, 0, 0, 0, "America/New_York", 'w', ' ', 1);
+	l = createLocalCalCoordsDT(0, 2018, 7, 4, 17, 0, 0, 0, 0, 0, "Europe/London", 'w', ' ', 1);
+	reportCheck(ofp, isEqualLocalCalCoordsDT(goodL, l) && isEqualLocalCalCoordsDT(l, goodL), "New York 12:00 equals London 17:00 in either order");
+	l = createLocalCalCoordsDT(0, 2018, 7, 5, 1, 0, 0, 0, 0, 0, "Asia/Tokyo", 'w', ' ', 1);
+	reportCheck(ofp, isEqualLocalCalCoordsDT(goodL, l) && isEqualLocalCalCoordsDT(l, goodL), "New York 12:00 equals Tokyo 01:00 the next day in either order");
+	goodL = createLocalCalCoordsDT(0, 2018, 11, 4, 1, 30, 0, 0, 0, 0, "America/New_York", 'w', 'b', 1);
+	l = createLocalCalCoordsDT(0, 2018, 11, 4, 1, 30, 0, 0, 0, 0, "America/New_York", 'w', 'a', 1);
+	reportCheck(ofp, isLessLocalCalCoordsDT(goodL, l) && isGreaterLocalCalCoordsDT(l, goodL), "The first 01:30 is before the second 01:30 when clocks go back");
+
 	// Offset a CalCoords
 	cc = offsetCalCoords(createCalCoords(0, 2018, 12, 31, 23, 30, 0, 0, 0, 0), createUTCOffset(0, 0, 1, 0, 0, 0, "u-s"));
 	reportCheck(ofp, cc.ccInit == 0 && cc.date.year == 2019 && cc.date.month == 1 && cc.date.dayOfMonth == 1 &&
