@@ -4242,7 +4242,7 @@ int cumLeapSecondsAdj(TAITicks adjt1)
 //			// Perform carry
 //			carry = seconds/e9;
 //			gigaseconds += carry;
-//			seconds -= carry*e9;
+//			seconds -= (uint32_t)carry * e9;
 //
 //			// Add in tempseconds 
 //			seconds += tempseconds;
@@ -4260,7 +4260,7 @@ int cumLeapSecondsAdj(TAITicks adjt1)
 //			// Perform carry
 //			carry = seconds/e9;
 //			gigaseconds += carry;
-//			seconds -= carry*e9;
+//			seconds -= (uint32_t)carry * e9;
 //
 //			u2.tai = createTicks(gigaseconds, seconds, nanosecond, attosecond);
 //			return u2;
@@ -4305,7 +4305,7 @@ int cumLeapSecondsAdj(TAITicks adjt1)
 //			// Perform carry
 //			carry = seconds/e9;
 //			gigaseconds += carry;
-//			seconds -= carry*e9;
+//			seconds -= (uint32_t)carry * e9;
 //
 //			// Add in tempseconds 
 //			seconds += tempseconds;
@@ -4424,7 +4424,7 @@ int cumLeapSecondsAdj(TAITicks adjt1)
 //				// Perform carry
 //				carry = seconds/e9;
 //				gigaseconds += carry;
-//				seconds -= carry*e9;
+//				seconds -= (uint32_t)carry * e9;
 //
 //				// Add in tempseconds 
 //				seconds += tempseconds;
@@ -4639,7 +4639,7 @@ int cumLeapSecondsAdj(TAITicks adjt1)
 //			// Perform carry
 //			carry = seconds/e9;
 //			gigaseconds += carry;
-//			seconds -= carry*e9;
+//			seconds -= (uint32_t)carry * e9;
 //
 //			// Add in tempseconds 
 //			seconds += tempseconds;
@@ -4656,7 +4656,7 @@ int cumLeapSecondsAdj(TAITicks adjt1)
 //			// Perform carry
 //			carry = seconds/e9;
 //			gigaseconds += carry;
-//			seconds -= carry*e9;
+//			seconds -= (uint32_t)carry * e9;
 //
 //			// Create a relative tick value representing the time since 2400
 //			r1 = createRelTicks(gigaseconds, seconds, nanosecond, attosecond, 0);
@@ -4861,7 +4861,7 @@ UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecon
 			// Perform carry
 			carry = seconds / e9;
 			gigaseconds += carry;
-			seconds -= carry*e9;
+			seconds -= (uint32_t)carry * e9;
 
 			// Add in tempseconds 
 			seconds += tempseconds;
@@ -4879,7 +4879,7 @@ UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecon
 			// Perform carry
 			carry = seconds / e9;
 			gigaseconds += carry;
-			seconds -= carry*e9;
+			seconds -= (uint32_t)carry * e9;
 
 			u2.tai = createTicks(gigaseconds, seconds, nanosecond, attosecond);
 			return u2;
@@ -4923,7 +4923,7 @@ UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecon
 			// Perform carry
 			carry = seconds / e9;
 			gigaseconds += carry;
-			seconds -= carry*e9;
+			seconds -= (uint32_t)carry * e9;
 
 			// Add in tempseconds 
 			seconds += tempseconds;
@@ -5042,7 +5042,7 @@ UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecon
 				// Perform carry
 				carry = seconds / e9;
 				gigaseconds += carry;
-				seconds -= carry*e9;
+				seconds -= (uint32_t)carry * e9;
 
 				// Add in tempseconds 
 				seconds += tempseconds;
@@ -5201,7 +5201,7 @@ UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecon
 			// Perform carry
 			carry = seconds / e9;
 			gigaseconds += carry;
-			seconds -= carry*e9;
+			seconds -= (uint32_t)carry * e9;
 
 			// Add in tempseconds 
 			seconds += tempseconds;
@@ -5218,7 +5218,7 @@ UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecon
 			// Perform carry
 			carry = seconds / e9;
 			gigaseconds += carry;
-			seconds -= carry*e9;
+			seconds -= (uint32_t)carry * e9;
 
 			// Create a relative tick value representing the time since 2400
 			r1 = createRelTicks(gigaseconds, seconds, nanosecond, attosecond, 0);

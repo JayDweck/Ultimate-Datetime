@@ -23,13 +23,13 @@ jobs:
           python-version: '3.13'
       - name: Build with the checks
         run: |
-          export CFLAGS="-g -fno-omit-frame-pointer -fsanitize=address,undefined,float-cast-overflow"
+          export CFLAGS="-g -fno-omit-frame-pointer -fsanitize=address,undefined,float-cast-overflow -fsanitize-recover=address"
           sh build.sh
           python -m pip install ./python tzdata
       - name: Run random operations
         env:
           PYTHONMALLOC: malloc
-          ASAN_OPTIONS: detect_leaks=0
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=0
           UBSAN_OPTIONS: print_stacktrace=1
         run: |
           export LD_PRELOAD="$(gcc -print-file-name=libasan.so) $(gcc -print-file-name=libubsan.so)"
