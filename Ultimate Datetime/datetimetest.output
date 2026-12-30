@@ -728,5 +728,15 @@ PASSED A perpetual rule can start after a gap - Haiti since 2017
 PASSED A rule for a Friday on or before the 1st - Jerusalem in 2011
 PASSED A simultaneous change of GMT offset and rule - Samara in 2010
 PASSED Links can be used to create a local datetime and as a translation target
+PASSED A LocalDatetime keeps its time zone, precision and uncertainty
+PASSED Translate a LocalDatetime to a different time zone
+PASSED Create a UTCDatetime from a LocalDatetime
+PASSED Create a LocalCalCoordsDT from a LocalDatetime
+PASSED A local day begins at midnight local time
+PASSED A local day without a midnight begins when the clocks change
+PASSED A LocalDatetime identifies the second occurrence of a repeated hour
+PASSED An offset with a fraction of a second does not affect the local time
+PASSED An invalid LocalDatetime reports the error
+PASSED Permanent time zone numbers identify the time zone
 PASSED Offsetting a CalCoords carries into the next year
 PASSED A period jump offset cannot be applied to a CalCoords

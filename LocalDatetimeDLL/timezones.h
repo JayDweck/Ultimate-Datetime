@@ -3272,3 +3272,895 @@ static const uint32_t TimeZoneIndices[numTimeZones][2] =
     2329, 2330,
     2331, 2332,
 };
+
+#define numTimeZoneNumbers 440 // Permanent time zone numbers, including any no longer used
+
+// The permanent number of each time zone
+static const uint16_t TimeZoneNumbers[numTimeZones] =
+{
+    0, // Africa/Abidjan
+    1, // Africa/Accra
+    2, // Africa/Addis_Ababa
+    3, // Africa/Algiers
+    4, // Africa/Asmara
+    5, // Africa/Bamako
+    6, // Africa/Bangui
+    7, // Africa/Banjul
+    8, // Africa/Bissau
+    9, // Africa/Blantyre
+    10, // Africa/Brazzaville
+    11, // Africa/Bujumbura
+    12, // Africa/Cairo
+    13, // Africa/Casablanca
+    14, // Africa/Ceuta
+    15, // Africa/Conakry
+    16, // Africa/Dakar
+    17, // Africa/Dar_es_Salaam
+    18, // Africa/Djibouti
+    19, // Africa/Douala
+    20, // Africa/El_Aaiun
+    21, // Africa/Freetown
+    22, // Africa/Gaborone
+    23, // Africa/Harare
+    24, // Africa/Johannesburg
+    25, // Africa/Juba
+    26, // Africa/Kampala
+    27, // Africa/Khartoum
+    28, // Africa/Kigali
+    29, // Africa/Kinshasa
+    30, // Africa/Lagos
+    31, // Africa/Libreville
+    32, // Africa/Lome
+    33, // Africa/Luanda
+    34, // Africa/Lubumbashi
+    35, // Africa/Lusaka
+    36, // Africa/Malabo
+    37, // Africa/Maputo
+    38, // Africa/Maseru
+    39, // Africa/Mbabane
+    40, // Africa/Mogadishu
+    41, // Africa/Monrovia
+    42, // Africa/Nairobi
+    43, // Africa/Ndjamena
+    44, // Africa/Niamey
+    45, // Africa/Nouakchott
+    46, // Africa/Ouagadougou
+    47, // Africa/Porto-Novo
+    48, // Africa/Sao_Tome
+    49, // Africa/Tripoli
+    50, // Africa/Tunis
+    51, // Africa/Windhoek
+    52, // America/Adak
+    53, // America/Anchorage
+    54, // America/Anguilla
+    55, // America/Antigua
+    56, // America/Araguaina
+    57, // America/Argentina/Buenos_Aires
+    58, // America/Argentina/Catamarca
+    59, // America/Argentina/Cordoba
+    60, // America/Argentina/Jujuy
+    61, // America/Argentina/La_Rioja
+    62, // America/Argentina/Mendoza
+    63, // America/Argentina/Rio_Gallegos
+    64, // America/Argentina/Salta
+    65, // America/Argentina/San_Juan
+    66, // America/Argentina/San_Luis
+    67, // America/Argentina/Tucuman
+    68, // America/Argentina/Ushuaia
+    69, // America/Aruba
+    70, // America/Asuncion
+    71, // America/Atikokan
+    72, // America/Bahia
+    73, // America/Bahia_Banderas
+    74, // America/Barbados
+    75, // America/Belem
+    76, // America/Belize
+    77, // America/Blanc-Sablon
+    78, // America/Boa_Vista
+    79, // America/Bogota
+    80, // America/Boise
+    81, // America/Cambridge_Bay
+    82, // America/Campo_Grande
+    83, // America/Cancun
+    84, // America/Caracas
+    85, // America/Cayenne
+    86, // America/Cayman
+    87, // America/Chicago
+    88, // America/Chihuahua
+    89, // America/Ciudad_Juarez
+    90, // America/Costa_Rica
+    91, // America/Coyhaique
+    92, // America/Creston
+    93, // America/Cuiaba
+    94, // America/Curacao
+    95, // America/Danmarkshavn
+    96, // America/Dawson
+    97, // America/Dawson_Creek
+    98, // America/Denver
+    99, // America/Detroit
+    100, // America/Dominica
+    101, // America/Edmonton
+    102, // America/Eirunepe
+    103, // America/El_Salvador
+    104, // America/Fort_Nelson
+    105, // America/Fortaleza
+    106, // America/Glace_Bay
+    107, // America/Goose_Bay
+    108, // America/Grand_Turk
+    109, // America/Grenada
+    110, // America/Guadeloupe
+    111, // America/Guatemala
+    112, // America/Guayaquil
+    113, // America/Guyana
+    114, // America/Halifax
+    115, // America/Havana
+    116, // America/Hermosillo
+    117, // America/Indiana/Indianapolis
+    118, // America/Indiana/Knox
+    119, // America/Indiana/Marengo
+    120, // America/Indiana/Petersburg
+    121, // America/Indiana/Tell_City
+    122, // America/Indiana/Vevay
+    123, // America/Indiana/Vincennes
+    124, // America/Indiana/Winamac
+    125, // America/Inuvik
+    126, // America/Iqaluit
+    127, // America/Jamaica
+    128, // America/Juneau
+    129, // America/Kentucky/Louisville
+    130, // America/Kentucky/Monticello
+    131, // America/La_Paz
+    132, // America/Lima
+    133, // America/Los_Angeles
+    134, // America/Maceio
+    135, // America/Managua
+    136, // America/Manaus
+    137, // America/Martinique
+    138, // America/Matamoros
+    139, // America/Mazatlan
+    140, // America/Menominee
+    141, // America/Merida
+    142, // America/Metlakatla
+    143, // America/Mexico_City
+    144, // America/Miquelon
+    145, // America/Moncton
+    146, // America/Monterrey
+    147, // America/Montevideo
+    148, // America/Montserrat
+    149, // America/Nassau
+    150, // America/New_York
+    151, // America/Nome
+    152, // America/Noronha
+    153, // America/North_Dakota/Beulah
+    154, // America/North_Dakota/Center
+    155, // America/North_Dakota/New_Salem
+    156, // America/Nuuk
+    157, // America/Ojinaga
+    158, // America/Panama
+    159, // America/Paramaribo
+    160, // America/Phoenix
+    161, // America/Port-au-Prince
+    162, // America/Port_of_Spain
+    163, // America/Porto_Velho
+    164, // America/Puerto_Rico
+    165, // America/Punta_Arenas
+    166, // America/Rankin_Inlet
+    167, // America/Recife
+    168, // America/Regina
+    169, // America/Resolute
+    170, // America/Rio_Branco
+    171, // America/Santarem
+    172, // America/Santiago
+    173, // America/Santo_Domingo
+    174, // America/Sao_Paulo
+    175, // America/Scoresbysund
+    176, // America/Sitka
+    177, // America/St_Johns
+    178, // America/St_Kitts
+    179, // America/St_Lucia
+    180, // America/St_Thomas
+    181, // America/St_Vincent
+    182, // America/Swift_Current
+    183, // America/Tegucigalpa
+    184, // America/Thule
+    185, // America/Tijuana
+    186, // America/Toronto
+    187, // America/Tortola
+    188, // America/Vancouver
+    189, // America/Whitehorse
+    190, // America/Winnipeg
+    191, // America/Yakutat
+    192, // Antarctica/Casey
+    193, // Antarctica/Davis
+    194, // Antarctica/DumontDUrville
+    195, // Antarctica/Macquarie
+    196, // Antarctica/Mawson
+    197, // Antarctica/McMurdo
+    198, // Antarctica/Palmer
+    199, // Antarctica/Rothera
+    200, // Antarctica/Syowa
+    201, // Antarctica/Troll
+    202, // Antarctica/Vostok
+    203, // Asia/Aden
+    204, // Asia/Almaty
+    205, // Asia/Amman
+    206, // Asia/Anadyr
+    207, // Asia/Aqtau
+    208, // Asia/Aqtobe
+    209, // Asia/Ashgabat
+    210, // Asia/Atyrau
+    211, // Asia/Baghdad
+    212, // Asia/Bahrain
+    213, // Asia/Baku
+    214, // Asia/Bangkok
+    215, // Asia/Barnaul
+    216, // Asia/Beirut
+    217, // Asia/Bishkek
+    218, // Asia/Brunei
+    219, // Asia/Chita
+    220, // Asia/Colombo
+    221, // Asia/Damascus
+    222, // Asia/Dhaka
+    223, // Asia/Dili
+    224, // Asia/Dubai
+    225, // Asia/Dushanbe
+    226, // Asia/Famagusta
+    227, // Asia/Gaza
+    228, // Asia/Hebron
+    229, // Asia/Ho_Chi_Minh
+    230, // Asia/Hong_Kong
+    231, // Asia/Hovd
+    232, // Asia/Irkutsk
+    233, // Asia/Jakarta
+    234, // Asia/Jayapura
+    235, // Asia/Jerusalem
+    236, // Asia/Kabul
+    237, // Asia/Kamchatka
+    238, // Asia/Karachi
+    239, // Asia/Kathmandu
+    240, // Asia/Khandyga
+    241, // Asia/Kolkata
+    242, // Asia/Krasnoyarsk
+    243, // Asia/Kuala_Lumpur
+    244, // Asia/Kuching
+    245, // Asia/Kuwait
+    246, // Asia/Macau
+    247, // Asia/Magadan
+    248, // Asia/Makassar
+    249, // Asia/Manila
+    250, // Asia/Muscat
+    251, // Asia/Nicosia
+    252, // Asia/Novokuznetsk
+    253, // Asia/Novosibirsk
+    254, // Asia/Omsk
+    255, // Asia/Oral
+    256, // Asia/Phnom_Penh
+    257, // Asia/Pontianak
+    258, // Asia/Pyongyang
+    259, // Asia/Qatar
+    260, // Asia/Qostanay
+    261, // Asia/Qyzylorda
+    262, // Asia/Riyadh
+    263, // Asia/Sakhalin
+    264, // Asia/Samarkand
+    265, // Asia/Seoul
+    266, // Asia/Shanghai
+    267, // Asia/Singapore
+    268, // Asia/Srednekolymsk
+    269, // Asia/Taipei
+    270, // Asia/Tashkent
+    271, // Asia/Tbilisi
+    272, // Asia/Tehran
+    273, // Asia/Thimphu
+    274, // Asia/Tokyo
+    275, // Asia/Tomsk
+    276, // Asia/Ulaanbaatar
+    277, // Asia/Urumqi
+    278, // Asia/Ust-Nera
+    279, // Asia/Vientiane
+    280, // Asia/Vladivostok
+    281, // Asia/Yakutsk
+    282, // Asia/Yangon
+    283, // Asia/Yekaterinburg
+    284, // Asia/Yerevan
+    285, // Atlantic/Azores
+    286, // Atlantic/Bermuda
+    287, // Atlantic/Canary
+    288, // Atlantic/Cape_Verde
+    289, // Atlantic/Faroe
+    290, // Atlantic/Madeira
+    291, // Atlantic/Reykjavik
+    292, // Atlantic/South_Georgia
+    293, // Atlantic/St_Helena
+    294, // Atlantic/Stanley
+    295, // Australia/Adelaide
+    296, // Australia/Brisbane
+    297, // Australia/Broken_Hill
+    298, // Australia/Darwin
+    299, // Australia/Eucla
+    300, // Australia/Hobart
+    301, // Australia/Lindeman
+    302, // Australia/Lord_Howe
+    303, // Australia/Melbourne
+    304, // Australia/Perth
+    305, // Australia/Sydney
+    306, // CST6CDT
+    307, // EST5EDT
+    308, // Etc/GMT
+    309, // Etc/GMT+1
+    310, // Etc/GMT+10
+    311, // Etc/GMT+11
+    312, // Etc/GMT+12
+    313, // Etc/GMT+2
+    314, // Etc/GMT+3
+    315, // Etc/GMT+4
+    316, // Etc/GMT+5
+    317, // Etc/GMT+6
+    318, // Etc/GMT+7
+    319, // Etc/GMT+8
+    320, // Etc/GMT+9
+    321, // Etc/GMT-1
+    322, // Etc/GMT-10
+    323, // Etc/GMT-11
+    324, // Etc/GMT-12
+    325, // Etc/GMT-13
+    326, // Etc/GMT-14
+    327, // Etc/GMT-2
+    328, // Etc/GMT-3
+    329, // Etc/GMT-4
+    330, // Etc/GMT-5
+    331, // Etc/GMT-6
+    332, // Etc/GMT-7
+    333, // Etc/GMT-8
+    334, // Etc/GMT-9
+    335, // Etc/UTC
+    336, // Europe/Amsterdam
+    337, // Europe/Andorra
+    338, // Europe/Astrakhan
+    339, // Europe/Athens
+    340, // Europe/Belgrade
+    341, // Europe/Berlin
+    342, // Europe/Brussels
+    343, // Europe/Bucharest
+    344, // Europe/Budapest
+    345, // Europe/Chisinau
+    346, // Europe/Copenhagen
+    347, // Europe/Dublin
+    348, // Europe/Gibraltar
+    349, // Europe/Guernsey
+    350, // Europe/Helsinki
+    351, // Europe/Isle_of_Man
+    352, // Europe/Istanbul
+    353, // Europe/Jersey
+    354, // Europe/Kaliningrad
+    355, // Europe/Kirov
+    356, // Europe/Kyiv
+    357, // Europe/Lisbon
+    358, // Europe/Ljubljana
+    359, // Europe/London
+    360, // Europe/Luxembourg
+    361, // Europe/Madrid
+    362, // Europe/Malta
+    363, // Europe/Minsk
+    364, // Europe/Monaco
+    365, // Europe/Moscow
+    366, // Europe/Oslo
+    367, // Europe/Paris
+    368, // Europe/Prague
+    369, // Europe/Riga
+    370, // Europe/Rome
+    371, // Europe/Samara
+    372, // Europe/Sarajevo
+    373, // Europe/Saratov
+    374, // Europe/Simferopol
+    375, // Europe/Skopje
+    376, // Europe/Sofia
+    377, // Europe/Stockholm
+    378, // Europe/Tallinn
+    379, // Europe/Tirane
+    380, // Europe/Ulyanovsk
+    381, // Europe/Vaduz
+    382, // Europe/Vienna
+    383, // Europe/Vilnius
+    384, // Europe/Volgograd
+    385, // Europe/Warsaw
+    386, // Europe/Zagreb
+    387, // Europe/Zurich
+    388, // Factory
+    389, // Indian/Antananarivo
+    390, // Indian/Chagos
+    391, // Indian/Christmas
+    392, // Indian/Cocos
+    393, // Indian/Comoro
+    394, // Indian/Kerguelen
+    395, // Indian/Mahe
+    396, // Indian/Maldives
+    397, // Indian/Mauritius
+    398, // Indian/Mayotte
+    399, // Indian/Reunion
+    400, // MST7MDT
+    401, // PST8PDT
+    402, // Pacific/Apia
+    403, // Pacific/Auckland
+    404, // Pacific/Bougainville
+    405, // Pacific/Chatham
+    406, // Pacific/Chuuk
+    407, // Pacific/Easter
+    408, // Pacific/Efate
+    409, // Pacific/Fakaofo
+    410, // Pacific/Fiji
+    411, // Pacific/Funafuti
+    412, // Pacific/Galapagos
+    413, // Pacific/Gambier
+    414, // Pacific/Guadalcanal
+    415, // Pacific/Guam
+    416, // Pacific/Honolulu
+    417, // Pacific/Kanton
+    418, // Pacific/Kiritimati
+    419, // Pacific/Kosrae
+    420, // Pacific/Kwajalein
+    421, // Pacific/Majuro
+    422, // Pacific/Marquesas
+    423, // Pacific/Midway
+    424, // Pacific/Nauru
+    425, // Pacific/Niue
+    426, // Pacific/Norfolk
+    427, // Pacific/Noumea
+    428, // Pacific/Pago_Pago
+    429, // Pacific/Palau
+    430, // Pacific/Pitcairn
+    431, // Pacific/Pohnpei
+    432, // Pacific/Port_Moresby
+    433, // Pacific/Rarotonga
+    434, // Pacific/Saipan
+    435, // Pacific/Tahiti
+    436, // Pacific/Tarawa
+    437, // Pacific/Tongatapu
+    438, // Pacific/Wake
+    439, // Pacific/Wallis
+};
+
+// The index of the time zone for each permanent number.  numTimeZones if the time zone no longer exists.
+static const uint16_t TimeZoneIndexFromNumber[numTimeZoneNumbers] =
+{
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    64,
+    65,
+    66,
+    67,
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+    74,
+    75,
+    76,
+    77,
+    78,
+    79,
+    80,
+    81,
+    82,
+    83,
+    84,
+    85,
+    86,
+    87,
+    88,
+    89,
+    90,
+    91,
+    92,
+    93,
+    94,
+    95,
+    96,
+    97,
+    98,
+    99,
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    110,
+    111,
+    112,
+    113,
+    114,
+    115,
+    116,
+    117,
+    118,
+    119,
+    120,
+    121,
+    122,
+    123,
+    124,
+    125,
+    126,
+    127,
+    128,
+    129,
+    130,
+    131,
+    132,
+    133,
+    134,
+    135,
+    136,
+    137,
+    138,
+    139,
+    140,
+    141,
+    142,
+    143,
+    144,
+    145,
+    146,
+    147,
+    148,
+    149,
+    150,
+    151,
+    152,
+    153,
+    154,
+    155,
+    156,
+    157,
+    158,
+    159,
+    160,
+    161,
+    162,
+    163,
+    164,
+    165,
+    166,
+    167,
+    168,
+    169,
+    170,
+    171,
+    172,
+    173,
+    174,
+    175,
+    176,
+    177,
+    178,
+    179,
+    180,
+    181,
+    182,
+    183,
+    184,
+    185,
+    186,
+    187,
+    188,
+    189,
+    190,
+    191,
+    192,
+    193,
+    194,
+    195,
+    196,
+    197,
+    198,
+    199,
+    200,
+    201,
+    202,
+    203,
+    204,
+    205,
+    206,
+    207,
+    208,
+    209,
+    210,
+    211,
+    212,
+    213,
+    214,
+    215,
+    216,
+    217,
+    218,
+    219,
+    220,
+    221,
+    222,
+    223,
+    224,
+    225,
+    226,
+    227,
+    228,
+    229,
+    230,
+    231,
+    232,
+    233,
+    234,
+    235,
+    236,
+    237,
+    238,
+    239,
+    240,
+    241,
+    242,
+    243,
+    244,
+    245,
+    246,
+    247,
+    248,
+    249,
+    250,
+    251,
+    252,
+    253,
+    254,
+    255,
+    256,
+    257,
+    258,
+    259,
+    260,
+    261,
+    262,
+    263,
+    264,
+    265,
+    266,
+    267,
+    268,
+    269,
+    270,
+    271,
+    272,
+    273,
+    274,
+    275,
+    276,
+    277,
+    278,
+    279,
+    280,
+    281,
+    282,
+    283,
+    284,
+    285,
+    286,
+    287,
+    288,
+    289,
+    290,
+    291,
+    292,
+    293,
+    294,
+    295,
+    296,
+    297,
+    298,
+    299,
+    300,
+    301,
+    302,
+    303,
+    304,
+    305,
+    306,
+    307,
+    308,
+    309,
+    310,
+    311,
+    312,
+    313,
+    314,
+    315,
+    316,
+    317,
+    318,
+    319,
+    320,
+    321,
+    322,
+    323,
+    324,
+    325,
+    326,
+    327,
+    328,
+    329,
+    330,
+    331,
+    332,
+    333,
+    334,
+    335,
+    336,
+    337,
+    338,
+    339,
+    340,
+    341,
+    342,
+    343,
+    344,
+    345,
+    346,
+    347,
+    348,
+    349,
+    350,
+    351,
+    352,
+    353,
+    354,
+    355,
+    356,
+    357,
+    358,
+    359,
+    360,
+    361,
+    362,
+    363,
+    364,
+    365,
+    366,
+    367,
+    368,
+    369,
+    370,
+    371,
+    372,
+    373,
+    374,
+    375,
+    376,
+    377,
+    378,
+    379,
+    380,
+    381,
+    382,
+    383,
+    384,
+    385,
+    386,
+    387,
+    388,
+    389,
+    390,
+    391,
+    392,
+    393,
+    394,
+    395,
+    396,
+    397,
+    398,
+    399,
+    400,
+    401,
+    402,
+    403,
+    404,
+    405,
+    406,
+    407,
+    408,
+    409,
+    410,
+    411,
+    412,
+    413,
+    414,
+    415,
+    416,
+    417,
+    418,
+    419,
+    420,
+    421,
+    422,
+    423,
+    424,
+    425,
+    426,
+    427,
+    428,
+    429,
+    430,
+    431,
+    432,
+    433,
+    434,
+    435,
+    436,
+    437,
+    438,
+    439,
+};

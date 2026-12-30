@@ -1333,5 +1333,86 @@ for key in sort(collect(keys(TZIndices)))
   end
 end
 write(outfile, "};")
+#
+# Permanent time zone numbers
+#
+# The position of a time zone in the arrays above changes whenever time zones are added or removed, so
+#  it cannot be stored.  Each time zone also is assigned a permanent number, which is stored in a
+#  LocalDatetime.  The numbers are recorded in a file, which must be kept in the repository.
+#  Existing numbers never change and are never reused.  If a time zone becomes a link to another, its
+#  number refers to that time zone.
+#
+maxTimeZoneNumber = 510 # Stored in 9 bits, with 511 reserved to indicate no time zone
+numberFile = joinpath(TZFileDir, "zone-numbers.txt")
+zoneNumbers = Tuple{Int,String}[]
+if isfile(numberFile)
+  for line in readlines(numberFile)
+    if (length(line) == 0 || line[1] == '#')
+      continue
+    end
+    number, name = split(line)
+    push!(zoneNumbers, (parse(Int, number), String(name)))
+  end
+end
+if (length(unique(first.(zoneNumbers))) != length(zoneNumbers) || length(unique(last.(zoneNumbers))) != length(zoneNumbers))
+  error("Duplicate number or name in " * numberFile)
+end
+zoneKeys = sort(collect(keys(TZIndices)))
+numNewZones = 0
+for key in zoneKeys
+  if !(key in last.(zoneNumbers))
+    number = (length(zoneNumbers) == 0 ? 0 : maximum(first.(zoneNumbers)) + 1)
+    if (number > maxTimeZoneNumber)
+      error("There are no more permanent time zone numbers available")
+    end
+    push!(zoneNumbers, (number, key))
+    global numNewZones += 1
+  end
+end
+print("Assigned permanent numbers to " * string(numNewZones) * " new time zones.\n")
+if (numNewZones > 0)
+  # When only reviewing the headers, leave the original file unchanged
+  newNumberFile = (length(ARGS) > 0 ? joinpath(TZHeaderDir, "zone-numbers.txt") : numberFile)
+  open(newNumberFile, "w") do f
+    write(f, "# Permanent time zone numbers, which are stored in LocalDatetimes.\n")
+    write(f, "# Maintained by Julia Integration/TZFileReader.jl.  Do not change or remove any existing lines.\n")
+    for (number, name) in sort(zoneNumbers)
+      write(f, string(number), " ", name, "\n")
+    end
+  end
+end
+# Find the position of the time zone for each number, considering time zones that have become links
+numTimeZoneNumbers = maximum(first.(zoneNumbers)) + 1
+indexFromNumber = fill(length(zoneKeys), numTimeZoneNumbers)
+for (number, name) in zoneNumbers
+  for i in eachindex(zoneKeys)
+    if (name in TZNames[zoneKeys[i]])
+      indexFromNumber[number + 1] = i - 1
+    end
+  end
+  if (indexFromNumber[number + 1] == length(zoneKeys))
+    print("***** Time zone ", name, " no longer exists.  Its number is ", number, ".\n")
+  end
+end
+write(outfile, "
+
+#define numTimeZoneNumbers ", string(numTimeZoneNumbers), " // Permanent time zone numbers, including any no longer used
+
+// The permanent number of each time zone
+static const uint16_t TimeZoneNumbers[numTimeZones] =
+{\n")
+for key in zoneKeys
+  number = first(zoneNumbers[findfirst(x -> x[2] == key, zoneNumbers)])
+  write(outfile, "    ", string(number), ", // ", key, "\n")
+end
+write(outfile, "};
+
+// The index of the time zone for each permanent number.  numTimeZones if the time zone no longer exists.
+static const uint16_t TimeZoneIndexFromNumber[numTimeZoneNumbers] =
+{\n")
+for number = 0:numTimeZoneNumbers - 1
+  write(outfile, "    ", string(indexFromNumber[number + 1]), ",\n")
+end
+write(outfile, "};\n")
 close(outfile)
 end # Ends module FileProcessor

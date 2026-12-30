@@ -5663,70 +5663,210 @@ LocalCalCoordsDT translateLocalCalCoordsDT(LocalCalCoordsDT lcc, const char time
 	return lcc;
 }
 
+static CalCoords setSecondOfDay(CalCoords cc, int second)
+{
+	// Change the time of a CalCoords to a number of seconds after midnight
+	cc.time.hour = (uint8_t)(second / 3600);
+	cc.time.minute = (uint8_t)(second / 60 % 60);
+	cc.time.second = (uint8_t)(second % 60);
+	return cc;
+}
+
+static LocalCalCoordsDT createFirstLocalCalCoordsDT(CalCoords cc, LocalCalCoordsDT lcc)
+{
+	// Create a LocalCalCoordsDT from a CalCoords and the time zone and frame of a LocalCalCoordsDT
+	//	If the time is repeated, use the first occurrence.
+	LocalCalCoordsDT first = createLocalCalCoordsDTFromCalCoords(cc, lcc.timezone, lcc.frame, 0, lcc.futureAdjust);
+	if (first.lccInit == MissingBOrA)
+		first = createLocalCalCoordsDTFromCalCoords(cc, lcc.timezone, lcc.frame, 1, lcc.futureAdjust);
+	return first;
+}
+
+static LocalCalCoordsDT adjustLocalCalCoordsDT(LocalCalCoordsDT lcc, int8_t precision)
+{
+	// Adjust a LocalCalCoordsDT to be consistent with a precision, e.g., to midnight for a precision of days.
+	//	The time zone fields are recomputed, as they can be different at the adjusted time.
+	LocalCalCoordsDT adj;
+	CalCoords cc = adjustCalCoords(lcc.cc, precision);
+	int low, high, mid;
+
+	if (compareCalCoords(cc, lcc.cc) == -1) return lcc;
+	if (isSkippedCalCoords(cc))
+	{
+		// The month or year begins with skipped days, so use the first day that exists
+		uint32_t calendar = cc.date.calendar;
+		cc.date = firstGregorianDate(calendar);
+		cc.date.calendar = calendar;
+	}
+	if (precision <= 2)
+	{
+		// Within an hour, so the time is on the same side of a jump
+		adj = createLocalCalCoordsDTFromCalCoords(cc, lcc.timezone, lcc.frame, lcc.bOrA, lcc.futureAdjust);
+		if (adj.lccInit == 0) return adj;
+	}
+	// The adjusted time could be repeated, in which case use the first occurrence
+	adj = createFirstLocalCalCoordsDT(cc, lcc);
+	if (adj.lccInit != InvalidDatetime) return adj;
+	// The adjusted time might not exist, e.g., where clocks go forward at midnight.
+	//	Search for the first second that exists, up to the original time or the end of the day.
+	low = cc.time.hour * 3600 + cc.time.minute * 60 + cc.time.second; // Does not exist
+	high = (compareDateCoords(cc.date, lcc.cc.date) == -1 ?
+		lcc.cc.time.hour * 3600 + lcc.cc.time.minute * 60 + min(lcc.cc.time.second, 59) : 86399);
+	if (createFirstLocalCalCoordsDT(setSecondOfDay(cc, high), lcc).lccInit != 0) return lcc;
+	while (high - low > 1)
+	{
+		mid = (low + high) / 2;
+		if (createFirstLocalCalCoordsDT(setSecondOfDay(cc, mid), lcc).lccInit == 0) high = mid;
+		else low = mid;
+	}
+	return createFirstLocalCalCoordsDT(setSecondOfDay(cc, high), lcc);
+}
+
+static LocalDatetime packLocalDatetime(LocalCalCoordsDT lcc, TAITicks tai, int8_t precision, int8_t uncertainty)
+{
+	// Create a LocalDatetime from a valid LocalCalCoordsDT and the equivalent ticks
+	LocalDatetime ldt = { 0 };
+	UTCOffset gMTOffset;
+	uint8_t fracOffset = 0;
+
+	ldt.calendar = lcc.cc.date.calendar;
+	ldt.gigayear = lcc.cc.date.gigayear;
+	ldt.year = lcc.cc.date.year;
+	ldt.month = lcc.cc.date.month;
+	ldt.dayOfMonth = lcc.cc.date.dayOfMonth;
+	ldt.hour = lcc.cc.time.hour;
+	ldt.minute = lcc.cc.time.minute;
+	ldt.second = lcc.cc.time.second;
+	ldt.tai = tai;
+	ldt.precision = precision;
+	ldt.uncertainty = uncertainty;
+	if (lcc.frame != 0)
+	{
+		// Find the fractional second to add to universal time, in hundredths of a second
+		gMTOffset = PeriodTimeZones[lcc.timezoneIndex].periods[lcc.periodIndex].gMTOffset;
+		fracOffset = (gMTOffset.isNegative ? (100 - gMTOffset.hundredths) % 100 : gMTOffset.hundredths);
+	}
+	// Keep futureAdjust as specified, even if this is before the last leap second and the last period of
+	//	the time zone, since it could be needed after a translation to a different time zone
+	ldt.tzFields = packTimeZoneFieldsTZNumber(TimeZoneNumbers[lcc.timezoneIndex], lcc.periodIndex, lcc.frame,
+		lcc.ambigS == 1, lcc.ambigW == 1, lcc.beforeFlag == 1, lcc.futureAdjust, fracOffset);
+	ldt.sToWMinutes = lcc.sToWMinutes;
+	return ldt;
+}
+
+static LocalDatetime invalidLocalDatetime(uint16_t ldtInit)
+{
+	// Create a LocalDatetime with an error code and no time zone
+	LocalDatetime ldt = { 0 };
+	ldt.tzFields = packTimeZoneFieldsTZNumber(noTimeZoneNumber, 0, 0, 0, 0, 0, 0, 0);
+	ldt.ldtInit = ldtInit;
+	return ldt;
+}
+
 LocalDatetime createLocalDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT lcc, int8_t precision,
 	int8_t uncertainty)
 {
-	// Create a Local Datetime from a LocalCalCoords
-	//	If LocalCalCoords is invalid, return a LocalDatetime with the same error code
-	LocalDatetime ldt = { 0 };
+	// Create a LocalDatetime from a LocalCalCoordsDT
+	//	If LocalCalCoordsDT is invalid, return a LocalDatetime with the same error code
 	UTCDatetime utc;
-	CalCoords ccSave;
-	uint8_t periodIndex, fracOffset;
-	uint32_t timezoneIndex;
-	if (lcc.lccInit != 0)
+
+	if (precision > 99 || precision < maxPrecision || (precision < 99 && precision > minUTCPrecision) ||
+		!isValidUncertainty(uncertainty, precision, 0)) lcc.lccInit |= InvalidPrecision;
+	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
+	//
+	//   Adjust to be consistent with the precision
+	//
+	lcc = adjustLocalCalCoordsDT(lcc, precision);
+	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
+	//
+	//	 Compute the ticks.  Do not specify the precision, as this would adjust the universal time.
+	//	  E.g., midnight in New York would be adjusted to midnight in universal time.
+	//
+	utc = createUTCDatetimeFromLocalCalCoordsDT(lcc, 99, 0);
+	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
+	return packLocalDatetime(lcc, utc.tai, precision, uncertainty);
+}
+
+LocalDatetime createLocalDatetime(int8_t gigayear, int32_t year, uint8_t month, uint8_t dayOfMonth,
+	uint8_t hour, uint8_t minute, uint8_t second, uint32_t nanosecond, uint32_t attosecond,
+	int8_t precision, int8_t uncertainty, uint32_t calendar, const char timezone[], uint8_t frame,
+	uint8_t bOrA, uint8_t futureAdjust)
+{
+	// Create a LocalDatetime from its elements
+	return createLocalDatetimeFromLocalCalCoordsDT(createLocalCalCoordsDT(gigayear, year, month, dayOfMonth,
+		hour, minute, second, nanosecond, attosecond, calendar, timezone, frame, bOrA, futureAdjust),
+		precision, uncertainty);
+}
+
+LocalDatetime createLocalDatetimeFromUTCDatetime(UTCDatetime utc, const char timezone[],
+	uint8_t frame, uint32_t calendar, uint8_t futureAdjust)
+{
+	// Create a LocalDatetime from a UTCDatetime
+	//	Allow for a futureAdjust value different than the UTCDatetime, since it also applies to changes
+	//	  to the time zone.
+	//	The instant in time is unchanged, so the local time is not adjusted for the precision.
+	//	  E.g., midnight UTC with a precision of days is 19:00 in New York on the previous day.
+	LocalCalCoordsDT lcc;
+
+	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
+	if (!(calendar <= 2 || (calendar >= MinCalendar && calendar <= MaxCalendar)))
+		return invalidLocalDatetime(InvalidCalendar);
+	lcc = createLocalCalCoordsDTFromUTCDatetime(utc, timezone, frame, calendar, futureAdjust);
+	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
+	return packLocalDatetime(lcc, utc.tai, utc.precision, utc.uncertainty);
+}
+
+UTCDatetime createUTCDatetimeFromLocalDatetime(LocalDatetime ldt)
+{
+	// Create a UTCDatetime from a LocalDatetime
+	//	The instant in time is unchanged, so the universal time is not adjusted for the precision.
+	UTCDatetime utc = { 0 };
+	if (ldt.ldtInit != 0)
 	{
-		ldt.ldtInit = lcc.lccInit;
-		return ldt;
+		utc.taiInit = ldt.ldtInit;
+		return utc;
 	}
-	//
-	//   Adjust the CalCoords to be consistent with the precision
-	//
-	lcc.cc = adjustCalCoords(lcc.cc, precision);
-	//
-	//	 Save the value of CalCoords, before translating to universal
-	//
-	ccSave = lcc.cc;
-	//
-	//   Translate the frame of reference to universal levering the PeriodTimeZones array
-	//
-	periodIndex = 0;
-	timezoneIndex = numTimeZones;
-	lcc = translateToUniversalNoSkip(lcc);
-	//
-	//  Create a UTCDatetime if other inputs are valid.  	
-	if (lcc.lccInit != 0)
+	utc = deriveUTCDatetime(ldt.tai, 99, 0, getFutureAdjust(ldt.tzFields));
+	utc.precision = ldt.precision;
+	utc.uncertainty = ldt.uncertainty;
+	return utc;
+}
+
+LocalCalCoordsDT createLocalCalCoordsDTFromLocalDatetime(LocalDatetime ldt)
+{
+	// Create a LocalCalCoordsDT from a LocalDatetime
+	//	Computed from the ticks, since they identify the instant in time during a repeated hour.
+	LocalCalCoordsDT lcc = { 0 };
+	const char * timezone = getLDTTimeZoneName(ldt);
+	if (ldt.ldtInit == 0 && timezone[0] == '\0') ldt.ldtInit = InvalidTimeZone;
+	if (ldt.ldtInit != 0)
 	{
-		ldt.ldtInit = lcc.lccInit;
-		return ldt;
+		lcc.timezoneIndex = numTimeZones;
+		lcc.lccInit = ldt.ldtInit;
+		return lcc;
 	}
-	utc = createUTCDatetimeFromCalCoords(lcc.cc, precision, uncertainty, lcc.futureAdjust);
+	return createLocalCalCoordsDTFromUTCDatetime(createUTCDatetimeFromLocalDatetime(ldt), timezone,
+		getFrame(ldt.tzFields), ldt.calendar, getFutureAdjust(ldt.tzFields));
+}
+
+LocalDatetime translateLocalDatetime(LocalDatetime ldt, const char timezone[], uint8_t frame)
+{
+	// Translate a LocalDatetime to a specified time zone and frame of reference, on the same calendar
+	return createLocalDatetimeFromUTCDatetime(createUTCDatetimeFromLocalDatetime(ldt), timezone, frame, ldt.calendar,
+		getFutureAdjust(ldt.tzFields));
+}
+
+const char * asStringLocalDatetime(LocalDatetime ldt, char stringLDT[])
+{
+	// Format a LocalDatetime as a readable string
 	//
-	// Assign values to the ldt parameters.  Values may have changed when creating UTCDatetime due
-	//   to precision and uncertainty specifications
+	// * stringLDT must be dimensioned at least 130 
 	//
-	if (utc.taiInit != 0)
-	{
-		ldt.ldtInit = utc.taiInit;
-		return ldt;
-	}
-	ldt.calendar = ccSave.date.calendar;
-	ldt.gigayear = ccSave.date.gigayear;
-	ldt.year = ccSave.date.year;
-	ldt.month = ccSave.date.month;
-	ldt.dayOfMonth = ccSave.date.dayOfMonth;
-	ldt.hour = ccSave.time.hour;
-	ldt.minute = ccSave.time.minute;
-	ldt.second = ccSave.time.second;
-	ldt.tai = utc.tai;
-	ldt.precision = utc.precision;
-	ldt.uncertainty = utc.uncertainty;
-	// Find the fractional second value of the GMT Offset in hundredths of a second
-	fracOffset = PeriodTimeZones[timezoneIndex].periods[periodIndex].gMTOffset.hundredths;
-	ldt.tzFields = packTimeZoneFields(lcc.timezone, periodIndex, lcc.frame, lcc.ambigS,
-		lcc.ambigW, lcc.beforeFlag, lcc.futureAdjust, fracOffset);
-	ldt.sToWMinutes = lcc.sToWMinutes;
-	ldt.ldtInit = 0;
-	return ldt;
+	char timezone[maxTZNameLength];
+	strcpy_s(timezone, sizeof(timezone), getLDTTimeZoneName(ldt));
+	return asStringDatetime(ldt.gigayear, ldt.year, ldt.month, ldt.dayOfMonth, ldt.hour, ldt.minute, ldt.second,
+		getLDTNanoSecond(ldt), getLDTAttosecond(ldt), ldt.calendar, getFrame(ldt.tzFields), ldt.precision,
+		ldt.uncertainty, timezone, getBOrA(ldt.tzFields), stringLDT);
 }
 
 UTCDatetime createUTCDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT lcc, int8_t precision,
@@ -6496,9 +6636,22 @@ uint32_t getLDTNanoSecond(LocalDatetime ldt)
 	//	 nanosecond and attosecond fields are not affected.  However, the GMT offset
 	//	 can have hundredths of a second.  
 	//  To compute nanosecond, need to add the fractional second part of the GMT offset,
-	//	which is stored in the tzFields field.
+	//	which is stored in the tzFields field in hundredths of a second.
 	//
-	return (getNanosecond(ldt.tai) + (uint32_t)getFracOffset(ldt.tzFields)) % e9;
+	return (getNanosecond(ldt.tai) + (uint32_t)getFracOffset(ldt.tzFields) * e7) % e9;
+}
+
+uint32_t getLDTAttosecond(LocalDatetime ldt)
+{
+	// Compute the attosecond field for a LocalDatetime, which is not affected by the time zone
+	return getAttosecond(ldt.tai);
+}
+
+const char * getLDTTimeZoneName(LocalDatetime ldt)
+{
+	// Return the name of the time zone of a LocalDatetime, or a blank string if there is none
+	uint32_t timeZoneIndex = timeZoneIndexFromNumber(getTimeZone(ldt.tzFields));
+	return (timeZoneIndex == numTimeZones ? "" : TimeZones[timeZoneIndex][0]);
 }
 
 int getMaxTZNameLength(void)

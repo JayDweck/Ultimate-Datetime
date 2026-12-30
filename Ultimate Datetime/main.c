@@ -29,6 +29,8 @@ static void regressionChecks(FILE *ofp)
 	LocalCalCoordsDT badL, goodL, l;
 	DateCoords d;
 	CalCoords cc;
+	LocalDatetime ldt, ldt2;
+	char string[130];
 
 	// Dates derived from ticks
 	r = createUTCDatetime(0, 1500, 12, 31, 12, 0, 0, 0, 0, 99, 0, 0, 1);
@@ -129,6 +131,35 @@ static void regressionChecks(FILE *ofp)
 	goodL = createLocalCalCoordsDT(0, 2018, 7, 4, 12, 0, 0, 0, 0, 0, "US/Eastern", 'w', ' ', 1);
 	l = translateLocalCalCoordsDT(goodL, "Asia/Istanbul", 2);
 	reportCheck(ofp, goodL.lccInit == 0 && l.lccInit == 0 && l.cc.time.hour == 19, "Links can be used to create a local datetime and as a translation target");
+
+	// LocalDatetime
+	ldt = createLocalDatetime(0, 2018, 7, 4, 12, 30, 15, 250000000, 0, -2, 5, 0, "America/New_York", 'w', ' ', 1);
+	reportCheck(ofp, strcmp(asStringLocalDatetime(ldt, string), "04-Jul-2018 12:30:15.25 +/- 50 milliseconds America/New_York") == 0,
+		"A LocalDatetime keeps its time zone, precision and uncertainty");
+	ldt2 = translateLocalDatetime(ldt, "Asia/Tokyo", 2);
+	reportCheck(ofp, strcmp(asStringLocalDatetime(ldt2, string), "05-Jul-2018 01:30:15.25 +/- 50 milliseconds Asia/Tokyo") == 0 &&
+		isEqualTicks(ldt.tai, ldt2.tai), "Translate a LocalDatetime to a different time zone");
+	r = createUTCDatetimeFromLocalDatetime(ldt);
+	reportCheck(ofp, isDate(r, 2018, 7, 4) && r.hour == 16 && r.precision == -2 && r.uncertainty == 5, "Create a UTCDatetime from a LocalDatetime");
+	l = createLocalCalCoordsDTFromLocalDatetime(ldt);
+	reportCheck(ofp, l.lccInit == 0 && l.cc.time.hour == 12 && l.cc.time.nanosecond == 250000000 && l.frame == 2 &&
+		strcmp(l.timezone, "America/New_York") == 0, "Create a LocalCalCoordsDT from a LocalDatetime");
+	ldt = createLocalDatetime(0, 2018, 7, 4, 12, 0, 0, 0, 0, 3, 1, 0, "Asia/Tokyo", 'w', ' ', 1);
+	r = deriveUTCDatetime(ldt.tai, 99, 0, 1);
+	reportCheck(ofp, isDate(r, 2018, 7, 3) && r.hour == 15 && r.minute == 0, "A local day begins at midnight local time");
+	ldt = createLocalDatetime(0, 2017, 10, 15, 12, 0, 0, 0, 0, 3, 1, 0, "America/Sao_Paulo", 'w', ' ', 1);
+	reportCheck(ofp, ldt.ldtInit == 0 && ldt.dayOfMonth == 15 && ldt.hour == 1 && ldt.minute == 0, "A local day without a midnight begins when the clocks change");
+	ldt = createLocalDatetime(0, 2018, 11, 4, 1, 30, 0, 0, 0, 0, 1, 0, "America/New_York", 'w', 'a', 1);
+	l = createLocalCalCoordsDTFromLocalDatetime(ldt);
+	reportCheck(ofp, l.lccInit == 0 && l.bOrA == 2 && l.cc.time.hour == 1, "A LocalDatetime identifies the second occurrence of a repeated hour");
+	ldt = createLocalDatetime(0, 1900, 1, 1, 12, 0, 0, 0, 0, 99, 0, 0, "Asia/Phnom_Penh", 'w', ' ', 1);
+	reportCheck(ofp, ldt.ldtInit == 0 && getLDTNanoSecond(ldt) == 0 && ldt.second == 0, "An offset with a fraction of a second does not affect the local time");
+	ldt = createLocalDatetime(0, 2018, 7, 4, 12, 0, 0, 0, 0, 99, 0, 0, "Not/A_Zone", 'w', ' ', 1);
+	reportCheck(ofp, ldt.ldtInit == InvalidTimeZone && createUTCDatetimeFromLocalDatetime(ldt).taiInit == InvalidTimeZone &&
+		translateLocalDatetime(ldt, "Asia/Tokyo", 2).ldtInit == InvalidTimeZone && getLDTTimeZoneName(ldt)[0] == '\0',
+		"An invalid LocalDatetime reports the error");
+	reportCheck(ofp, strcmp(unpackTimeZoneFields(packTimeZoneFields("America/New_York", 0, 2, 0, 0, 0, 0, 0)).timezone, "America/New_York") == 0 &&
+		strcmp(unpackTimeZoneFields(255).timezone, TimeZones[TimeZoneIndexFromNumber[255]][0]) == 0, "Permanent time zone numbers identify the time zone");
 
 	// Offset a CalCoords
 	cc = offsetCalCoords(createCalCoords(0, 2018, 12, 31, 23, 30, 0, 0, 0, 0), createUTCOffset(0, 0, 1, 0, 0, 0, "u-s"));
@@ -262,10 +293,10 @@ int main(void)
 	frame = getPacked8BitValue(tzfields, 2, 20);
 	hund = getPacked8BitValue(tzfields, 7, 22); 
 
-	TimeZoneFields tzf1 = unpackTimeZoneFieldsTZIndex(tzfields);
+	TimeZoneFields tzf1 = unpackTimeZoneFieldsTZNumber(tzfields);
 	TimeZoneFields tzf2 = unpackTimeZoneFields(tzfields); 
 
-	tzfields1 = packTimeZoneFieldsTZIndex(tzf1.timeZoneIndex, tzf1.period, tzf1.frame,
+	tzfields1 = packTimeZoneFieldsTZNumber(tzf1.timeZoneNumber, tzf1.period, tzf1.frame,
 		tzf1.ambigS, tzf1.ambigW, tzf1.beforeFlag, tzf1.futureAdjust, tzf1.fracOffset);
 	tzfields2 = packTimeZoneFields(tzf2.timezone, tzf1.period, tzf1.frame,
 		tzf1.ambigS, tzf1.ambigW, tzf1.beforeFlag, tzf1.futureAdjust, tzf1.fracOffset);
