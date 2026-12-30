@@ -35,6 +35,11 @@ static void regressionChecks(FILE *ofp)
 	d = convertToJulian(createDateCoords(0, 1590, 3, 5, 0));
 	reportCheck(ofp, d.year == 1590 && d.month == 2 && d.dayOfMonth == 23, "Gregorian 5 Mar 1590 is Julian 23 Feb 1590");
 
+	d = convertToJulian(createDateCoords(0, 1752, 9, 14, 17520902));
+	reportCheck(ofp, d.dateInit == 0 && d.year == 1752 && d.month == 9 && d.dayOfMonth == 3 && d.calendar == 1, "The first British Gregorian date, 14 Sep 1752, is Julian 3 Sep 1752");
+	d = convertToCalendar(createDateCoords(0, 1752, 9, 13, 0), 17520902);
+	reportCheck(ofp, d.dateInit == 0 && d.year == 1752 && d.month == 9 && d.dayOfMonth == 2 && d.calendar == 17520902, "Gregorian 13 Sep 1752 is 2 Sep 1752 on the British calendar");
+
 	// Invalid UTCDatetimes cannot be compared or used in arithmetic
 	hour1 = createTAIRelDatetime(0, 0, 1, 0, 0, 0, 0, 0, 99, 0);
 	badRel = createTAIRelDatetime(0, 0, 99, 0, 0, 0, 0, 0, 99, 0);
@@ -73,6 +78,31 @@ static void regressionChecks(FILE *ofp)
 	goodL = createLocalCalCoordsDT(0, 2018, 11, 4, 1, 30, 0, 0, 0, 0, "America/New_York", 'w', 'b', 1);
 	l = createLocalCalCoordsDT(0, 2018, 11, 4, 1, 30, 0, 0, 0, 0, "America/New_York", 'w', 'a', 1);
 	reportCheck(ofp, isLessLocalCalCoordsDT(goodL, l) && isGreaterLocalCalCoordsDT(l, goodL), "The first 01:30 is before the second 01:30 when clocks go back");
+
+	// Calendar changeover, where the universal date can fall on a skipped day
+	goodL = createLocalCalCoordsDT(0, 1582, 10, 4, 23, 30, 0, 0, 0, 0, "America/New_York", 'w', ' ', 1);
+	r = createUTCDatetimeFromLocalCalCoordsDT(goodL, 99, 0);
+	l = addRelToLocalCalCoordsDT(goodL, hour1, 1);
+	reportCheck(ofp, isDate(r, 1582, 10, 15) && r.hour == 4 && l.lccInit == 0 && l.cc.date.dayOfMonth == 15 && l.cc.time.hour == 0,
+		"New York 23:30 on the last Julian day converts to UTC, and 1 hour later is the first Gregorian day");
+	goodL = createLocalCalCoordsDT(0, 1582, 10, 15, 0, 30, 0, 0, 0, 0, "Asia/Tokyo", 'w', ' ', 1);
+	r = createUTCDatetimeFromLocalCalCoordsDT(goodL, 99, 0);
+	l = subtractRelFromLocalCalCoordsDT(goodL, hour1, 1);
+	reportCheck(ofp, isDate(r, 1582, 10, 4) && l.lccInit == 0 && l.cc.date.dayOfMonth == 4 && l.cc.time.hour == 23,
+		"Tokyo 00:30 on the first Gregorian day converts to UTC, and 1 hour earlier is the last Julian day");
+
+	goodL = createLocalCalCoordsDT(0, 1752, 9, 2, 23, 30, 0, 0, 0, 17520902, "America/New_York", 'w', ' ', 1);
+	l = translateLocalCalCoordsDT(goodL, "Europe/London", 2);
+	reportCheck(ofp, l.lccInit == 0 && l.cc.date.month == 9 && l.cc.date.dayOfMonth == 14 && l.cc.date.calendar == 17520902 &&
+		isEqualLocalCalCoordsDT(goodL, l) && isEqualLocalCalCoordsDT(l, goodL), "New York on the last British Julian day translates to the first Gregorian day in London");
+	d = convertToCalendar(createDateCoords(0, 1753, 3, 1, 0), 2);
+	reportCheck(ofp, d.year == 1753 && d.month == 3 && d.dayOfMonth == 1 && d.calendar == 2, "The first Swedish Gregorian date is 1 Mar 1753");
+
+	// Uncertainties that round past the maximum for their precision
+	r = addRelToUTCDatetime(createUTCDatetime(0, 2010, 6, 15, 12, 30, 30, 0, 0, -5, 9, 0, 1), createTAIRelDatetime(0, 1, 0, 0, 0, 0, 0, 0, -5, 0), 1);
+	reportCheck(ofp, r.taiInit == 0 && r.precision == -4 && r.uncertainty == 1, "An uncertainty that rounds to 10 moves to the next precision");
+	r = addRelToUTCDatetime(createUTCDatetime(0, 2010, 6, 15, 12, 30, 0, 0, 0, 1, -59, 0, 1), createTAIRelDatetime(0, 1, 0, 0, 0, 0, 0, 0, -1, 6), 1);
+	reportCheck(ofp, r.taiInit == 0 && r.precision == 1 && r.uncertainty == 1, "An uncertainty that rounds to 60 seconds becomes 1 minute");
 
 	// Offset a CalCoords
 	cc = offsetCalCoords(createCalCoords(0, 2018, 12, 31, 23, 30, 0, 0, 0, 0), createUTCOffset(0, 0, 1, 0, 0, 0, "u-s"));

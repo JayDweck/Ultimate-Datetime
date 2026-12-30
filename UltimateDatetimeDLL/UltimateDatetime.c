@@ -6041,6 +6041,13 @@ PrecisionUncertainty precisionFromSecondsUncertainty(double secondsUncertainty, 
 		//	 If i == nPrecRel, the uncertainty could overflow 
 		//
 		uncertainty = (int8_t)min((int)(secondsUncertainty / precSecondsTAIRelDatetime[i - 1] + 0.5), 127);
+		//	Rounding can exceed the maximum for the precision, e.g., 9.7 days becomes 10 days.
+		//	 If so, use the next lower precision, unless there is none.
+		if (i < nPrecRel && uncertainty > maxUnceraintyTAIRelDatetime[i - 1])
+		{
+			++i;
+			uncertainty = 1;
+		}
 	}
 	else
 	{
@@ -6048,7 +6055,12 @@ PrecisionUncertainty precisionFromSecondsUncertainty(double secondsUncertainty, 
 			i < nPrecUTC) ++i;
 		//
 		uncertainty = (int8_t)min((int)(secondsUncertainty / precSecondsUTCDatetime[i - 1] + 0.5), 127);
-
+		//	As above, e.g., 59.7 seconds becomes 1 minute
+		if (i < nPrecUTC && uncertainty > maxUnceraintyUTCDatetime[i - 1])
+		{
+			++i;
+			uncertainty = 1;
+		}
 	}
 	// Calculate the precision based on the offset into the array
 	precision = i - 1 - poff;
@@ -11056,14 +11068,24 @@ DateCoords convertToJulian(DateCoords dateCalIn)
 			return dateJulian;
 		}
 		else if (isLessDateCoords_NC(dateCal, mar011753)) return dateJulian;
-		else return uTCGregorianToJulian(dateCal);
+		else
+		{
+			// Gregorian date on the Swedish calendar
+			dateCal.calendar = 0;
+			return uTCGregorianToJulian(dateCal);
+		}
 	}
 
 	// At this point, the date is in between the earlist and latest transition date
 	//	Up to and including the last Julian date, the date is Julian.  After the transition date, it is Gregorian
 	//
 	if (isLessOrEqualDateCoords_NC(dateCal, lastJulianDate(dateCal.calendar))) return dateJulian;
-	else return uTCGregorianToJulian(dateCal);
+	else
+	{
+		// uTCGregorianToJulian requires a UTC Gregorian date
+		dateCal.calendar = 0;
+		return uTCGregorianToJulian(dateCal);
+	}
 }
 
 DateCoords convertFromUTCGregorian(DateCoords dateUTCGreg, uint32_t calendar)
@@ -11159,7 +11181,8 @@ DateCoords convertFromUTCGregorian(DateCoords dateUTCGreg, uint32_t calendar)
 			}
 			return dateCal;
 		}
-		else if (isLessDateCoords_NC(dateJulian, mar011753)) return dateJulian;
+		// 3/1/1753 is a Gregorian date, so compare to the Gregorian value
+		else if (isLessDateCoords_NC(dateUTCGreg, mar011753)) return dateJulian;
 		else
 		{
 			dateCal = dateUTCGreg;
@@ -11172,7 +11195,12 @@ DateCoords convertFromUTCGregorian(DateCoords dateUTCGreg, uint32_t calendar)
 	//	Up to 1 day before the first Gregorian date, the date to be returned is Julian.  
 	//	After that date, it is Gregorian.
 	//
-	if (isLessDateCoords_NC(dateUTCGreg, firstGregorianDate(calendar))) return uTCGregorianToJulian(dateUTCGreg);
+	if (isLessDateCoords_NC(dateUTCGreg, firstGregorianDate(calendar)))
+	{
+		// The date is Julian, but it is still a date on the specified calendar
+		dateCal = uTCGregorianToJulian(dateUTCGreg);
+		dateCal.calendar = calendar;
+	}
 	else
 	{
 		dateCal = dateUTCGreg;

@@ -698,6 +698,8 @@ PASSED 1 Jan 2800 is derived from ticks
 PASSED Julian 31 Dec 1916 is Gregorian 13 Jan 1917
 PASSED Julian 20 Dec 1600 is Gregorian 30 Dec 1600
 PASSED Gregorian 5 Mar 1590 is Julian 23 Feb 1590
+PASSED The first British Gregorian date, 14 Sep 1752, is Julian 3 Sep 1752
+PASSED Gregorian 13 Sep 1752 is 2 Sep 1752 on the British calendar
 PASSED An invalid UTCDatetime is not ordered
 PASSED An invalid UTCDatetime is not equal to itself
 PASSED A valid, exact UTCDatetime is equal to itself
@@ -711,5 +713,11 @@ PASSED 00:30 plus 1 hour is the first 01:30 when clocks go back
 PASSED New York 12:00 equals London 17:00 in either order
 PASSED New York 12:00 equals Tokyo 01:00 the next day in either order
 PASSED The first 01:30 is before the second 01:30 when clocks go back
+PASSED New York 23:30 on the last Julian day converts to UTC, and 1 hour later is the first Gregorian day
+PASSED Tokyo 00:30 on the first Gregorian day converts to UTC, and 1 hour earlier is the last Julian day
+PASSED New York on the last British Julian day translates to the first Gregorian day in London
+PASSED The first Swedish Gregorian date is 1 Mar 1753
+PASSED An uncertainty that rounds to 10 moves to the next precision
+PASSED An uncertainty that rounds to 60 seconds becomes 1 minute
 PASSED Offsetting a CalCoords carries into the next year
 PASSED A period jump offset cannot be applied to a CalCoords

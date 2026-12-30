@@ -607,11 +607,43 @@ LocalCalCoordsDT createLocalCalCoordsDTFromCalCoords(CalCoords cc, const char ti
 	return lcc;
 }
 
+static int isSkippedCalCoords(CalCoords cc)
+{
+	// Determine whether a date was skipped in the transition from the Julian to the Gregorian calendar
+	return cc.date.gigayear == 0 && isSkipped(cc.date.year, cc.date.month, cc.date.dayOfMonth, cc.date.calendar);
+}
+
+static CalCoords skippedOrValidToJulian(CalCoords cc)
+{
+	// Convert to the Julian calendar, allowing for a skipped date
+	//	The calendar changes at midnight wall time, so translating a valid local time can result in
+	//	  the day after the last Julian date, which is a Julian date, or the day before the first
+	//	  Gregorian date, which is a Gregorian date.
+	CalCoords ccJ = cc;
+	if (isSkippedCalCoords(cc))
+	{
+		ccJ.date.calendar = 1;
+		if (isEqualDateCoords_NC(convertToUTCGregorian(ccJ.date), firstGregorianDate(cc.date.calendar))) return ccJ;
+		ccJ.date.calendar = 0;
+	}
+	return convertCalToJulian(ccJ);
+}
+
+static LocalCalCoordsDT translateToUniversalNoSkip(LocalCalCoordsDT lcc)
+{
+	// Translate to universal, ensuring that the result is not a skipped date
+	//	The Julian calendar has no skipped dates, so use it if necessary
+	LocalCalCoordsDT lccU = translateToUniversal(lcc);
+	if (lccU.lccInit != 0 || !isSkippedCalCoords(lccU.cc)) return lccU;
+	lcc.cc = skippedOrValidToJulian(lcc.cc);
+	return translateToUniversal(lcc);
+}
+
 LocalCalCoordsDT createLocalCalCoordsDTFromUTCDatetime(UTCDatetime utc, const char timezone[],
 	uint8_t frame, uint32_t calendar, uint8_t futureAdjust)
 {
 	// Create a LocalCalCoordsDT from a UTCDatetime, time zone elements and calendar
-	LocalCalCoordsDT lcc = { 0 };
+	LocalCalCoordsDT lcc = { 0 }, lccU;
 	uint32_t i, j;
 	uint8_t frameInt;
 
@@ -693,7 +725,17 @@ LocalCalCoordsDT createLocalCalCoordsDTFromUTCDatetime(UTCDatetime utc, const ch
 	// Do a calendar conversion, if necessary
 	if (calendar != 0) lcc.cc = convertCalToCalendar(lcc.cc, calendar);
 	// Next translate the frame of reference
-	return translateFromUniversal(lcc, timezone, frameInt);
+	lccU = lcc;
+	lcc = translateFromUniversal(lccU, timezone, frameInt);
+	if (lcc.lccInit == 0 && isSkippedCalCoords(lcc.cc))
+	{
+		// The translation landed on a date skipped by the calendar.  The Julian calendar has no
+		//	skipped dates, so translate on that calendar, then convert to the requested calendar.
+		lccU.cc = convertCalToJulian(lccU.cc);
+		lcc = translateFromUniversal(lccU, timezone, frameInt);
+		if (lcc.lccInit == 0) lcc.cc = convertCalToCalendar(lcc.cc, calendar);
+	}
+	return lcc;
 }
 
 LocalCalCoordsDT createLocalCalCoordsDTFromDayOfYear(int8_t gigayear, int32_t year, uint32_t dayOfYear,
@@ -1918,6 +1960,7 @@ int compareLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 	to eliminate extra assignments. */
 
 	UTCOffset GMTOffset1, GMTOffset2, SToWOffset1, SToWOffset2;
+	LocalCalCoordsDT lccIn1 = lcc1, lccIn2 = lcc2;
 
 	// Check whether time zones are different while at least one of the
 	//	frames of reference is not universal or the frames of reference
@@ -2005,6 +2048,14 @@ int compareLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 			GMTOffset2 = PeriodTimeZones[lcc2.timezoneIndex].periods[lcc2.periodIndex].gMTOffset;
 			lcc2 = offsetLocalCalCoordsDT(lcc2, negateUTCOffset(GMTOffset2));
 		}
+	}
+	//  Translation can result in a date that is skipped by the calendar, which cannot be compared.
+	//	 The Julian calendar has no skipped dates, so use it in this case.
+	if (isSkippedCalCoords(lcc1.cc) || isSkippedCalCoords(lcc2.cc))
+	{
+		lccIn1.cc = skippedOrValidToJulian(lccIn1.cc);
+		lccIn2.cc = skippedOrValidToJulian(lccIn2.cc);
+		return compareLocalCalCoordsDT(lccIn1, lccIn2);
 	}
 	//  Use the CalCoords comparison function
 	return compareCalCoords(lcc1.cc, lcc2.cc);
@@ -5578,11 +5629,22 @@ LocalCalCoordsDT translateFromUniversal(LocalCalCoordsDT lcc, const char timezon
 
 LocalCalCoordsDT translateLocalCalCoordsDT(LocalCalCoordsDT lcc, const char timezone[], uint8_t frame)
 {
+	LocalCalCoordsDT lccInput = lcc;
+	uint32_t calendar = lcc.cc.date.calendar;
 	// Translate a LocalCalCoordsDT to a specified time zone and frame of reference
 	//	 Translate to universal frame of reference
 	lcc = translateFrame(lcc, 0);
 	//	 Translate to required time zone and frame of reference
-	return translateFromUniversal(lcc, timezone, frame);
+	lcc = translateFromUniversal(lcc, timezone, frame);
+	if (lcc.lccInit == 0 && lcc.frame != 0 && isSkippedCalCoords(lcc.cc))
+	{
+		// The local date is skipped by the calendar.  The Julian calendar has no skipped dates,
+		//	so translate on that calendar, then convert back to the original calendar.
+		lccInput.cc = skippedOrValidToJulian(lccInput.cc);
+		lcc = translateFromUniversal(translateFrame(lccInput, 0), timezone, frame);
+		if (lcc.lccInit == 0) lcc.cc = convertCalToCalendar(lcc.cc, calendar);
+	}
+	return lcc;
 }
 
 LocalDatetime createLocalDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT lcc, int8_t precision,
@@ -5613,7 +5675,7 @@ LocalDatetime createLocalDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT lcc, int8
 	//
 	periodIndex = 0;
 	timezoneIndex = numTimeZones;
-	lcc = translateToUniversal(lcc);
+	lcc = translateToUniversalNoSkip(lcc);
 	//
 	//  Create a UTCDatetime if other inputs are valid.  	
 	if (lcc.lccInit != 0)
@@ -5669,7 +5731,7 @@ UTCDatetime createUTCDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT lcc, int8_t p
 	//
 	//   Translate the frame of reference to universal levering the PeriodTimeZones array
 	//
-	lcc = translateToUniversal(lcc);
+	lcc = translateToUniversalNoSkip(lcc);
 	//
 	//  Create a UTCDatetime if other inputs are valid.  	
 	if (lcc.lccInit != 0)
