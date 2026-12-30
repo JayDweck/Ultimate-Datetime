@@ -413,7 +413,7 @@ Checked with random values from the Big Bang to the year 87 billion on 6 calenda
 
 `python/ultimate_datetime` calls the C libraries with `ctypes`, so it needs no compiler. `_native.py` has the structures, which must match the C headers, and `_core.py` has the public types. `==` compares ranges (`isEqualRange...`), not `mustEqual...` as in Julia, so that values work in lists, sets and dictionaries. The C++, C# and R wrappers do the same.
 
-`python -m unittest discover python/tests` runs the tests, which include the examples in chapter 16 of the manual. They compare recent local times with Python's `zoneinfo`, and dates with its `datetime`.
+`python -m unittest discover python/tests` runs the tests. They compare recent local times with Python's `zoneinfo`, and dates with its `datetime`.
 
 ### C++, C# and R
 
@@ -425,7 +425,9 @@ All follow the design of the Python package.
 | C# | `csharp/UltimateDatetime`: `Native.cs` calls C, `Types.cs` has the public types, and `Comparisons.cs` has the 20 comparisons | Declared again in `Native.cs` | `dotnet run --project csharp/Tests` |
 | R | `r/R/values.R` and `r/src/glue.c` | From the C headers. The package compiles the C source files itself, so it can only be installed from the project folder. A vector is a list of the bytes of the C structures, or no bytes for `NA`. | `r/tests/test.R` |
 
-`assets/check_manual.py` runs the C++ and C# examples in the manual, and `--update` puts their output in it. The Python and R tests run the examples in their own chapters.
+### The manual
+
+`MANUAL.md` has the ideas in part 1, a chapter for each language in part 2, with the same sections in the same order, and a reference for each language in part 3. `assets/check_manual.py` runs the examples of all six languages, and checks that each reference lists every public function and that the links work. After changing an example, run it with `--update` to put the new output in the manual.
 
 ## 7. Before changing the code
 

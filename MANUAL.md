@@ -1,40 +1,73 @@
 # Ultimate Datetime User Manual
 
-Ultimate Datetime represents any instant from the Big Bang to the end of the year 99,999,999,999, to a resolution of one attosecond (10⁻¹⁸ second). It is a C library with interfaces for Julia, Python, C++, C# and R. Chapters 1 to 15 cover C and Julia equally, and explain the ideas that all six languages share. The others each have a chapter: [Python](#16-python), [C++](#17-c), [C#](#18-c) and [R](#19-r).
+Ultimate Datetime represents any instant from the Big Bang to the end of the year 99,999,999,999, to a resolution of one attosecond (10⁻¹⁸ second). It knows how accurately each time is known, and handles leap seconds, time zones and historical calendars. It is a C library that can be used from six languages.
 
-Every example was run on 30 December 2026 on Windows, with the library's IANA 2026f time zones and 27 leap seconds, and Julia 1.13.6. The results shown are the program's own.
+## How to use this manual
+
+- **Part 1** explains the ideas. They are the same in every language, so read it once.
+- **Part 2** has a chapter for each language, with the same sections in the same order. Read the one for yours. To see it work first, start with the quick tour in that chapter.
+- **Part 3** lists every function in each language, and the error codes.
+
+The examples in part 2 are run by the project's tests, so the output shown is what the library prints. The library has the IANA 2026f time zones and 27 leap seconds.
 
 ## Contents
 
+**Part 1. The ideas**
+
 1. [Getting started](#1-getting-started)
-2. [A quick tour](#2-a-quick-tour)
-3. [The main ideas](#3-the-main-ideas)
-4. [UTC dates and times](#4-utc-dates-and-times)
-5. [Dates and calendars](#5-dates-and-calendars)
-6. [Exact lengths of time](#6-exact-lengths-of-time)
-7. [Calendar periods: years, months and days](#7-calendar-periods-years-months-and-days)
-8. [Local times and time zones](#8-local-times-and-time-zones)
-9. [Arithmetic](#9-arithmetic)
-10. [Comparisons](#10-comparisons)
-11. [Uncertain numbers](#11-uncertain-numbers)
-12. [Saving values, and updating the library](#12-saving-values-and-updating-the-library)
-13. [Errors](#13-errors)
-14. [Limits](#14-limits)
-15. [Troubleshooting](#15-troubleshooting)
-16. [Python](#16-python)
-17. [C++](#17-c)
-18. [C#](#18-c)
-19. [R](#19-r)
-- [Appendix A. Julia reference](#appendix-a-julia-reference)
-- [Appendix B. C reference](#appendix-b-c-reference)
+2. [Dates, times and lengths of time](#2-dates-times-and-lengths-of-time)
+3. [Precision and uncertainty](#3-precision-and-uncertainty)
+4. [Calendars](#4-calendars)
+5. [Time zones](#5-time-zones)
+6. [Leap seconds and the history of UTC](#6-leap-seconds-and-the-history-of-utc)
+7. [Arithmetic](#7-arithmetic)
+8. [Comparisons](#8-comparisons)
+9. [Saving values, and updating the library](#9-saving-values-and-updating-the-library)
+10. [Limits](#10-limits)
+
+**Part 2. The languages**
+
+11. [C](#11-c)
+12. [C++](#12-c)
+13. [C#](#13-c)
+14. [Julia](#14-julia)
+15. [Python](#15-python)
+16. [R](#16-r)
+
+**Part 3. Reference**
+
+- [Appendix A. C reference](#appendix-a-c-reference)
+- [Appendix B. C++ reference](#appendix-b-c-reference)
+- [Appendix C. C# reference](#appendix-c-c-reference)
+- [Appendix D. Julia reference](#appendix-d-julia-reference)
+- [Appendix E. Python reference](#appendix-e-python-reference)
+- [Appendix F. R reference](#appendix-f-r-reference)
+- [Appendix G. Error codes](#appendix-g-error-codes)
 
 ---
 
+# Part 1. The ideas
+
 ## 1. Getting started
 
-### Build the library
+### Choose a language
 
-**Windows.** Open `Ultimate Datetime.sln` in Visual Studio 2022 and build the **Release, x64** configuration. The libraries go into `x64\Release`. A **Debug** build goes into `x64\Debug` and is several times slower.
+| Language | Needs | Average time compared with C |
+|---|---|---|
+| [C](#11-c) | A C compiler | 1.0 |
+| [C++](#12-c) | C++17 or later | 1.0 |
+| [C#](#13-c) and other .NET languages | .NET 5 or later, or .NET Framework 4.6.1 or later | 1.2 times |
+| [Julia](#14-julia) | Julia 1.10 or later | 1.2 times |
+| [R](#16-r) | R 4.2 or later | 2.4 times |
+| [Python](#15-python) | 64-bit Python 3.9 or later | 11 times |
+
+The times are the average of eight common operations on an Intel i7-11700. In C, creating a time takes 0.1 to 0.4 microseconds, and in Python about 6. R is measured on whole vectors.
+
+### Build the C library
+
+Every language uses the C library, so build it first. R is the exception, because its package compiles the library itself.
+
+**Windows.** Open `Ultimate Datetime.sln` in Visual Studio 2022 and build the **Release, x64** configuration. The libraries go into `x64\Release`. A **Debug** build is several times slower.
 
 **Linux and macOS.** With a C compiler installed, run this in the project folder:
 
@@ -44,30 +77,367 @@ sh build.sh test
 
 It builds the libraries in `build/` and runs the C tests.
 
-### Use it from Julia
+Then follow *Install it* in the chapter for your language.
 
-It works with Julia 1.10 and 1.13. Install two packages once:
+### How values are shown
 
-```julia
-using Pkg
-Pkg.add(["Nullables", "UnicodePlots"])
-```
+| Text | Meaning |
+|---|---|
+| `23-Jul-2019 10:30:15.123456789 987654321 UTC` | The last 18 digits are nanoseconds and attoseconds |
+| `23-Jul-2019 10:30 ± 5 minutes UTC` | Known to within 5 minutes. C and C++ show `+/-`. |
+| `15-Mar-44 BCE` | 44 BCE. Years without BCE are CE. |
+| `America/New_York (-)`, `(+)` | The first or second of two repeated times: see [When the clocks go back](#when-the-clocks-go-back-repeated-times) |
+| `Standard` | Standard time, without daylight saving |
+| `Julian`, `Swedish` | The calendar, if it is not Gregorian |
+| `1d 2h 3m 4s TAI` | An exact length of time |
 
-`Nullables` is required. `UnicodePlots` is only for the demonstration. Then, in each session, from the project folder:
+---
 
-```julia
-include("Julia Integration/UltimateDT.jl")
-```
+## 2. Dates, times and lengths of time
 
-This loads the library and runs its tests, which print their results. The file finds the C libraries in the project folder. On Windows it uses the Release build, unless the Debug build is newer.
+### The types
 
-For a guided tour, run `julia "Julia Integration/JuliaCon 2019 Demonstration.jl"` and press Enter to move through each step.
+| Type | What it is | Example |
+|---|---|---|
+| `UTCDatetime` | An instant in UTC, with its precision and uncertainty | 23-Jul-2019 14:00 ± 1 minute UTC |
+| `LocalDatetime` | An instant in a time zone, with its precision and uncertainty | 23-Jul-2019 10:00 ± 1 minute America/New_York |
+| `TAIRelDatetime` | An exact length of time | 1d 0h 0m 1s |
+| `RelCalCoords` | A period on a calendar, whose length depends on where it starts | 1 year 2 months |
+| `DateCoords` | A date on a calendar | 14 September 1752 |
+| `CalCoords` | A date and time on a calendar, with no time zone | 14 September 1752 09:00 |
+| `LocalCalCoordsDT` | A `CalCoords` with a time zone, but no precision | 23-Jul-2019 10:00 America/New_York |
+| `UTCOffset` | The difference between two clocks | -05:00 |
+| Uncertain number | A number with an uncertainty | 10 ± 2 |
 
-While a Julia session has the library open, Windows locks the DLLs, so close it before you rebuild.
+The names are the same in every language except R, which uses `utc_datetime`, `local_datetime` and so on. An uncertain number is an `UncertainDouble` in C, C++ and C#, `UncertainFloat64` in Julia, `UncertainFloat` in Python and `uncertain` in R.
 
-### Use it from C
+### Which should you use?
 
-Include one header, `LocalDatetimeDLL/LocalDatetime.h`. It includes everything else.
+- **A time that belongs to a place**, such as a meeting: `LocalDatetime`.
+- **Any other instant**, such as a measurement: `UTCDatetime`.
+- **An exact number of hours or seconds:** `TAIRelDatetime`.
+- **A month, or "the same time tomorrow":** `RelCalCoords`.
+- **A date with no time:** `DateCoords`.
+
+You will rarely need the others.
+
+### TAI, UTC and local time
+
+- **TAI** (International Atomic Time) is a steady count of seconds. The library counts them from an epoch it treats as the Big Bang, noon on 25 December 13,826,151,189 BCE. Every `UTCDatetime` and `LocalDatetime` holds this count, which identifies the instant.
+- **UTC** follows the calendar and the Earth's rotation, so leap seconds are added to it.
+- **Local time** is UTC plus an offset that depends on the place and date.
+
+Because of the TAI count, differences are exact. They include leap seconds, daylight saving and time zone changes.
+
+### Years
+
+Years have no gap at zero: 2019 is 2019, 1 BCE is 0, 2 BCE is -1, and 44 BCE is -43.
+
+In C++, C#, Python and R, a year is one number, however large. 4,540,000,000 BCE is -4,539,999,999. In C and Julia, billions of years are a separate number, the *gigayear*, with the same sign. That year is a gigayear of -4 and a year of -539,999,999.
+
+---
+
+## 3. Precision and uncertainty
+
+Dates, times and lengths can say how accurately they are known.
+
+- **Precision** is the unit the value is given in.
+- **Uncertainty** is how many of those units it may be off by, either way.
+
+A precision of minutes with an uncertainty of 5 is ± 5 minutes.
+
+### The numbers
+
+Every language has names for the common units, and these numbers work everywhere:
+
+| Precision | Dates, times and `RelCalCoords` | `TAIRelDatetime` | Largest uncertainty |
+|---|---|---|---|
+| 99 | Not specified: treated as exact | The same | 0 |
+| 15, 14, ... 6 | 10¹⁰, 10⁹, ... 10 years | 10¹², 10¹¹, ... 1,000 days | 9 |
+| 5 | Year | 100 days | 9 |
+| 4 | Month | 10 days | 11 months, or 9 |
+| 3 | Day | Day | 29 days, or 9 |
+| 2 | Hour | Hour | 23 |
+| 1 | Minute | Minute | 59 |
+| 0 | Second | Second | 59 |
+| -1, -2, ... -18 | 10⁻¹, 10⁻², ... 10⁻¹⁸ second | The same | 9 |
+
+A `TAIRelDatetime` can also have a precision of 16, for 10¹³ days. If an uncertainty is too large for its unit, use the next larger unit: 50 million years is 5 units of 10 million years, which is a precision of 12.
+
+### The rules
+
+- **The default is exact**, with no uncertainty.
+- **An uncertainty of 0 means half a unit** when there is a precision. A time to the nearest minute is shown as "± 30 seconds".
+- **A negative uncertainty counts the next smaller unit**, and must be at least half of the larger one. With a precision of seconds, -8 is 0.8 second.
+- **Creating a value cuts it to its precision.** The uncertainty is then measured from the *start* of that unit.
+
+The last rule can surprise you. 23 July with a precision of days is stored as midnight. So "23 July ± 12 hours" goes from noon on the 22nd to noon on the 23rd, and does not include the evening of the 23rd. If you mean "some time on 23 July", use an uncertainty of 1 day, or noon with a precision of hours and an uncertainty of 12.
+
+### Uncertain numbers
+
+Dividing one length of time by another gives an uncertain number. You can also create them, for example to multiply a length by a measured rate.
+
+- The precision is the unit itself, such as 0.1, not a code such as -1. It is reduced to a power of 10.
+- A whole number up to 2⁵³ is exact unless you give it an uncertainty.
+- Any other number gets the uncertainty of a floating point number, about 16 digits.
+
+---
+
+## 4. Calendars
+
+A calendar is a number, and the common ones have names. It is the calendar that a date is written on:
+
+| Number | Calendar |
+|---|---|
+| 0 | Gregorian. It is Julian up to 4 October 1582, and the next day is 15 October 1582. |
+| 1 | Julian, for all dates |
+| 2 | Swedish, including its 30 February 1712 |
+| `yyyymmdd` | Julian up to and including this date, then Gregorian. From 15821004 to 41000228. |
+
+Some countries' last Julian dates, to use as the calendar:
+
+| Country | Calendar |
+|---|---|
+| Italy, Spain, Portugal, Poland | 0 |
+| Britain and its colonies | 17520902 |
+| Russia | 19180131 |
+| Greece | 19230215 |
+
+- **Dates that a country skipped are errors.** 5 September 1752 did not happen in Britain.
+- **A `UTCDatetime` is stored on the Gregorian calendar**, whatever calendar you gave the date on.
+- **A `LocalDatetime` keeps its calendar.** A time zone does not choose one: a date in `Europe/Moscow` is Gregorian unless you give Russia's calendar.
+
+### Weekday rules
+
+Many dates are defined by a weekday, such as the fourth Thursday in November. A rule has a year, month, week and weekday. The week is 1 to 5, or 6 for the last. It can also have the earliest day of the month to consider: US election day is the first Tuesday from 2 November.
+
+If there is no such date, such as a fifth Monday in a month with four, it is an error.
+
+---
+
+## 5. Time zones
+
+### Zone names
+
+Use names from the IANA database, such as `Europe/London`, with the same capital letters. The library has 440 zones, with their full history, including local mean time before standard time began.
+
+- **Older names work**, such as `US/Eastern`, but the current name is shown: `America/New_York`.
+- **For UTC**, use `UTC`. It is shown as `Etc/UTC`.
+- **Prefer a city to an abbreviation.** `EST` is accepted, but it is an old name for `America/Panama`, which has no daylight saving.
+
+### Frames of reference
+
+A local time can be in one of three frames:
+
+| Frame | Number | What it is |
+|---|---|---|
+| Wall | 2 | What clocks show. This is the default. |
+| Standard | 1 | Without daylight saving |
+| Universal | 0 | UTC |
+
+### When the clocks go forward: skipped times
+
+On 10 March 2019, New York clocks went from 02:00 to 03:00. 02:30 did not happen, so it is an error.
+
+### When the clocks go back: repeated times
+
+On 3 November 2019, 01:30 happened twice in New York. You must say which one you mean, or it is an error. The first is shown with `(-)` and the second with `(+)`. If you give this for a time that was not repeated, it is ignored.
+
+### Changing the zone
+
+Changing to another zone or frame keeps the exact instant, and does not round again. That matters for a precision of days. The 4th of July in Tokyo starts at midnight there, which is still the 3rd in New York. Changing it back to Tokyo gives the 4th again.
+
+---
+
+## 6. Leap seconds and the history of UTC
+
+A leap second is second 60 of the last minute of a day in UTC. It is only accepted where there was one.
+
+### Four periods
+
+| Period | What the library does |
+|---|---|
+| Before 1958 | Days of exactly 86,400 seconds |
+| 1958 to 1960 | There was no official UTC. The 1.422818 s that atomic time gained is spread evenly. |
+| 1961 to 1971 | The official formula, in which seconds were slightly longer and there were small jumps |
+| From 1972 | Ordinary seconds, and leap seconds. From 2400, no more leap seconds. |
+
+So a difference that crosses 1958 to 1971 includes a fraction of a second.
+
+UTC went *back* twice, by 0.05 s on 1 August 1961 and 0.1 s on 1 February 1968. Times just before and just after share a TAI count. The library remembers which side each is on, so comparisons stay in the right order. A sum that crosses one of these jumps can be off by the size of the jump.
+
+### The future
+
+Leap seconds are announced only a few months ahead, and governments change time zones. If the library is updated later, a saved future time and its TAI count may no longer agree. *Future adjust* says which one you want to keep:
+
+| Number | Keep | Use it for |
+|---|---|---|
+| 1 | The date and time as written. This is the default. | A meeting at 10:00 |
+| 2 | The instant | An eclipse, or a satellite launch window |
+
+In C you can also give 0, for a time up to the end of 2016, when the last leap second was added. It only matters when you [update saved values](#9-saving-values-and-updating-the-library).
+
+---
+
+## 7. Arithmetic
+
+### What you can combine
+
+| Operation | Result |
+|---|---|
+| Instant - instant, in any zones | `TAIRelDatetime` |
+| `CalCoords` - `CalCoords` | `RelCalCoords` |
+| Instant ± `TAIRelDatetime` | The same type of instant |
+| Instant or `CalCoords` ± `RelCalCoords` | The same type |
+| `TAIRelDatetime` ± `TAIRelDatetime` | `TAIRelDatetime` |
+| `TAIRelDatetime` × number | `TAIRelDatetime` |
+| `TAIRelDatetime` ÷ `TAIRelDatetime` | Uncertain number |
+
+An instant is a `UTCDatetime`, `LocalDatetime` or `LocalCalCoordsDT`. A `DateCoords` has no arithmetic, so use a `CalCoords`. Two `RelCalCoords` cannot be added to each other: add them to the date one at a time.
+
+### One day later: exact or calendar?
+
+This is the most important choice in local arithmetic.
+
+- **1 day as a `TAIRelDatetime`** is exactly 86,400 seconds. The clock may show a different time of day.
+- **1 day as a `RelCalCoords`** is the next date at the same time of day.
+
+New York clocks went back on the night of 2 November 2019. From noon that day, the first gives 11:00 on the 3rd, and the second gives 12:00.
+
+When a `RelCalCoords` gives a local time that the clocks skipped, it is an error. If the time was repeated, the result is the same occurrence as the original, or the first.
+
+### Adding months: the end of the month
+
+What is one month after 31 January? There is no 31 February, so you choose:
+
+| Convention | Meaning | 31 Jan 2019 + 1 month |
+|---|---|---|
+| `LDOM` (default) | The last day of the month | 28 February |
+| `NDONM` | Continue the missing days in the next month | 3 March |
+| Error | Report an error | Error |
+
+- **Years and months are added first**, then the convention applies, then days, then the time.
+- **Subtracting returns to the start**, unless a convention was needed: 31 January + 1 month - 1 month is 28 January with `LDOM`.
+- **Days are counted on the calendar**, so skipped dates are jumped over. One day after 2 September 1752 in Britain is 14 September.
+- **A difference has as many whole months as possible**, then days. 30 March minus 31 January is 58 days, because one month after 31 January would be 31 February.
+
+### Leap seconds
+
+`TAIRelDatetime` arithmetic counts them. `RelCalCoords` arithmetic does not. From noon on 31 December 2016, which had a leap second, 24 hours later is 11:59:59, and one calendar day later is 12:00.
+
+### Uncertainty
+
+The uncertainties are added, and the result is rounded to the coarser of the two precisions. An exact value adds nothing. Multiplying by an exact number multiplies the uncertainty. So three times "10 hours 30 minutes ± 2 minutes" is 31 hours 30 minutes ± 6 minutes.
+
+---
+
+## 8. Comparisons
+
+Two uncertain times are ranges, so "is A before B?" has several answers. The library lets you ask the exact question you mean.
+
+### The questions
+
+| Question | C, C++ and C# | Python and R | Julia |
+|---|---|---|---|
+| Must they be equal? | `mustEqual` | `must_equal` | `==` |
+| Might they differ? | `mayNotEqual` | `may_not_equal` | `!=` |
+| Are the midpoints equal? | `isEqualMidpoint` | `is_equal_midpoint` | `==′` |
+| Are the midpoints different? | `isNotEqualMidpoint` | `is_not_equal_midpoint` | `!=′` |
+| Can they be equal? (The ranges overlap) | `canEqual` | `can_equal` | `==″` |
+| Is it impossible for them to be equal? | `cannotEqual` | `cannot_equal` | `!=″` |
+| Are the ranges the same? | `isEqualRange` | `is_equal_range` | `==‴` |
+| Are the ranges different? | `isNotEqualRange` | `is_not_equal_range` | `!=‴` |
+| Must A be greater? | `mustBeGreater` | `must_be_greater` | `>` |
+| Is A's midpoint greater? | `isGreaterMidpoint` | `is_greater_midpoint` | `>′` |
+| Can A be greater? | `canBeGreater` | `can_be_greater` | `>″` |
+| Must A be less? | `mustBeLess` | `must_be_less` | `<` |
+| Is A's midpoint less? | `isLessMidpoint` | `is_less_midpoint` | `<′` |
+| Can A be less? | `canBeLess` | `can_be_less` | `<″` |
+| Must A be greater or equal? | `mustBeGreaterOrEqual` | `must_be_greater_or_equal` | `>=` |
+| Is A's midpoint greater or equal? | `isGreaterOrEqualMidpoint` | `is_greater_or_equal_midpoint` | `>=′` |
+| Can A be greater or equal? | `mayBeGreaterOrEqual` | `may_be_greater_or_equal` | `>=″` |
+| Must A be less or equal? | `mustBeLessOrEqual` | `must_be_less_or_equal` | `<=` |
+| Is A's midpoint less or equal? | `isLessOrEqualMidpoint` | `is_less_or_equal_midpoint` | `<=′` |
+| Can A be less or equal? | `mayBeLessOrEqual` | `may_be_less_or_equal` | `<=″` |
+
+In C, the name ends with the type, such as `mustEqualUTCDatetimes`. In C#, it begins with a capital letter.
+
+These work for `UTCDatetime`, `LocalDatetime` and uncertain numbers. The other types have only ordinary comparisons, such as less and greater, which ignore uncertainty.
+
+### What == means
+
+**This is different in Julia.**
+
+| Language | `==` means | A time ± 5 minutes `==` itself |
+|---|---|---|
+| Julia | They must be equal | **False** |
+| C++, C#, Python, R | They are the same value: the same instant and the same uncertainty | True |
+
+Julia's answer is the strict one: two events that were both "about 10:00" need not have been at the same time. The others use the meaning that lists, sets and dictionaries need. To ask Julia's question there, use `mustEqual`. To ask theirs in Julia, use `==‴`.
+
+`<`, `<=`, `>` and `>=` mean "must be" in all of them. C has no operators for these types.
+
+### Different zones and calendars
+
+Comparisons are between instants, so 10:00 in New York equals 14:00 UTC in July. Dates on different calendars are equal if they are the same day.
+
+### Sorting
+
+"Must be less" cannot put overlapping ranges in order, so sort by midpoint. Each chapter in part 2 says how.
+
+---
+
+## 9. Saving values, and updating the library
+
+### Save them
+
+Every language can save values and load them again: see *Save values* in its chapter. They can be loaded on the same kind of computer. A saved `LocalDatetime` holds a permanent zone number, so it still means the same place after the zones are updated.
+
+To exchange dates with other programs, write the separate fields. The library formats dates as text, but cannot read text.
+
+### After a new leap second or time zone change
+
+*Adjust* each saved value once, before you use it. If the date and the instant still agree, nothing changes. If not, [future adjust](#the-future) decides which is kept. If a kept local time is now skipped by the clocks, it moves later by the size of the change.
+
+Two kinds of older values need attention:
+
+- **Saved before December 2026, for 1958 to 1971:** their counts are less accurate, and adjusting does not correct them. Create them again.
+- **A `LocalDatetime` with a precision but an uncertainty of 0:** adjusting changes the uncertainty to half a unit, which is what it now means.
+
+### Add a leap second
+
+In `UltimateDatetimeDLL/UltimateDatetime.h`, increase `numLeapSeconds`, and add the date to `UTCLeapDates` and the count to `leapTicks`. All three must change together. Then rebuild and run the tests.
+
+### Update the time zones
+
+The zones come from the IANA database, and are generated by `Julia Integration/TZFileReader.jl`. The steps are in section 6 of `codebase-analysis-docs/CODEBASE_KNOWLEDGE.md`, under "Time zone data". Do not edit `rules.h`, `timezones.h` or existing lines of `zone-numbers.txt` by hand.
+
+---
+
+## 10. Limits
+
+| | |
+|---|---|
+| Earliest instant | 25 December 13,826,151,189 BCE, 12:00 |
+| Latest instant | 31 December 99,999,999,999, 23:59:59.999999999999999999 |
+| Resolution | 1 attosecond |
+| Leap seconds known | 27, the last on 31 December 2016 |
+| Time zones | 440, from IANA 2026f |
+
+- **Future leap seconds are unknown**, so the time between now and a distant date can change when they are announced.
+- **The distant past uses today's day length.** The Earth turned faster then, and the library does not model it.
+- **Threads.** Several threads can use the library at the same time, as long as they don't change the same variable.
+- **Not tested recently:** the Xcode projects, and the 32-bit tick option of the C library. Use `build.sh` on a Mac.
+
+---
+
+# Part 2. The languages
+
+## 11. C
+
+### Install it
+
+[Build the library](#build-the-c-library). In your program, include `LocalDatetimeDLL/LocalDatetime.h`, which includes everything else. If you only need UTC, you can include `UltimateDatetimeDLL/UltimateDatetime.h` and link only `UltimateDatetimeDLL`.
 
 ```c
 #include "LocalDatetimeDLL/LocalDatetime.h"
@@ -98,7 +468,7 @@ Output:
 cl /O2 /I. myprogram.c x64\Release\LocalDatetimeDLL.lib x64\Release\UltimateDatetimeDLL.lib
 ```
 
-`UltimateDatetimeDLL.dll` and `LocalDatetimeDLL.dll` must be in the same folder as your program, or on the `PATH`.
+`UltimateDatetimeDLL.dll` and `LocalDatetimeDLL.dll` must be next to your program, or on the `PATH`.
 
 **Linux and macOS.** From the project folder:
 
@@ -106,61 +476,15 @@ cl /O2 /I. myprogram.c x64\Release\LocalDatetimeDLL.lib x64\Release\UltimateDate
 cc -std=gnu11 -O2 -I. myprogram.c -o myprogram -Lbuild -lLocalDatetimeDLL -lUltimateDatetimeDLL "-Wl,-rpath,$PWD/build" -lm
 ```
 
-If you only need UTC, you can include `UltimateDatetimeDLL/UltimateDatetime.h` and link only `UltimateDatetimeDLL`. You can include either header in as many files of your program as you like.
+In the examples below, `s` is a buffer declared as `char s[130]`. Error checks are left out to save space, but your code should have them: see [Errors](#errors).
 
-### Conventions in the examples
-
-- In C examples, `s` is a buffer declared as `char s[130]`. Error checks are left out to save space. Your code should have them: see [Errors](#13-errors).
-- In Julia examples, the text after `#>` is what Julia displays. A line ending in `;` displays nothing.
-- `000000000 000000000` in a time is its nanoseconds and attoseconds.
-
----
-
-## 2. A quick tour
-
-### Julia
-
-```julia
-# A date and time in UTC, exactly, then to the nearest minute, give or take 5 minutes
-UTCDatetime(y=2019, m=7, d=23, h=10, min=30)  #> 23-Jul-2019 10:30:00.000000000 000000000 UTC
-UTCDatetime(y=2019, m=7, d=23, h=10, min=30, p=1, u=5)  #> 23-Jul-2019 10:30 ± 5 minutes UTC
-
-# A local time, then the same instant somewhere else
-meet = LocalDatetime(7, 23, 2019, "America/New_York"; h=10, p=1, u=1)
-#> 23-Jul-2019 10:00 ± 1 minute America/New_York
-translate(meet, tz="Asia/Kathmandu")      #> 23-Jul-2019 19:45 ± 1 minute Asia/Kathmandu
-UTCDatetime(meet)                         #> 23-Jul-2019 14:00 ± 1 minute UTC
-
-# The last day of 2016 had a leap second
-UTCDatetime(y=2017, m=1, d=1) - UTCDatetime(y=2016, m=12, d=31)  #> 1d 0h 0m 1.000000000 000000000s TAI
-
-# Two kinds of "one day later", on the night the clocks go back
-noon = LocalDatetime(11, 2, 2019, "America/New_York"; h=12, p=1, u=1);
-noon + TAIRelDatetime(d=1)                #> 03-Nov-2019 11:00 ± 1 minute America/New_York
-noon + RelCalCoords(d=1)                  #> 03-Nov-2019 12:00 ± 1 minute America/New_York
-
-# An uncertain comparison: must they be equal?  Can they be?
-day = LocalDatetime(7, 4, 2019, "America/New_York"; p=3, u=1);
-moment = LocalDatetime(7, 4, 2019, "Europe/Paris"; h=15, p=0, u=1);
-day == moment                             #> false
-day ==″ moment                            #> true
-
-# The age of the Earth
-UTCDatetime(gy=-4, y=-540000000, p=12, u=5)  #> 4,540,000,000 BCE ± 50 megayears UTC
-```
-
-### C
+### A quick tour
 
 ```c
-	// A date and time in UTC, exactly, then to the nearest minute, give or take 5 minutes
-	UTCDatetime u = createUTCDatetime(0, 2019, 7, 23, 10, 30, 0, 0, 0, 99, 0, 0, 1);
-	printf("%s\n", asStringUTCDatetime(u, s, 0));
-	u = createUTCDatetime(0, 2019, 7, 23, 10, 30, 0, 0, 0, 1, 5, 0, 1);
-	printf("%s\n", asStringUTCDatetime(u, s, 0));
-
 	// A local time, then the same instant somewhere else
 	LocalDatetime meet = createLocalDatetime(0, 2019, 7, 23, 10, 0, 0, 0, 0, 1, 1, 0,
 		"America/New_York", 'w', ' ', 1);
+	printf("%s\n", asStringLocalDatetime(meet, s));
 	printf("%s\n", asStringLocalDatetime(translateLocalDatetime(meet, "Asia/Kathmandu", 'w'), s));
 	printf("%s\n", asStringUTCDatetime(createUTCDatetimeFromLocalDatetime(meet), s, 0));
 
@@ -169,7 +493,7 @@ UTCDatetime(gy=-4, y=-540000000, p=12, u=5)  #> 4,540,000,000 BCE ± 50 megayear
 	UTCDatetime b = createUTCDatetime(0, 2017, 1, 1, 0, 0, 0, 0, 0, 99, 0, 0, 1);
 	printf("%s\n", asStringTAIRelDatetime(diffUTCDatetimes(b, a), s));
 
-	// Two kinds of "one day later", on the night the clocks go back
+	// Exactly 24 hours later, and the same time on the next day
 	LocalDatetime noon = createLocalDatetime(0, 2019, 11, 2, 12, 0, 0, 0, 0, 1, 1, 0,
 		"America/New_York", 'w', ' ', 1);
 	TAIRelDatetime hours24 = createTAIRelDatetime(0, 1, 0, 0, 0, 0, 0, 0, 99, 0);
@@ -177,179 +501,25 @@ UTCDatetime(gy=-4, y=-540000000, p=12, u=5)  #> 4,540,000,000 BCE ± 50 megayear
 	printf("%s\n", asStringLocalDatetime(addRelToLocalDatetime(noon, hours24, 1), s));
 	printf("%s\n", asStringLocalDatetime(addRelCalToLocalDatetime(noon, oneDay, 1), s));
 
-	// An uncertain comparison: must they be equal?  Can they be?
-	LocalDatetime day = createLocalDatetime(0, 2019, 7, 4, 0, 0, 0, 0, 0, 3, 1, 0,
-		"America/New_York", 'w', ' ', 1);
-	LocalDatetime moment = createLocalDatetime(0, 2019, 7, 4, 15, 0, 0, 0, 0, 0, 1, 0,
-		"Europe/Paris", 'w', ' ', 1);
-	printf("%d %d\n", mustEqualLocalDatetimes(day, moment), canEqualLocalDatetimes(day, moment));
+	// The age of the Earth
+	printf("%s\n", asStringUTCDatetime(createUTCDatetime(-4, -539999999, 1, 1, 0, 0, 0, 0, 0, 12, 5, 0, 1), s, 0));
 ```
 
 Output:
 
 ```text
-23-Jul-2019 10:30:00.000000000 000000000 UTC
-23-Jul-2019 10:30 +/- 5 minutes UTC
+23-Jul-2019 10:00 +/- 1 minute America/New_York
 23-Jul-2019 19:45 +/- 1 minute Asia/Kathmandu
 23-Jul-2019 14:00 +/- 1 minute UTC
 1d 0h 0m 1.000000000 000000000s TAI
 03-Nov-2019 11:00 +/- 1 minute America/New_York
 03-Nov-2019 12:00 +/- 1 minute America/New_York
-0 1
+4,540,000,000 BCE +/- 50 megayears UTC
 ```
 
----
+### Dates and times
 
-## 3. The main ideas
-
-### The types
-
-Both languages use the same types and names, except for uncertain numbers.
-
-| Type | What it is | Example |
-|---|---|---|
-| `UTCDatetime` | An instant in UTC, with its precision and uncertainty | 23-Jul-2019 14:00 ± 1 minute UTC |
-| `LocalDatetime` | An instant in a time zone, with its precision and uncertainty | 23-Jul-2019 10:00 ± 1 minute America/New_York |
-| `TAIRelDatetime` | An exact length of time, in seconds | 1d 0h 0m 1s |
-| `RelCalCoords` | A period on a calendar, whose length depends on where it starts | 1 year 2 months |
-| `DateCoords` | A date on a calendar | 14 September 1752 |
-| `CalCoords` | A date and time on a calendar, with no time zone | 14 September 1752 09:00 |
-| `LocalCalCoordsDT` | A `CalCoords` with a time zone, but no precision | 23-Jul-2019 10:00 America/New_York |
-| `UTCOffset` | The difference between two clocks | -05:00 |
-| `UncertainFloat64` (Julia), `UncertainDouble` (C) | A number with an uncertainty | 10 ± 2 |
-| `TAITicks`, `TAIRelTicks` | The count of seconds underneath | 436320212430637852.000000000 |
-
-**Which should you use?** `LocalDatetime` for times that belong to a place, and `UTCDatetime` for the rest. Use `RelCalCoords` to add months or "the same time tomorrow", and `TAIRelDatetime` to add an exact number of hours or seconds.
-
-### TAI, UTC and local time
-
-- **TAI** (International Atomic Time) is a steady count of seconds. The library counts them from an epoch it treats as the Big Bang, noon on 25 December 13,826,151,189 BCE. Every `UTCDatetime` and `LocalDatetime` holds this count in its `tai` field, which identifies the instant.
-- **UTC** follows the calendar and the Earth's rotation, so leap seconds are added to it. The library knows when each one occurred.
-- **Local time** is UTC plus an offset that depends on the place and date.
-
-Because each datetime carries its TAI count, differences are exact: they include leap seconds, daylight saving and time zone changes.
-
-### Years
-
-Years have no gap at zero: 2019 is `2019`, 1 BCE is `0`, 2 BCE is `-1`, and 44 BCE is `-43`.
-
-Billions of years are held separately, in `gigayear` (`gy` in Julia). 4,540,000,000 BCE is a `gigayear` of -4 and a year of -540,000,000. Both must have the same sign. For ordinary dates, use 0.
-
-### Precision and uncertainty
-
-Datetimes and lengths of time can say how accurately they are known.
-
-- **Precision** is the unit the value is given in.
-- **Uncertainty** is how many of those units it may be off by, either way.
-
-| Precision | Datetime or `RelCalCoords` | `TAIRelDatetime` | Largest uncertainty |
-|---|---|---|---|
-| 99 | Not specified: treated as exact | The same | 0 |
-| 15, 14, ... 6 | 10¹⁰, 10⁹, ... 10 years | 10¹², 10¹¹, ... 1,000 days | 9 |
-| 5 | Year | 100 days | 9 |
-| 4 | Month | 10 days | 11 months, or 9 |
-| 3 | Day | Day | 29 days, or 9 |
-| 2 | Hour | Hour | 23 |
-| 1 | Minute | Minute | 59 |
-| 0 | Second | Second | 59 |
-| -1, -2, ... -18 | 10⁻¹, 10⁻², ... 10⁻¹⁸ second | The same | 9 |
-
-A `TAIRelDatetime` can also have a precision of 16, for 10¹³ days.
-
-Four things to know:
-
-- **The default is 99**, an exact value with no uncertainty.
-- **An uncertainty of 0 means half a unit** when there is a precision. A time to the nearest minute displays as "± 30 seconds".
-- **A negative uncertainty counts the next smaller unit**, and must be at least half of the larger one. With a precision of seconds, -8 is 0.8 second.
-- **Creating a value cuts it to its precision.** The uncertainty is then measured from the *start* of that unit.
-
-The last point can surprise you. 23 July with a precision of days is stored as midnight, so "± 12 hours" reaches back to noon on the 22nd, and does not include the evening of the 23rd:
-
-```julia
-aday = UTCDatetime(y=2019, m=7, d=23, h=18, p=3)  #> 23-Jul-2019 ± 12 hours UTC
-aday.hour                                 #> 0x00
-aday ==″ UTCDatetime(y=2019, m=7, d=22, h=18)       # Can it be 18:00 on the 22nd?
-#> true
-aday ==″ UTCDatetime(y=2019, m=7, d=23, h=18)       # Can it be 18:00 on the 23rd?
-#> false
-UTCDatetime(y=2019, m=7, d=23, p=3, u=1) ==″ UTCDatetime(y=2019, m=7, d=23, h=18)  #> true
-```
-
-If you mean "some time on 23 July", use an uncertainty of 1 day, or noon with an uncertainty of 12 hours (`h=12, p=2, u=12`).
-
-### Calendars
-
-A calendar is a number. It is the same in both languages: the `calendar` argument in C, and `cal` in Julia (`c` for a `UTCDatetime`).
-
-| Value | Calendar |
-|---|---|
-| 0 | Gregorian. It is Julian up to 4 October 1582, and the next day is 15 October 1582. |
-| 1 | Julian, for all dates |
-| 2 | Swedish, including its 30 February 1712 |
-| `yyyymmdd` | Julian up to and including this date, then Gregorian. From 15821004 to 41000228. |
-
-Some countries' last Julian dates, to use as the calendar:
-
-| Country | Calendar |
-|---|---|
-| Italy, Spain, Portugal, Poland | 0 |
-| Britain and its colonies | 17520902 |
-| Russia | 19180131 |
-| Greece | 19230215 |
-
-### Leap seconds in the future: futureAdjust
-
-Leap seconds are announced only a few months ahead, and governments change time zones. If the library is updated later, a saved future time and its TAI count may no longer agree. `futureAdjust` (`f` or `fa` in Julia) says which one you want to keep:
-
-| Value | Keep | Use it for |
-|---|---|---|
-| 1 | The date and time as written | A meeting at 10:00 |
-| 2 | The instant | An eclipse, or a satellite launch window |
-| 0 | Not needed | Only allowed up to the end of 2016, when the last leap second was added |
-
-If you are not sure, use 1. It only matters when you [update saved values](#12-saving-values-and-updating-the-library).
-
----
-
-## 4. UTC dates and times
-
-### Create one
-
-**Julia.** `UTCDatetime` takes only named arguments. Leave out what you don't need.
-
-```julia
-UTCDatetime(y=2019, m=7, d=23)            #> 23-Jul-2019 00:00:00.000000000 000000000 UTC
-UTCDatetime(y=2019, m=7, d=23, p=3, u=1)  #> 23-Jul-2019 ± 1 day UTC
-UTCDatetime(y=2019, m=7, d=23, h=10, min=30, s=15, ns=123456789, as=987654321)
-#> 23-Jul-2019 10:30:15.123456789 987654321 UTC
-UTCDatetime(y=2019, m=7, d=23, h=10, min=30, s=15, ns=123456789, p=-3, u=2)
-#> 23-Jul-2019 10:30:15.123 ± 2 milliseconds UTC
-UTCDatetime(y=2019, m=7, d=23, dfrac=0.75, p=0)                   # A fraction of a day
-#> 23-Jul-2019 18:00:00 ± 500 milliseconds UTC
-UTCDatetime(y=2019, m=7, d=23, h=10, splusfrac=15.25, p=-2)       # Seconds with a fraction
-#> 23-Jul-2019 10:00:15.25 ± 5 milliseconds UTC
-UTCDatetime(y=-43, m=3, d=15, p=3)                                # 44 BCE
-#> 15-Mar-44 BCE ± 12 hours UTC
-UTCDatetime(y=2019, m=7, p=4)             #> Jul-2019 ± 15 days UTC
-UTCDatetime(y=2019, p=5)                  #> 2019 ± 6 months UTC
-UTCDatetime(gy=-13, y=-800000000, p=12, u=2)  #> 13,800,000,000 BCE ± 20 megayears UTC
-```
-
-| Argument | Meaning | Default |
-|---|---|---|
-| `gy` | Billions of years | 0 |
-| `y`, `m`, `d` | Year, month, day | 0, 1, 1 |
-| `h`, `min`, `s` | Hour, minute, second | 0 |
-| `ns`, `as` | Nanoseconds, attoseconds | 0 |
-| `dfrac` | Fraction of a day, instead of the time | 0.0 |
-| `splusfrac` | Seconds and a fraction, instead of `s`, `ns` and `as` | 0.0 |
-| `p`, `u` | Precision, uncertainty | 99, 0 |
-| `c` | Calendar of the date given | 0 |
-| `f` | `futureAdjust` | 1 |
-
-The year defaults to 0, which is 1 BCE, so don't forget it.
-
-**C.** All the arguments are required. Use 99 and 0 for the precision and uncertainty of an exact value.
+All the arguments are required:
 
 ```c
 UTCDatetime createUTCDatetime(int8_t gigayear, int32_t year, uint8_t month, uint8_t dayOfMonth,
@@ -357,18 +527,21 @@ UTCDatetime createUTCDatetime(int8_t gigayear, int32_t year, uint8_t month, uint
 	int8_t precision, int8_t uncertainty, uint32_t calendar, uint8_t futureAdjust);
 ```
 
+`gigayear` is 0 for ordinary dates. For an exact value, `precision` is 99 and `uncertainty` is 0. `calendar` is 0 and `futureAdjust` is 1, unless you need something else.
+
 ```c
 	UTCDatetime u = createUTCDatetime(0, 2019, 7, 23, 10, 30, 15, 123456789, 0, -3, 2, 0, 1);
 	printf("%s\n", asStringUTCDatetime(u, s, 0));
 	// 0.75 of a day, to the second
-	u = createUTCDatetimeFromDayFrac(0, 2019, 7, 23, 0.75, 0, 0, 0, 1);
-	printf("%s\n", asStringUTCDatetime(u, s, 0));
+	printf("%s\n", asStringUTCDatetime(createUTCDatetimeFromDayFrac(0, 2019, 7, 23, 0.75, 0, 0, 0, 1), s, 0));
 	// 10:00 and 15.25 seconds, to the hundredth of a second
-	u = createUTCDatetimeFromSecondFrac(0, 2019, 7, 23, 10, 0, 15.25, -2, 0, 0, 1);
-	printf("%s\n", asStringUTCDatetime(u, s, 0));
+	printf("%s\n", asStringUTCDatetime(createUTCDatetimeFromSecondFrac(0, 2019, 7, 23, 10, 0, 15.25, -2, 0, 0, 1), s, 0));
 	// The ides of March, 44 BCE
-	u = createUTCDatetime(0, -43, 3, 15, 0, 0, 0, 0, 0, 3, 0, 0, 1);
-	printf("%s\n", asStringUTCDatetime(u, s, 0));
+	printf("%s\n", asStringUTCDatetime(createUTCDatetime(0, -43, 3, 15, 0, 0, 0, 0, 0, 3, 0, 0, 1), s, 0));
+	// Read the fields
+	printf("%d-%02d-%02d %02d:%02d:%02d.%09u\n", (int)u.year, u.month, u.dayOfMonth, u.hour, u.minute, u.second,
+		getUTCNanosecond(u));
+	printf("%s\n", asStringTAITicks(u.tai));
 ```
 
 Output:
@@ -378,381 +551,15 @@ Output:
 23-Jul-2019 18:00:00 +/- 500 milliseconds UTC
 23-Jul-2019 10:00:15.25 +/- 5 milliseconds UTC
 15-Mar-44 BCE +/- 12 hours UTC
+2019-07-23 10:30:15.123000000
+436320212430637852.123000000000000000
 ```
 
-### Dates on another calendar
+The structures have fields for everything except nanoseconds and attoseconds, which have functions. Treat the fields as read-only. To change a value, create a new one: otherwise the fields and the TAI count will disagree.
 
-Give the calendar the date was written in. The value is stored on the Gregorian calendar, so that is how it is displayed.
+### Time zones
 
-```julia
-UTCDatetime(y=1752, m=9, d=2, c=17520902, p=3, u=1)      # 2 September in Britain
-#> 13-Sep-1752 ± 1 day UTC
-```
-
-In C, `asStringUTCDatetime` can also display it on any calendar:
-
-```c
-	UTCDatetime u = createUTCDatetime(0, 1752, 9, 2, 0, 0, 0, 0, 0, 3, 1, 17520902, 1);
-	printf("%s\n", asStringUTCDatetime(u, s, 0));
-	printf("%s\n", asStringUTCDatetime(u, s, 17520902));
-```
-
-Output:
-
-```text
-13-Sep-1752 +/- 1 day UTC
-02-Sep-1752 +/- 1 day Universal Julian
-```
-
-### Read one
-
-| You want | Julia | C |
-|---|---|---|
-| Text | `string(x)` | `asStringUTCDatetime(x, s, calendar)` |
-| Year, month, day | `x.year`, `x.month`, `x.dayOfMonth` | The same |
-| Billions of years | `x.gigayear` | The same |
-| Hour, minute, second | `x.hour`, `x.minute`, `x.second` | The same |
-| Nanoseconds | `UltimateDatetime.getNano(x)` | `getUTCNanosecond(x)` |
-| Attoseconds | `UltimateDatetime.getAtto(x)` | `getUTCAttosecond(x)` |
-| Precision, uncertainty | `x.precision`, `x.uncertainty` | The same |
-| TAI count | `x.tai` | The same |
-
-Treat the fields as read-only in C. To change a value, create a new one: otherwise the fields and the TAI count will disagree.
-
-Small fields are unsigned bytes in Julia, so they display in hexadecimal. Use `Int`:
-
-```julia
-x = UTCDatetime(y=2019, m=7, d=23, h=10, min=30, s=15, ns=5);
-x.hour                                    #> 0x0a
-Int(x.hour), Int(x.minute), Int(x.second), Int(UltimateDatetime.getNano(x))  #> (10, 30, 15, 5)
-x.tai                                     #> 436320212430637852.000000005000000000
-UTCDatetime(x.tai, p=0, u=1)                 # From a TAI count
-#> 23-Jul-2019 10:30:15 ± 1 second UTC
-```
-
-```c
-	UTCDatetime x = createUTCDatetime(0, 2019, 7, 23, 10, 30, 15, 5, 0, 99, 0, 0, 1);
-	printf("%d-%02d-%02d %02d:%02d:%02d.%09u\n", (int)x.year, x.month, x.dayOfMonth,
-		x.hour, x.minute, x.second, getUTCNanosecond(x));
-	printf("%s\n", asStringTAITicks(x.tai));
-	// From a TAI count: precision, uncertainty, futureAdjust
-	printf("%s\n", asStringUTCDatetime(deriveUTCDatetime(x.tai, 0, 1, 1), s, 0));
-```
-
-Output:
-
-```text
-2019-07-23 10:30:15.000000005
-436320212430637852.000000005000000000
-23-Jul-2019 10:30:15 +/- 1 second UTC
-```
-
-### Leap seconds
-
-A leap second is written as second 60. It is only accepted when there was one:
-
-```julia
-UTCDatetime(y=2016, m=12, d=31, h=23, min=59, s=60)  #> 31-Dec-2016 23:59:60.000000000 000000000 UTC
-UTCDatetime(y=2015, m=12, d=31, h=23, min=59, s=60)
-#> FAILED Second equals 60, but this is not a leap second
-#> Nullable{UTCDatetime}()
-UTCDatetime(y=2016, m=12, d=31, h=23, min=59, s=59) + TAIRelDatetime(s=1)
-#> 31-Dec-2016 23:59:60.000000000 000000000 UTC
-```
-
-### UTC before 1972
-
-| Period | What the library does |
-|---|---|
-| Before 1958 | Days of exactly 86,400 seconds |
-| 1958 to 1960 | There was no official UTC. The 1.422818 s that atomic time gained is spread evenly. |
-| 1961 to 1971 | The official formula, in which seconds were slightly longer and there were small jumps |
-| From 1972 | Ordinary seconds, and leap seconds |
-| From 2400 | No more leap seconds |
-
-So a difference that crosses 1958 to 1971 includes fractions of a second:
-
-```julia
-UTCDatetime(y=2019, m=7, d=20) - UTCDatetime(y=1969, m=7, d=20)
-#> 18,262d 0h 0m 29.427598000 000000000s TAI
-```
-
-The clock went *back* twice, by 0.05 s on 1 August 1961 and 0.1 s on 1 February 1968. Times just before and just after share a TAI count. The library remembers which side each is on, so comparisons stay in the right order. A sum that crosses one of these jumps can be off by the size of the jump.
-
----
-
-## 5. Dates and calendars
-
-`DateCoords` is a date on a calendar. `CalCoords` is a date and time on a calendar. Neither has a time zone or a TAI count, although they display with "UTC" or "Universal". Use them for calendar arithmetic, for converting between calendars, and for finding dates such as "the fourth Thursday".
-
-### Create one
-
-**Julia.** The order is month, day, year.
-
-```julia
-DateCoords(7, 4, 1776)                    #> 04-Jul-1776 00:00:00.000000000 000000000 UTC
-DateCoords(10, 25, 1917, cal=1)              # On the Julian calendar
-#> 25-Oct-1917 00:00:00.000000000 000000000 Universal Julian
-DateCoords(185, 2019)                        # The 185th day of 2019
-#> 04-Jul-2019 00:00:00.000000000 000000000 UTC
-CalCoords(7, 23, 2019, h=10, min=30)      #> 23-Jul-2019 10:30:00.000000000 000000000 UTC
-DateCoords(2, 30, 1712, cal=2)               # Only in Sweden
-#> 30-Feb-1712 00:00:00.000000000 000000000 Universal Swedish
-DateCoords(9, 5, 1752, cal=17520902)         # Skipped in Britain
-#> FAILED Invalid day of the month
-#> Nullable{DateCoords}()
-```
-
-**C.** The order is billions of years, year, month, day.
-
-```c
-	DateCoords d = createDateCoords(0, 1917, 10, 25, 1);
-	printf("%s\n", asStringDateCoords(d, s));
-	d = createDateCoordsFromDayOfYear(0, 2019, 185, 0);
-	printf("%d-%02d-%02d\n", (int)d.year, d.month, d.dayOfMonth);
-	CalCoords c = createCalCoords(0, 2019, 7, 23, 10, 30, 0, 0, 0, 0);
-	printf("%s\n", asStringCalCoords(c, s));
-```
-
-Output:
-
-```text
-25-Oct-1917 00:00:00.000000000 000000000 Universal Julian
-2019-07-04
-23-Jul-2019 10:30:00.000000000 000000000 UTC
-```
-
-### Find a date by its weekday
-
-The arguments are the year, month, week number (1 to 5, or 6 for the last), and weekday (0 = Sunday to 6 = Saturday). `after` is the earliest day of the month to consider, and is 1 unless you give it.
-
-```julia
-DateCoords(2019, 11, 4, 4)                   # Thanksgiving: the 4th Thursday in November
-#> 28-Nov-2019 00:00:00.000000000 000000000 UTC
-DateCoords(2019, 5, 6, 1)                    # Memorial Day: the last Monday in May
-#> 27-May-2019 00:00:00.000000000 000000000 UTC
-DateCoords(2020, 11, 1, 2, after=2)          # US election day: the 1st Tuesday from 2 November
-#> 03-Nov-2020 00:00:00.000000000 000000000 UTC
-CalCoords(2019, 11, 4, 4, h=16)              # With a time
-#> 28-Nov-2019 16:00:00.000000000 000000000 UTC
-DateCoords(2019, 11, 5, 1)                   # There is no 5th Monday
-#> FAILED Invalid day of the month
-#> Nullable{DateCoords}()
-```
-
-In C, `createDateCoordsFromWeekdayRule` and `createCalCoordsFromWeekdayRule` take the same values. `dayOfMonthFromWeekdayRule` returns only the day, or 0 if there is no such date:
-
-```c
-	// Billions of years, year, month, on or after day, week number, weekday, calendar
-	uint8_t day = dayOfMonthFromWeekdayRule(0, 2019, 11, 1, 4, 4, 0);
-	printf("4th Thursday in November 2019: %d\n", day);
-	printf("5th Monday in November 2019: %d\n", dayOfMonthFromWeekdayRule(0, 2019, 11, 1, 5, 1, 0));
-	printf("%s\n", asStringDateCoords(createDateCoordsFromWeekdayRule(0, 2019, 11, 1, 4, 4, 0), s));
-	// The other way: the weekday of a date.  0 is Sunday, and 8 or more is an error.
-	printf("Weekday of 4 July 1776: %d\n", dayOfTheWeek(createDateCoords(0, 1776, 7, 4, 0)));
-```
-
-Output:
-
-```text
-4th Thursday in November 2019: 28
-5th Monday in November 2019: 0
-28-Nov-2019 00:00:00.000000000 000000000 UTC
-Weekday of 4 July 1776: 4
-```
-
-`dayOfTheWeek` has no Julia version.
-
-### Convert between calendars
-
-```julia
-asJulian(DateCoords(7, 4, 1776))          #> 23-Jun-1776 00:00:00.000000000 000000000 Universal Julian
-asGregorian(DateCoords(10, 25, 1917, cal=1))          # Russia's October Revolution
-#> 07-Nov-1917 00:00:00.000000000 000000000 UTC
-asCalendar(DateCoords(9, 13, 1752), 17520902)  #> 02-Sep-1752 00:00:00.000000000 000000000 Universal Julian
-DateCoords(7, 4, 1776) == DateCoords(6, 23, 1776, cal=1)  #> true
-```
-
-```c
-	DateCoords d = createDateCoords(0, 1917, 10, 25, 1);
-	DateCoords g = convertToUTCGregorian(d);
-	printf("%s\n", asStringDateCoords(g, s));
-	printf("%s\n", asStringDateCoords(convertToJulian(g), s));
-	printf("%s\n", asStringDateCoords(convertToCalendar(g, 19180131), s));
-	printf("The same day: %d\n", isEqualDateCoords(d, g));
-```
-
-Output:
-
-```text
-07-Nov-1917 00:00:00.000000000 000000000 UTC
-25-Oct-1917 00:00:00.000000000 000000000 Universal Julian
-25-Oct-1917 00:00:00.000000000 000000000 Universal Julian
-The same day: 1
-```
-
-For a `CalCoords`, use the same functions in Julia, and `convertCalToUTCGregorian`, `convertCalToJulian` and `convertCalToCalendar` in C.
-
-### Make it an instant
-
-In C, `createUTCDatetimeFromCalCoords(cc, precision, uncertainty, futureAdjust)` treats a `CalCoords` as UTC, and `createLocalCalCoordsDTFromCalCoords(cc, zone, frame, bOrA, futureAdjust)` puts it in a time zone. In Julia, create a `UTCDatetime` or `LocalDatetime` from its fields.
-
----
-
-## 6. Exact lengths of time
-
-A `TAIRelDatetime` is a fixed number of seconds. Here a day is always 86,400 seconds, an hour 3,600 and a minute 60. It can be negative.
-
-```julia
-TAIRelDatetime(d=1, h=2, m=30)               # m is minutes here
-#> 1d 2h 30m 0.000000000 000000000s TAI
-TAIRelDatetime(h=2, p=2, u=1)             #> 2h +/- 1 hour TAI
-TAIRelDatetime(splusfrac=2.5, p=-1)       #> 2.5s +/- 50 milliseconds TAI
-TAIRelDatetime(dfrac=1.5, p=1)            #> 1d 12h 0m +/- 30 seconds TAI
-TAIRelDatetime(h=1, isneg=true)           #> -1h 0m 0.000000000 000000000s TAI
-TAIRelDatetime(h=36)
-#> FAILED Hours greater than 23
-#> Nullable{TAIRelDatetime}()
-```
-
-```c
-	// Billions of days, days, hours, minutes, seconds, ns, as, isNegative, precision, uncertainty
-	TAIRelDatetime r = createTAIRelDatetime(0, 1, 2, 30, 0, 0, 0, 0, 99, 0);
-	printf("%s\n", asStringTAIRelDatetime(r, s));
-	r = createTAIRelDatetimeFromSecondFrac(2.5, -1, 0);
-	printf("%s\n", asStringTAIRelDatetime(r, s));
-	r = createTAIRelDatetimeFromDayFrac(1.5, 1, 0);
-	printf("%s = %.1f seconds\n", asStringTAIRelDatetime(r, s), doubleSecondsRelDatetime(r));
-```
-
-Output:
-
-```text
-1d 2h 30m 0.000000000 000000000s TAI
-2.5s +/- 50 milliseconds TAI
-1d 12h 0m +/- 30 seconds TAI = 129600.0 seconds
-```
-
-| Julia argument | Meaning | Limit |
-|---|---|---|
-| `gd` | Billions of days | |
-| `d` | Days | Under 10⁹ |
-| `h`, `m`, `s` | Hours, **minutes**, seconds | 23, 59, 59 |
-| `ns`, `as` | Nanoseconds, attoseconds | Under 10⁹ |
-| `dfrac` | Days and a fraction, instead of the others | |
-| `splusfrac` | Seconds and a fraction, instead of the others | |
-| `isneg` | `true` for a negative length | |
-| `p`, `u` | Precision, uncertainty | |
-
-- **The parts are not carried over.** 36 hours is an error: use 1 day and 12 hours, or `dfrac=1.5`.
-- **`dfrac` and `splusfrac` are used alone.** Combining them with days, hours or the other parts is an error. For a negative length, add `isneg=true` or give a negative number.
-- **A fraction has the precision of a double**, about 16 digits. Without `p`, it displays with that small uncertainty.
-
----
-
-## 7. Calendar periods: years, months and days
-
-A `RelCalCoords` is a period such as "1 year and 2 months". Its length in seconds depends on where it starts. The parts can be any size, and are carried over, except that days never become months.
-
-```julia
-RelCalCoords(y=1, m=2, d=3)               #> 1 year 2 months 3 days
-RelCalCoords(m=14, h=30)                  #> 1 year 2 months 1 day 6h
-RelCalCoords(d=1, isneg=true)             #> -1 day
-```
-
-```c
-	// Billions of years, years, months, days, hours, minutes, seconds, ns, as,
-	//	isNegative, precision, uncertainty, end of month convention
-	RelCalCoords r = createRelCalCoords(0, 0, 14, 0, 30, 0, 0, 0, 0, 0, 99, 0, LDOM);
-	printf("%s\n", asStringRelCalCoords(r, s));
-```
-
-Output:
-
-```text
-1 year 2 months 1 day 6h
-```
-
-The Julia arguments are `gy`, `y`, `m` (months), `d`, `h`, `min`, `s`, `ns`, `as`, `isneg`, `p`, `u` and `eom`.
-
-### Adding months: the end of the month
-
-What is one month after 31 January? There is no 31 February, so you choose:
-
-| Convention | Meaning | 31 Jan 2019 + 1 month |
-|---|---|---|
-| `LDOM` (default) | The last day of the month | 28 February |
-| `NDONM` | Continue the missing days in the next month | 3 March |
-| `EOMError` | Report an error | Error |
-
-```julia
-jan31 = CalCoords(1, 31, 2019);
-jan31 + RelCalCoords(m=1)                 #> 28-Feb-2019 00:00:00.000000000 000000000 UTC
-jan31 + RelCalCoords(m=1, eom=NDONM)      #> 03-Mar-2019 00:00:00.000000000 000000000 UTC
-jan31 + RelCalCoords(m=1, eom=EOMError)
-#> FAILED Invalid day of the month
-#> Nullable{CalCoords}()
-```
-
-```c
-	CalCoords jan31 = createCalCoords(0, 2019, 1, 31, 0, 0, 0, 0, 0, 0);
-	RelCalCoords month = createRelCalCoords(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 99, 0, NDONM);
-	printf("%s\n", asStringCalCoords(addRelCalToCalCoords(jan31, month), s));
-```
-
-Output:
-
-```text
-03-Mar-2019 00:00:00.000000000 000000000 UTC
-```
-
-### How the arithmetic works
-
-- **Years and months are added first**, then days, then the time. The convention applies after the years and months.
-- **Subtracting returns to the start**, unless a convention was needed: 31 January + 1 month - 1 month is 28 January with `LDOM`.
-- **Days are counted on the calendar**, so skipped dates are jumped over.
-- **Leap seconds are ignored.** Every calendar day counts as 24 hours.
-
-```julia
-jan31 + RelCalCoords(m=1) - RelCalCoords(m=1)  #> 28-Jan-2019 00:00:00.000000000 000000000 UTC
-CalCoords(9, 2, 1752, cal=17520902) + RelCalCoords(d=1)        # In Britain
-#> 14-Sep-1752 00:00:00.000000000 000000000 UTC
-CalCoords(7, 23, 2019) - CalCoords(7, 4, 1776)  #> 243 years 19 days
-CalCoords(3, 30, 2019) - CalCoords(1, 31, 2019)  #> 58 days
-```
-
-A difference has as many whole months as possible, then days. The last example is 58 days, because one month after 31 January would be 31 February.
-
-Two `RelCalCoords` cannot be added to each other. Add them to the date one at a time.
-
----
-
-## 8. Local times and time zones
-
-A `LocalDatetime` has a date and time, a time zone, a precision and uncertainty, and a TAI count, in 48 bytes.
-
-### Create one
-
-**Julia.** The order is month, day, year, zone. The rest are named.
-
-```julia
-LocalDatetime(7, 23, 2019, "America/New_York"; h=10, p=1, u=1)
-#> 23-Jul-2019 10:00 ± 1 minute America/New_York
-LocalDatetime(7, 23, 2019, "Asia/Tokyo")  #> 23-Jul-2019 00:00:00.000000000 000000000 Asia/Tokyo
-LocalDatetime(UTCDatetime(y=2019, m=7, d=23, h=14, p=1, u=1), "Asia/Kolkata")
-#> 23-Jul-2019 19:30 ± 1 minute Asia/Kolkata
-```
-
-| Argument | Meaning | Default |
-|---|---|---|
-| Fifth, unnamed | Frame: 2 = wall clock, 1 = standard time, 0 = universal | 2 |
-| `gy`, `h`, `min`, `s`, `ns`, `as` | As for a `UTCDatetime` | 0 |
-| `p`, `u` | Precision, uncertainty | 99, 0 |
-| `cal` | Calendar | 0 |
-| `ba` | Which of two repeated times: `'b'` or 1 is the first, `'a'` or 2 is the second | 0 |
-| `fa` | `futureAdjust` | 1 |
-
-**C.**
+A `LocalDatetime` has the same arguments, then the zone, frame, occurrence and future adjust:
 
 ```c
 LocalDatetime createLocalDatetime(int8_t gigayear, int32_t year, uint8_t month, uint8_t dayOfMonth,
@@ -761,91 +568,7 @@ LocalDatetime createLocalDatetime(int8_t gigayear, int32_t year, uint8_t month, 
 	uint8_t bOrA, uint8_t futureAdjust);
 ```
 
-`frame` is `'w'`, `'s'` or `'u'` (or 2, 1 or 0). `bOrA` is `' '`, `'b'` or `'a'` (or 0, 1 or 2).
-
-```c
-	LocalDatetime t = createLocalDatetime(0, 2019, 7, 23, 10, 0, 0, 0, 0, 1, 1, 0,
-		"America/New_York", 'w', ' ', 1);
-	printf("%s\n", asStringLocalDatetime(t, s));
-	UTCDatetime u = createUTCDatetime(0, 2019, 7, 23, 14, 0, 0, 0, 0, 1, 1, 0, 1);
-	// Zone, frame, calendar, futureAdjust
-	printf("%s\n", asStringLocalDatetime(createLocalDatetimeFromUTCDatetime(u, "Asia/Kolkata", 'w', 0, 1), s));
-```
-
-Output:
-
-```text
-23-Jul-2019 10:00 +/- 1 minute America/New_York
-23-Jul-2019 19:30 +/- 1 minute Asia/Kolkata
-```
-
-### Zone names
-
-Use names from the IANA database, such as `Europe/London`, with the same capital letters. The library has 440 zones and their older names. An older name works, but the current one is displayed:
-
-```julia
-LocalDatetime(7, 23, 2019, "US/Eastern")  #> 23-Jul-2019 00:00:00.000000000 000000000 America/New_York
-timeZoneName(LocalDatetime(7, 23, 2019, "US/Eastern"))  #> "America/New_York"
-LocalDatetime(7, 23, 2019, "America/Boston")
-#> FAILED Invalid timezone
-#> Nullable{LocalDatetime}()
-```
-
-- For UTC, use `"UTC"`. It displays as `Etc/UTC`.
-- Prefer a city to an abbreviation. `"EST"` is accepted, but it is an old name for `America/Panama`, which has no daylight saving.
-- The names are listed in `TZ Database/zone-numbers.txt`.
-
-### Frames of reference
-
-Each time is in one of three frames. Wall time is what clocks show, and is the default. Standard time leaves out daylight saving.
-
-```julia
-meet = LocalDatetime(7, 23, 2019, "America/New_York"; h=10, p=1, u=1);
-translate(meet, f=1)                      #> 23-Jul-2019 09:00 ± 1 minute America/New_York Standard
-translate(meet, f=0)                      #> 23-Jul-2019 14:00 ± 1 minute UTC
-```
-
-### Translate to another zone or frame
-
-| | Julia | C |
-|---|---|---|
-| Another zone | `translate(x, tz="Europe/London")` | `translateLocalDatetime(x, "Europe/London", 'w')` |
-| Another frame | `translate(x, f=1)` | `translateLocalDatetime(x, getLDTTimeZoneName(x), 's')` |
-| To UTC | `UTCDatetime(x)` | `createUTCDatetimeFromLocalDatetime(x)` |
-| From UTC | `LocalDatetime(u, "Europe/London")` | `createLocalDatetimeFromUTCDatetime(u, "Europe/London", 'w', 0, 1)` |
-
-These keep the exact instant, and do not round again. That matters for a precision of days. The 4th of July in Tokyo starts at midnight there, which is still the 3rd in New York:
-
-```julia
-tokyo = LocalDatetime(7, 4, 2019, "Asia/Tokyo"; p=3, u=1)  #> 04-Jul-2019 ± 1 day Asia/Tokyo
-translate(tokyo, tz="America/New_York")   #> 03-Jul-2019 ± 1 day America/New_York
-translate(translate(tokyo, tz="America/New_York"), tz="Asia/Tokyo")  #> 04-Jul-2019 ± 1 day Asia/Tokyo
-```
-
-### When the clocks go forward: skipped times
-
-On 10 March 2019, New York clocks went from 02:00 to 03:00. 02:30 did not happen, so it is an error:
-
-```julia
-LocalDatetime(3, 10, 2019, "America/New_York"; h=2, min=30)
-#> FAILED Datetime is within a skipped period created by a daylight savings time or GMT offset transition
-#> Nullable{LocalDatetime}()
-```
-
-### When the clocks go back: repeated times
-
-On 3 November 2019, 01:30 happened twice, so you must say which one. The first displays with `(-)` and the second with `(+)`.
-
-```julia
-LocalDatetime(11, 3, 2019, "America/New_York"; h=1, min=30)
-#> FAILED Before / after specification invalid or missing during an ambiguous period created by a daylight savings time or GMT offset transition
-#> Nullable{LocalDatetime}()
-first130 = LocalDatetime(11, 3, 2019, "America/New_York"; h=1, min=30, ba='b')
-#> 03-Nov-2019 01:30:00.000000000 000000000 America/New_York (-)
-second130 = LocalDatetime(11, 3, 2019, "America/New_York"; h=1, min=30, ba='a')
-#> 03-Nov-2019 01:30:00.000000000 000000000 America/New_York (+)
-second130 - first130                      #> 1h 0m 0.000000000 000000000s TAI
-```
+`frame` is `'w'` for wall, `'s'` for standard or `'u'` for universal. `bOrA` says which of two repeated times it is: `'b'` for the first (before the clocks went back), `'a'` for the second (after), or `' '` if you don't know that it was repeated.
 
 ```c
 	LocalDatetime t = createLocalDatetime(0, 2019, 11, 3, 1, 30, 0, 0, 0, 99, 0, 0,
@@ -854,276 +577,105 @@ second130 - first130                      #> 1h 0m 0.000000000 000000000s TAI
 		t = createLocalDatetime(0, 2019, 11, 3, 1, 30, 0, 0, 0, 99, 0, 0,
 			"America/New_York", 'w', 'b', 1);
 	printf("%s\n", asStringLocalDatetime(t, s));
+	printf("%s\n", asStringLocalDatetime(translateLocalDatetime(t, getLDTTimeZoneName(t), 's'), s));
+	UTCDatetime u = createUTCDatetime(0, 2019, 7, 23, 14, 0, 0, 0, 0, 1, 1, 0, 1);
+	printf("%s\n", asStringLocalDatetime(createLocalDatetimeFromUTCDatetime(u, "Asia/Kolkata", 'w', 0, 1), s));
 ```
 
 Output:
 
 ```text
 03-Nov-2019 01:30:00.000000000 000000000 America/New_York (-)
+03-Nov-2019 00:30:00.000000000 000000000 America/New_York Standard
+23-Jul-2019 19:30 +/- 1 minute Asia/Kolkata
 ```
 
-You can always give `ba`. It is ignored if the time was not repeated.
+### Lengths of time
 
-### Read one
-
-The fields `year`, `month`, `dayOfMonth`, `hour`, `minute`, `second`, `gigayear`, `precision`, `uncertainty`, `calendar` and `tai` are as for a `UTCDatetime`. `sToWMinutes` is the daylight saving in minutes.
-
-| You want | Julia | C |
-|---|---|---|
-| Text | `string(x)` | `asStringLocalDatetime(x, s)` |
-| Zone name | `timeZoneName(x)` | `getLDTTimeZoneName(x)` |
-| Nanoseconds | `UltimateDatetime.getNano(x)` | `getLDTNanoSecond(x)` |
-| Attoseconds | `UltimateDatetime.getAtto(x)` | `getLDTAttosecond(x)` |
-
-### Historical local times
-
-The library has each zone's full history, including local mean time before standard time began. You can combine a zone with a country's calendar:
-
-```julia
-moscow = LocalDatetime(10, 25, 1917, "Europe/Moscow"; cal=19180131, h=21, min=40, p=1, u=5)
-#> 25-Oct-1917 21:40 ± 5 minutes Europe/Moscow Julian
-UTCDatetime(moscow)                       #> 07-Nov-1917 18:08 ± 5 minutes UTC
-UTCDatetime(LocalDatetime(1, 1, 1850, "America/New_York"; h=12))
-#> 01-Jan-1850 16:56:01.600000000 000000000 UTC
-```
-
-A zone doesn't choose a calendar by itself. Without `cal`, a date is Gregorian.
-
-### LocalCalCoordsDT
-
-This is an earlier, larger type, without a precision or TAI count. Use it if you want calendar fields with nanoseconds stored directly, or exact plain comparisons across zones. Otherwise use `LocalDatetime`. In Julia the zone and frame are required, and `fa` is 2 unless you give it.
-
-```julia
-lcc = LocalCalCoordsDT(7, 23, 2019, "America/New_York", 2; h=10)
-#> 23-Jul-2019 10:00:00.00 America/New_York
-translate(lcc, tz="Europe/London")        #> 23-Jul-2019 15:00:00.00 Europe/London
-translateToUniversal(lcc)                 #> 23-Jul-2019 14:00:00.00 UTC
-LocalDatetime(lcc, p=1, u=1)              #> 23-Jul-2019 10:00 ± 1 minute America/New_York
-LocalCalCoordsDT(meet)                    #> 23-Jul-2019 10:00:00.00 America/New_York
-```
-
-### UTCOffset
-
-A `UTCOffset` is the difference between two frames. You rarely need one, because the zones handle offsets for you. Its type says what it converts:
-
-| Type | From, to | | Type | From, to |
-|---|---|---|---|---|
-| `"u-s"` | Universal to standard | | `"s-u"` | Standard to universal |
-| `"s-w"` | Standard to wall | | `"w-s"` | Wall to standard |
-| `"u-w"` | Universal to wall | | `"w-u"` | Wall to universal |
-
-```julia
-est = UTCOffset(isneg=1, h=5, typ="u-s")  #> -05:00 u-s
-est + UTCOffset(h=1, typ="s-w")           #> -04:00 u-w
-CalCoords(7, 23, 2019, h=2) + est         #> 22-Jul-2019 21:00:00.000000000 000000000 UTC
-```
-
-Two offsets can only be added if the first ends where the second begins. `"sp1"`, `"dp1"`, `"wp1"` and `"sm1"`, `"dm1"`, `"wm1"` are jumps between two periods of a zone, and are for the library's own use.
-
----
-
-## 9. Arithmetic
-
-### What you can combine
-
-In Julia, use `+`, `-`, `*` and `/`:
-
-| Operation | Result |
-|---|---|
-| `UTCDatetime - UTCDatetime` | `TAIRelDatetime` |
-| `LocalDatetime - LocalDatetime`, in any zones | `TAIRelDatetime` |
-| `CalCoords - CalCoords` | `RelCalCoords` |
-| `UTCDatetime` or `LocalDatetime` `± TAIRelDatetime` | The same type of datetime |
-| `UTCDatetime`, `LocalDatetime` or `CalCoords` `± RelCalCoords` | The same type |
-| `TAIRelDatetime ± TAIRelDatetime` | `TAIRelDatetime` |
-| Number `* TAIRelDatetime` | `TAIRelDatetime` |
-| `TAIRelDatetime / TAIRelDatetime` | `UncertainFloat64` |
-| `-TAIRelDatetime`, `-RelCalCoords` | The same type |
-
-`LocalCalCoordsDT` works like `LocalDatetime`. To subtract a `UTCDatetime` from a `LocalDatetime`, convert one of them first. To find the days between two dates, use `CalCoords` or `UTCDatetime`, as `DateCoords` has no arithmetic.
-
-In C, each has a function. The last argument, where there is one, is the `futureAdjust` of the result.
-
-| Operation | UTC | Local |
-|---|---|---|
-| Datetime - datetime | `diffUTCDatetimes(a, b)` | `diffLocalDatetimes(a, b)` |
-| Datetime + exact length | `addRelToUTCDatetime(a, r, 1)` | `addRelToLocalDatetime(a, r, 1)` |
-| Datetime - exact length | `subtractRelFromUTCDatetime(a, r, 1)` | `subtractRelFromLocalDatetime(a, r, 1)` |
-| Datetime + calendar period | `addRelCalToUTCDatetime(a, c, 1)` | `addRelCalToLocalDatetime(a, c, 1)` |
-| Datetime - calendar period | `subtractRelCalFromUTCDatetime(a, c, 1)` | `subtractRelCalFromLocalDatetime(a, c, 1)` |
-
-| Operation | C function |
-|---|---|
-| `CalCoords ± RelCalCoords` | `addRelCalToCalCoords(a, c)`, `subtractRelCalFromCalCoords(a, c)` |
-| `CalCoords - CalCoords` | `diffCalCoords(a, b)` |
-| Length ± length | `addRelDatetimes(r, q)`, `subtractRelDatetimes(r, q)` |
-| -length | `negateRelDatetime(r)`, `negateRelCalCoords(c)` |
-| Integer × length | `intMultRelDatetime(3, r)` |
-| Number × length | `doubleMultRelDatetime(createUncertainDouble(2.5, 0, 0), r)` |
-| Length ÷ length | `ratioRelDatetimes(r, q)` |
-
-```julia
-LocalDatetime(7, 23, 2019, "Asia/Tokyo"; h=9) - LocalDatetime(7, 22, 2019, "America/New_York"; h=9)
-#> 11h 0m 0.000000000 000000000s TAI
-TAIRelDatetime(h=1, p=1, u=1) + TAIRelDatetime(m=30, p=1, u=2)  #> 1h 30m +/- 3 minutes TAI
-3 * TAIRelDatetime(h=10, m=30, p=1, u=2)  #> 1d 7h 30m +/- 6 minutes TAI
--2.5 * TAIRelDatetime(h=1, p=1, u=1)      #> -2h 30m +/- 3 minutes TAI
-TAIRelDatetime(h=3) / TAIRelDatetime(h=2)  #> 1.500 000 000 000 000 ± 6 x 10⁻¹⁶
-```
-
-### One day later: exact or calendar?
-
-This is the most important choice in local arithmetic.
-
-- **`TAIRelDatetime(d=1)`** is exactly 86,400 seconds. The clock may show a different time of day.
-- **`RelCalCoords(d=1)`** is the next date at the same time of day.
-
-```julia
-noon = LocalDatetime(11, 2, 2019, "America/New_York"; h=12, p=1, u=1);
-noon + TAIRelDatetime(d=1)                #> 03-Nov-2019 11:00 ± 1 minute America/New_York
-noon + RelCalCoords(d=1)                  #> 03-Nov-2019 12:00 ± 1 minute America/New_York
-```
-
-When you add a `RelCalCoords` to a local time:
-
-- If the clocks **skip** the resulting time, it is an error.
-- If the resulting time is **repeated**, it is the same occurrence as the original, or the first if the original was not repeated.
-
-```julia
-LocalDatetime(3, 9, 2019, "America/New_York"; h=2, min=30) + RelCalCoords(d=1)
-#> FAILED Datetime is within a skipped period created by a daylight savings time or GMT offset transition
-#> Nullable{LocalDatetime}()
-```
-
-### Leap seconds
-
-`TAIRelDatetime` arithmetic counts them. `RelCalCoords` arithmetic does not.
-
-```julia
-before = UTCDatetime(y=2016, m=12, d=31, h=12);
-before + TAIRelDatetime(d=1)              #> 01-Jan-2017 11:59:59.000000000 000000000 UTC
-before + RelCalCoords(d=1)                #> 01-Jan-2017 12:00:00.000000000 000000000 UTC
-```
-
-### Uncertainty
-
-The uncertainties are added, and the result is rounded to the coarser of the two precisions. An exact value adds nothing. Multiplying by an exact number multiplies the uncertainty.
-
-```julia
-UTCDatetime(y=2019, m=7, d=23, h=10, p=1, u=5) - UTCDatetime(y=2019, m=7, d=23, h=9, p=1, u=2)
-#> 1h 0m +/- 7 minutes TAI
-UTCDatetime(y=2019, m=7, d=23, h=10, p=1, u=5) + TAIRelDatetime(h=1, p=2, u=1)
-#> 23-Jul-2019 11h ± 1 hour UTC
-```
-
----
-
-## 10. Comparisons
-
-Two uncertain times are ranges, so "is A before B?" has several answers. The library lets you ask the exact question you mean.
-
-### The operators
-
-These work for `UTCDatetime`, `LocalDatetime` and uncertain numbers.
-
-| Question | Julia | C name begins with |
-|---|---|---|
-| Must they be equal? | `==` | `mustEqual` |
-| Might they differ? | `!=` | `mayNotEqual` |
-| Are the midpoints equal? | `==′` | `isEqualMidpoint` |
-| Are the midpoints different? | `!=′` | `isNotEqualMidpoint` |
-| Can they be equal? (The ranges overlap) | `==″` | `canEqual` |
-| Is it impossible for them to be equal? | `!=″` | `cannotEqual` |
-| Are the ranges the same? | `==‴` | `isEqualRange` |
-| Are the ranges different? | `!=‴` | `isNotEqualRange` |
-| Must A be greater? | `>` | `mustBeGreater` |
-| Is A's midpoint greater? | `>′` | `isGreaterMidpoint` |
-| Can A be greater? | `>″` | `canBeGreater` |
-| Must A be less? | `<` | `mustBeLess` |
-| Is A's midpoint less? | `<′` | `isLessMidpoint` |
-| Can A be less? | `<″` | `canBeLess` |
-| Must A be greater or equal? | `>=` | `mustBeGreaterOrEqual` |
-| Is A's midpoint greater or equal? | `>=′` | `isGreaterOrEqualMidpoint` |
-| Can A be greater or equal? | `>=″` | `mayBeGreaterOrEqual` |
-| Must A be less or equal? | `<=` | `mustBeLessOrEqual` |
-| Is A's midpoint less or equal? | `<=′` | `isLessOrEqualMidpoint` |
-| Can A be less or equal? | `<=″` | `mayBeLessOrEqual` |
-
-In short: **plain means "must"**, one mark means midpoints, two marks mean "can", and three marks compare whole ranges.
-
-To make the C name, add `UTCDatetimes`, `LocalDatetimes` or `UncertainDoubles`: `mustEqualUTCDatetimes(a, b)`.
-
-To type the Julia operators, enter `\prime`, `\pprime` or `\ppprime` after `==`, then press Tab.
-
-### Examples
-
-```julia
-a = UTCDatetime(y=2019, m=7, d=23, h=10, p=1, u=5);
-b = UTCDatetime(y=2019, m=7, d=23, h=10, min=8, p=1, u=5);
-a < b               # Must a be earlier?  No: the ranges overlap
-#> false
-a <′ b              # Is it more likely earlier?  Yes
-#> true
-a ==″ b             # Can they be the same?  Yes
-#> true
-a == a              # Must a be equal to another time known as poorly?  No
-#> false
-a ==‴ a                                   #> true
-```
+The last argument of a function that adds to a date is the `futureAdjust` of the result.
 
 ```c
-	UTCDatetime a = createUTCDatetime(0, 2019, 7, 23, 10, 0, 0, 0, 0, 1, 5, 0, 1);
-	UTCDatetime b = createUTCDatetime(0, 2019, 7, 23, 10, 8, 0, 0, 0, 1, 5, 0, 1);
-	printf("must be less %d, midpoint less %d, can be equal %d\n", mustBeLessUTCDatetimes(a, b),
-		isLessMidpointUTCDatetimes(a, b), canEqualUTCDatetimes(a, b));
+	// Billions of days, days, hours, minutes, seconds, ns, as, isNegative, precision, uncertainty
+	TAIRelDatetime hour = createTAIRelDatetime(0, 0, 1, 0, 0, 0, 0, 0, 99, 0);
+	printf("%s\n", asStringTAIRelDatetime(intMultRelDatetime(-3, hour), s));
+	printf("%s\n", asStringTAIRelDatetime(doubleMultRelDatetime(createUncertainDouble(2.5, 0, 0), hour), s));
+	TAIRelDatetime r = createTAIRelDatetimeFromDayFrac(1.5, 1, 0);
+	printf("%s = %.1f seconds\n", asStringTAIRelDatetime(r, s), doubleSecondsRelDatetime(r));
+
+	// Billions of years, years, months, days, hours, minutes, seconds, ns, as,
+	//	isNegative, precision, uncertainty, end of month convention
+	RelCalCoords month = createRelCalCoords(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 99, 0, NDONM);
+	CalCoords jan31 = createCalCoords(0, 2019, 1, 31, 0, 0, 0, 0, 0, 0);
+	printf("%s\n", asStringCalCoords(addRelCalToCalCoords(jan31, month), s));
+	printf("%s\n", asStringRelCalCoords(diffCalCoords(createCalCoords(0, 2019, 7, 23, 0, 0, 0, 0, 0, 0),
+		createCalCoords(0, 1776, 7, 4, 0, 0, 0, 0, 0, 0)), s));
 ```
 
 Output:
 
 ```text
-must be less 0, midpoint less 1, can be equal 1
+-3h 0m 0.000000000 000000000s TAI
+2h 30m 0.000000000 000s +/- 4 picoseconds TAI
+1d 12h 0m +/- 30 seconds TAI = 129600.0 seconds
+03-Mar-2019 00:00:00.000000000 000000000 UTC
+243 years 19 days
 ```
 
-**`a == a` is false if `a` has an uncertainty.** This is intended: two events both "about 10:00" need not be simultaneous. Use `==‴` to ask whether two values are the same.
+The parts of a `TAIRelDatetime` are not carried over, so 36 hours is an error: use 1 day and 12 hours. Those of a `RelCalCoords` can be any size.
 
-### Other types
-
-`TAIRelDatetime`, `CalCoords`, `DateCoords`, `LocalCalCoordsDT`, `UTCOffset` and the tick types have only the six ordinary comparisons. They ignore uncertainty. Dates on different calendars, and local times in different zones, are compared correctly.
-
-In C these are `isEqual...`, `isNotEqual...`, `isGreater...`, `isGreaterOrEqual...`, `isLess...` and `isLessOrEqual...`, such as `isLessCalCoords`, `isLessRelDatetimes` and `isLessLocalCalCoordsDT`.
-
-### Sorting
-
-Sort by midpoints. In Julia, give `sort` the operator. In C, use `isLessMidpointUTCDatetimes` or `isLessMidpointLocalDatetimes` in your comparison function.
-
-```julia
-sort([UTCDatetime(y=2019, p=5), UTCDatetime(y=1969, p=5)], lt = <′)
-#> UTCDatetime[1969 ± 6 months UTC, 2019 ± 6 months UTC]
-```
-
----
-
-## 11. Uncertain numbers
-
-An uncertain number is a value with a precision and an uncertainty, as for datetimes, except that the precision is the unit itself: 0.1, not -1. Dividing two lengths of time gives one.
-
-```julia
-length1 = UncertainFloat64(10, p=1, u=2)  #> 10 ± 2
-width1 = UncertainFloat64(5, p=0.1, u=3)  #> 5.0 ± 0.3
-length1 + width1                          #> 15 ± 2
-length1 * width1                          #> 50 ± 10
-length1 / width1                          #> 2.0 ± 0.5
-length1 * 3                               #> 30 ± 6
-UncertainFloat64(3)                       #> 3
-UncertainFloat64(1005.25)                 #> 1,005.250 000 000 000 ± 0.000 000 000 000 2
-length1 ==″ UncertainFloat64(12)          #> true
-width1 * TAIRelDatetime(h=1)              #> 5h 0m +/- 18 minutes TAI
-```
+### Calendars
 
 ```c
-	UncertainDouble a = createUncertainDouble(10, 1, 2);     // Value, precision, uncertainty
+	DateCoords d = createDateCoords(0, 1917, 10, 25, 1); // On the Julian calendar
+	DateCoords g = convertToUTCGregorian(d);
+	printf("%s\n", asStringDateCoords(g, s));
+	printf("The same day: %d\n", isEqualDateCoords(d, g));
+	printf("Weekday of 4 July 1776, where 0 is Sunday: %d\n", dayOfTheWeek(createDateCoords(0, 1776, 7, 4, 0)));
+	// Thanksgiving: billions of years, year, month, on or after day, week number, weekday, calendar
+	printf("%s\n", asStringDateCoords(createDateCoordsFromWeekdayRule(0, 2019, 11, 1, 4, 4, 0), s));
+	// A UTCDatetime can be shown on any calendar
+	UTCDatetime u = createUTCDatetime(0, 1752, 9, 2, 0, 0, 0, 0, 0, 3, 1, 17520902, 1);
+	printf("%s\n%s\n", asStringUTCDatetime(u, s, 0), asStringUTCDatetime(u, (char[130]){ 0 }, 17520902));
+```
+
+Output:
+
+```text
+07-Nov-1917 00:00:00.000000000 000000000 UTC
+The same day: 1
+Weekday of 4 July 1776, where 0 is Sunday: 4
+28-Nov-2019 00:00:00.000000000 000000000 UTC
+13-Sep-1752 +/- 1 day UTC
+02-Sep-1752 +/- 1 day Universal Julian
+```
+
+A `DateCoords` or `CalCoords` is shown with a time and "UTC" or "Universal", although it has no time zone.
+
+### Comparisons
+
+Each function returns 1 or 0. Add `UTCDatetimes`, `LocalDatetimes` or `UncertainDoubles` to the names in [Comparisons](#8-comparisons).
+
+```c
+	UTCDatetime a = createUTCDatetime(0, 2019, 7, 23, 10, 0, 0, 0, 0, 1, 5, 0, 1);
+	UTCDatetime b = createUTCDatetime(0, 2019, 7, 23, 10, 8, 0, 0, 0, 1, 5, 0, 1);
+	printf("%d %d %d\n", mustBeLessUTCDatetimes(a, b), canBeLessUTCDatetimes(a, b), canEqualUTCDatetimes(a, b));
+	printf("%d %d\n", isEqualRangeUTCDatetimes(a, a), mustEqualUTCDatetimes(a, a));
+```
+
+Output:
+
+```text
+0 1 1
+1 0
+```
+
+To sort with `qsort`, use `isLessMidpointUTCDatetimes` or `isLessMidpointLocalDatetimes` in your comparison function.
+
+### Uncertain numbers
+
+```c
+	UncertainDouble a = createUncertainDouble(10, 1, 2); // Value, precision, uncertainty
 	UncertainDouble b = createUncertainDouble(5, 0.1, 3);
-	printf("%s\n", asStringUncertainDouble(a));
 	printf("%s\n", asStringUncertainDouble(addUncertainDoubles(a, b)));
 	printf("%s\n", asStringUncertainDouble(multiplyUncertainDoubles(a, b)));
 	printf("%s\n", asStringUncertainDouble(divideUncertainDoubles(a, b)));
@@ -1132,82 +684,12 @@ width1 * TAIRelDatetime(h=1)              #> 5h 0m +/- 18 minutes TAI
 Output:
 
 ```text
-10 +/- 2
 15 +/- 2
 50 +/- 10
 2.0 +/- 0.5
 ```
 
-- **A whole number** up to 2⁵³ with no uncertainty is exact.
-- **Any other number** gets the uncertainty of a double, about 16 digits.
-- **The precision** is reduced to a power of 10.
-- All 20 comparisons work. In Julia, compare with another `UncertainFloat64`, as `length1 > 7` is an error.
-
----
-
-## 12. Saving values, and updating the library
-
-### Save and load
-
-`UTCDatetime` (40 bytes) and `LocalDatetime` (48 bytes) contain no pointers, so you can save them as they are and load them with the same kind of computer and library.
-
-```julia
-io = IOBuffer();
-write(io, Ref(LocalDatetime(7, 4, 2030, "Europe/London"; h=10, p=1, u=1)));
-seekstart(io);
-saved = Ref{LocalDatetime}();
-read!(io, saved);
-saved[]                                   #> 04-Jul-2030 10:00 ± 1 minute Europe/London
-```
-
-In C, use `fwrite(&x, sizeof(x), 1, file)` and `fread`.
-
-A saved `LocalDatetime` holds a permanent zone number, so it still means the same place after the zones are updated.
-
-To exchange dates with other programs, write the separate fields. The library formats dates as text but cannot read text.
-
-### After a new leap second or time zone change
-
-Call `adjust` once on each saved value, before you use it. In C, use `adjustUTCDatetime` or `adjustLocalDatetime`.
-
-```julia
-x = adjust(x)
-```
-
-If the date and the instant still agree, nothing changes. If not, `futureAdjust` decides which is kept: 1 keeps the date and time, and 2 keeps the instant. If a kept local time is now skipped by the clocks, it moves later by the size of the change.
-
-Values for 1958 to 1971 saved by a version of the library from before December 2026 have less accurate counts, and `adjust` does not correct them. Create them again.
-
-### Add a leap second
-
-In `UltimateDatetimeDLL/UltimateDatetime.h`, increase `numLeapSeconds`, and add the date to `UTCLeapDates` and the count to `leapTicks`. All three must change together. Then rebuild and run the tests.
-
-### Update the time zones
-
-The zones come from the IANA database, and are generated by `Julia Integration/TZFileReader.jl`. The steps are in section 6 of `codebase-analysis-docs/CODEBASE_KNOWLEDGE.md`, under "Time zone data". Do not edit `rules.h`, `timezones.h` or existing lines of `zone-numbers.txt` by hand.
-
----
-
-## 13. Errors
-
-### In Julia
-
-A constructor that fails prints the reason and returns an empty `Nullable`. It does not throw an exception. Test for it with `isnull`:
-
-```julia
-using Nullables
-bad = UTCDatetime(y=2019, m=2, d=29)
-#> FAILED Invalid day of the month
-#> Nullable{UTCDatetime}()
-isnull(bad)                               #> true
-isnull(UTCDatetime(y=2019, m=2, d=28))    #> false
-```
-
-If you use the empty value in arithmetic, you get a `MethodError`.
-
-Arithmetic works the same way. If a result is outside the range of dates, for example, it prints the reason and returns an empty value.
-
-### In C
+### Errors
 
 Nothing is printed. Each type has a field that is 0 if the value is valid. **Check it before you use the value.**
 
@@ -1237,107 +719,723 @@ FAILED Month is invalid / Invalid day of the month
 The month is wrong
 ```
 
-Arithmetic and conversions pass an error on to their result, so you can check once at the end. An invalid datetime is never equal to, greater than or less than another.
+[Appendix G](#appendix-g-error-codes) lists the codes. Arithmetic and conversions pass an error on to their result, so you can check once at the end. An invalid datetime is never equal to, greater than or less than another.
 
-### What the codes mean
+### Save values
 
-These apply to `taiInit`, `ldtInit`, `lccInit`, `ccInit`, `dateInit` and `timeInit`. More than one can be set.
+The structures contain no pointers, so use `fwrite(&x, sizeof(x), 1, file)` and `fread`. After the library is updated, call `adjustUTCDatetime` or `adjustLocalDatetime` on each one: see [Saving values](#9-saving-values-and-updating-the-library).
 
-| Code | C name | Usual cause |
-|---|---|---|
-| `0x0001` | `NegativeTime` | Before the Big Bang |
-| `0x0002` | `TimeGtMax` | After the year 99,999,999,999 |
-| `0x0004` | `InvalidYear` | A year of a billion or more, or `gigayear` and `year` with different signs |
-| `0x0008` | `InvalidMonth` | Not 1 to 12 |
-| `0x0010` | `InvalidDayOfMonth` | No such day, or skipped by a calendar change |
-| `0x0020` | `InvalidCalendar` | Not 0, 1, 2 or a date from 15821004 to 41000228 |
-| `0x0040` | `HourMinSecGtMax` | Hour over 23, minute over 59 or second over 60 |
-| `0x0080` | `NanoGtMax` | 10⁹ or more nanoseconds |
-| `0x0100` | `AttoGtMax` | 10⁹ or more attoseconds |
-| `0x0200` | `NotALeapSecond` | Second 60 where there was no leap second |
-| `0x0400` | `InvalidPrecision` | A precision or uncertainty outside the [table](#precision-and-uncertainty) |
-| `0x0800` | `InvalidFutureAdjust` | `futureAdjust` over 2, or 0 for a date after 2016 |
-| `0x1000` | `InvalidTimeZone` | The zone name is unknown or blank |
-| `0x2000` | `InvalidTimeFrame` | Not 0, 1 or 2 |
-| `0x4000` | `InvalidDatetime` | The clocks skipped this time |
-| `0x8000` | `MissingBOrA` | The time was repeated, and you didn't say which |
+### Troubleshooting
 
-For `relInit` and `rccInit`:
-
-| Code | C name | Usual cause |
-|---|---|---|
-| `0x01` | `RelTimeGtMax` | Longer than the whole range of dates, or a difference between invalid values |
-| `0x02` | `DaysGtMax` | 10⁹ or more days |
-| `0x04`, `0x08`, `0x10` | `HoursGtMax`, `MinutesGtMax`, `SecondsGtMax` | Over 23, 59 or 59 |
-| `0x20` | `NanosGtMax` | 10⁹ or more nanoseconds |
-| `0x40` | `AttosGtMax` | 10⁹ or more attoseconds |
-| `0x40` | `InvalidEndOfMonth` | For a `RelCalCoords`: not `LDOM`, `NDONM` or `EOMError` |
-| `0x80` | `InvalidRelPrecision` | A precision or uncertainty outside the table |
-
-For `uOffInit`: `0x01` `OffInvalidIsNegative`, `0x02` `OffDaysGtMax`, `0x04` `OffHoursGtMax`, `0x08` `OffMinutesGtMax`, `0x10` `OffSecondsGtMax`, `0x20` `OffHundredthsGtMax`, `0x40` `OffInvalidType`, and `0x80` `OffInvalidOperation`, for adding offsets that don't connect.
+- **A printed date makes no sense.** The value is probably invalid. Check its error field.
+- **The same text is printed twice.** `asStringTAITicks`, `asStringUncertainDouble`, `asStringUTCOffset` and the `sprintf...` functions return a buffer that they use again. Copy the text before you call the function again. Each thread has its own buffer.
+- **The program cannot find `UltimateDatetimeDLL.dll`.** Copy both DLLs next to it.
 
 ---
 
-## 14. Limits
+## 12. C++
 
-### Range and data
+The C++ wrapper is one header file, `cpp/ultimate_datetime.hpp`, for C++17 or later. It works with Visual C++, GCC and Clang. Everything is in the namespace `ultimate_datetime`.
 
-| | |
+### Install it
+
+Build the C libraries first, as in [Getting started](#build-the-c-library). Include only `ultimate_datetime.hpp`, not the C headers.
+
+**Windows.** In an *x64 Native Tools Command Prompt*, from the project folder:
+
+```bat
+cl /std:c++17 /EHsc /O2 /Icpp myprogram.cpp x64\Release\LocalDatetimeDLL.lib x64\Release\UltimateDatetimeDLL.lib
+```
+
+`UltimateDatetimeDLL.dll` and `LocalDatetimeDLL.dll` must be next to your program, or on the `PATH`.
+
+**Linux and macOS.** From the project folder:
+
+```sh
+c++ -std=c++17 -O2 -Icpp myprogram.cpp -o myprogram -Lbuild -lLocalDatetimeDLL -lUltimateDatetimeDLL "-Wl,-rpath,$PWD/build"
+```
+
+**CMake.** This builds the C libraries too:
+
+```cmake
+add_subdirectory(path/to/Ultimate-Datetime/cpp ultimate_datetime)
+target_link_libraries(myprogram PRIVATE ultimate_datetime)
+```
+
+### A quick tour
+
+```cpp
+#include "ultimate_datetime.hpp"
+#include <iostream>
+using namespace ultimate_datetime;
+
+LocalDatetime meet({ 2019, 7, 23, 10 }, "America/New_York", Options().precision(Precision::Minute, 1));
+std::cout << meet << "\n" << meet.toZone("Asia/Kathmandu") << "\n" << meet.toUtc() << "\n";
+// A leap second
+std::cout << UTCDatetime({ 2017, 1, 1 }) - UTCDatetime({ 2016, 12, 31 }) << "\n";
+// Exactly 24 hours later, and the same time on the next day
+LocalDatetime noon({ 2019, 11, 2, 12 }, "America/New_York", Options().precision(Precision::Minute, 1));
+std::cout << noon + TAIRelDatetime::days(1) << "\n" << noon + RelCalCoords::ofDays(1) << "\n";
+// The age of the Earth.  10 megayears, which has no name, is Precision(12).
+std::cout << UTCDatetime({ -4539999999 }, Options().precision(Precision(12), 5)) << "\n";
+```
+
+Output:
+
+```text
+23-Jul-2019 10:00 +/- 1 minute America/New_York
+23-Jul-2019 19:45 +/- 1 minute Asia/Kathmandu
+23-Jul-2019 14:00 +/- 1 minute UTC
+1d 0h 0m 1.000000000 000000000s TAI
+03-Nov-2019 11:00 +/- 1 minute America/New_York
+03-Nov-2019 12:00 +/- 1 minute America/New_York
+4,540,000,000 BCE +/- 50 megayears UTC
+```
+
+### Dates and times
+
+The first argument is the date and time in braces: year, month, day, hour, minute, second, nanosecond, attosecond. Leave out what you don't need from the end. The year includes the billions, and 0 is 1 BCE.
+
+The options come last, as `Options()` followed by any of these:
+
+| Option | Meaning | Default |
+|---|---|---|
+| `.precision(unit, uncertainty)` | See [Precision and uncertainty](#3-precision-and-uncertainty) | `Precision::Exact`, 0 |
+| `.calendar(c)` | `Calendar::Gregorian`, `Julian`, `Swedish`, `Britain`, `Russia`, `Greece`, or `Calendar(yyyymmdd)` | `Gregorian` |
+| `.futureAdjust(f)` | What `adjust` keeps: `FutureAdjust::KeepTime` or `KeepInstant` | `KeepTime` |
+| `.occurrence(o)` | `Occurrence::First` or `Second`, for local times that were repeated | `None` |
+| `.frame(f)` | `Frame::Wall`, `Standard` or `Universal`, for local times | `Wall` |
+
+```cpp
+UTCDatetime x({ 2019, 7, 23, 10, 30, 15, 123456789 }, Options().precision(Precision::Millisecond, 2));
+std::cout << x << "\n" << x.year() << " " << x.month() << " " << x.day() << " " << x.nanosecond() << "\n";
+std::cout << UTCDatetime::fromDayFraction(2019, 7, 23, 0.75, Options().precision(Precision::Second)) << "\n";
+std::cout << UTCDatetime::fromSecondFraction(2019, 7, 23, 10, 0, 15.25, Options().precision(Precision(-2))) << "\n";
+std::cout << UTCDatetime({ -43, 3, 15 }, Options().precision(Precision::Day)) << "\n"; // The ides of March
+```
+
+Output:
+
+```text
+23-Jul-2019 10:30:15.123 +/- 2 milliseconds UTC
+2019 7 23 123000000
+23-Jul-2019 18:00:00 +/- 500 milliseconds UTC
+23-Jul-2019 10:00:15.25 +/- 5 milliseconds UTC
+15-Mar-44 BCE +/- 12 hours UTC
+```
+
+| You want | Use |
 |---|---|
-| Earliest instant | 25 December 13,826,151,189 BCE, 12:00 |
-| Latest instant | 31 December 99,999,999,999, 23:59:59.999999999999999999 |
-| Resolution | 1 attosecond |
-| Leap seconds known | 27, the last on 31 December 2016 |
-| Time zones | 440, from IANA 2026f |
-| Longest zone name | 32 characters |
+| Text | `x.str()`, `std::cout << x`, or `u.str(Calendar::Julian)` for a `UTCDatetime` on another calendar |
+| Fields | `x.year()`, `month()`, `day()`, `hour()`, `minute()`, `second()`, `nanosecond()`, `attosecond()` |
+| Another zone or frame | `x.toZone("Asia/Tokyo")`, `x.toFrame(Frame::Standard)`, `x.toUtc()` |
+| A calendar value | `x.calCoords()`, `x.date()` |
+| The computer's clock | `UTCDatetime::now()`, `LocalDatetime::now(zone)` |
+| `std::chrono` | `UTCDatetime::fromTimePoint(t)`, `u.toTimePoint()`, `TAIRelDatetime::fromDuration(d)`, `r.toDuration()` |
+| All the time zones | `timeZones()` |
 
-- Future leap seconds are unknown, so the time *between* now and a distant date can change when they are announced.
-- Times in the far past use today's day length. The Earth turned faster then, and the library does not model it.
-- The Xcode projects and the 32-bit tick option have not been tested recently. Use `build.sh` on a Mac.
+### Time zones
 
-### Threads
+The time zone comes after the date and time.
 
-Several threads can use the library at the same time, as long as they don't change the same variable. This applies to C, and to Julia with `Threads.@threads` or `Threads.@spawn`. The printing of error messages by Julia constructors is not coordinated, so messages from different threads can be mixed together.
+```cpp
+LocalDatetime first({ 2019, 11, 3, 1, 30 }, "America/New_York", Options().occurrence(Occurrence::First));
+LocalDatetime second({ 2019, 11, 3, 1, 30 }, "America/New_York", Options().occurrence(Occurrence::Second));
+std::cout << first << "\n" << second << "\n" << second - first << "\n" << first.toFrame(Frame::Standard) << "\n";
+LocalDatetime moscow({ 1917, 10, 25, 21, 40 }, "Europe/Moscow", Options().calendar(Calendar::Russia).precision(Precision::Minute, 5));
+std::cout << moscow << "\n" << moscow.toUtc() << "\n" << moscow.utcOffset() << "\n";
+```
 
-### Text returned by C functions
+Output:
 
-`asStringUTCDatetime` and others that take a buffer return your buffer. Those that don't, such as `asStringTAITicks`, `asStringUncertainDouble`, `asStringUTCOffset` and the `sprintf...` functions, return a buffer that the function uses again. Each thread has its own. Copy the text before you call the function again. Two calls in the same `printf` will print the same text twice.
+```text
+03-Nov-2019 01:30:00.000000000 000000000 America/New_York (-)
+03-Nov-2019 01:30:00.000000000 000000000 America/New_York (+)
+1h 0m 0.000000000 000000000s TAI
+03-Nov-2019 00:30:00.000000000 000000000 America/New_York Standard
+25-Oct-1917 21:40 +/- 5 minutes Europe/Moscow Julian
+07-Nov-1917 18:08 +/- 5 minutes UTC
+3h 31m 19.000000000 000000000s TAI
+```
+
+### Lengths of time
+
+```cpp
+TAIRelDatetime hour = TAIRelDatetime::hours(1);
+std::cout << -3 * hour << "\n" << hour * 2.5 << "\n" << TAIRelDatetime::hours(3) / TAIRelDatetime::hours(2) << "\n";
+// Days, hours and minutes, to the nearest minute
+std::cout << TAIRelDatetime({ 1, 0, -1 }, Precision::Minute) << "\n";
+std::cout << TAIRelDatetime::fromSeconds(2.5, Precision(-1)).totalSeconds() << "\n";
+// Periods on a calendar
+CalCoords jan31({ 2019, 1, 31 });
+std::cout << jan31 + RelCalCoords::ofMonths(1) << "\n" << jan31 + RelCalCoords::ofMonths(1, EndOfMonth::NDONM) << "\n";
+std::cout << CalCoords({ 2019, 7, 23 }) - CalCoords({ 1776, 7, 4 }) << "\n";
+```
+
+Output:
+
+```text
+-3h 0m 0.000000000 000000000s TAI
+2h 30m 0.000000000 000s +/- 4 picoseconds TAI
+1.500 000 000 000 000 +/- 6 x 10^-16
+23h 59m +/- 30 seconds TAI
+2.5
+28-Feb-2019 00:00:00.000000000 000000000
+03-Mar-2019 00:00:00.000000000 000000000
+243 years 19 days
+```
+
+The parts in braces are days, hours, minutes, seconds, nanoseconds and attoseconds. A `RelCalCoords` has years and months before them.
+
+### Calendars
+
+```cpp
+std::cout << DateCoords(1776, 7, 4).toJulian() << "\n";
+std::cout << DateCoords(1917, 10, 25, Calendar::Julian).toGregorian() << "\n";
+std::cout << DateCoords::fromWeekdayRule(2019, 11, 4, Weekday::Thursday) << "\n"; // Thanksgiving
+std::cout << DateCoords::fromWeekdayRule(2019, 5, LastWeek, Weekday::Monday) << "\n"; // Memorial Day
+```
+
+Output:
+
+```text
+23-Jun-1776 Julian
+07-Nov-1917
+28-Nov-2019
+27-May-2019
+```
+
+### Comparisons
+
+`==` is true if the instant and the uncertainty are both the same, whatever the time zone. This is different from Julia, where it means "must be equal". `<`, `<=`, `>` and `>=` mean "must be". The 20 comparisons have the same names as in [C](#8-comparisons), without the type at the end.
+
+```cpp
+UTCDatetime a({ 2019, 7, 23, 10, 0 }, Options().precision(Precision::Minute, 5));
+UTCDatetime b({ 2019, 7, 23, 10, 8 }, Options().precision(Precision::Minute, 5));
+std::cout << std::boolalpha << (a < b) << " " << a.canBeLess(b) << " " << a.canEqual(b) << "\n";
+std::cout << (a == a) << " " << a.mustEqual(a) << " " << (a == a.toZone("Asia/Tokyo")) << "\n";
+```
+
+Output:
+
+```text
+false true true
+true false true
+```
+
+To sort, or for a `std::set` or `std::map`, use `ByMidpoint()`: `std::sort(v.begin(), v.end(), ByMidpoint())`. The types can also be used in `std::unordered_set` and as keys of `std::unordered_map`.
+
+### Uncertain numbers
+
+`UncertainDouble` works with ordinary numbers.
+
+```cpp
+UncertainDouble length(10, 1, 2); // The value, precision and uncertainty
+std::cout << length * 3 + 1 << "\n" << length / UncertainDouble(5, 0.1, 3) << "\n" << length.error() << "\n";
+```
+
+Output:
+
+```text
+31 +/- 6
+2.0 +/- 0.5
+2
+```
+
+### Errors
+
+Every error is a `DatetimeError`, which is a kind of `std::invalid_argument`. `SkippedTimeError`, `RepeatedTimeError` and `DateRangeError` are kinds of `DatetimeError`. For a date or time, `code()` says what is wrong, such as `ErrorCode::Month`.
+
+```cpp
+try { UTCDatetime({ 2019, 2, 29 }); }
+catch (const DatetimeError & e) { std::cout << e.what() << "\n"; }
+try { LocalDatetime({ 2019, 11, 3, 1, 30 }, "America/New_York"); }
+catch (const RepeatedTimeError &)
+{
+	std::cout << LocalDatetime({ 2019, 11, 3, 1, 30 }, "America/New_York", Options().occurrence(Occurrence::First)) << "\n";
+}
+```
+
+Output:
+
+```text
+Invalid day of the month
+03-Nov-2019 01:30:00.000000000 000000000 America/New_York (-)
+```
+
+### Save values
+
+`x.native()` is the C structure, which you can write to a file as it is. To load it, read a `c::LocalDatetime` or `c::UTCDatetime`, and pass it to the constructor. Then call `adjust()` if the library has been updated: see [Saving values](#9-saving-values-and-updating-the-library).
+
+### Troubleshooting
+
+- **"conflicting types" or "redefinition" errors.** You included a C header as well as `ultimate_datetime.hpp`. Use only one of them in a file.
+- **"unresolved external symbol" or "undefined reference".** Link both libraries.
+- **The program cannot find `UltimateDatetimeDLL.dll`.** Copy both DLLs next to it.
 
 ---
 
-## 15. Troubleshooting
+## 13. C#
 
-**"The C libraries were not found."** Build them first: the Release x64 configuration on Windows, or `sh build.sh` on Linux and macOS.
+The C# library, `csharp/UltimateDatetime`, works with .NET 5 or later, .NET Core 2.0 or later, and .NET Framework 4.6.1 or later, in 64-bit programs. It can also be used from F# and Visual Basic.
 
-**The build says it cannot open a DLL for writing.** A Julia session or the demonstration has it open. Close it.
+### Install it
 
-**"Package Nullables not found."** Run `using Pkg; Pkg.add("Nullables")`.
+Build the C libraries first, as in [Getting started](#build-the-c-library). Then add a reference to the project:
 
-**`isnull` is not defined.** Run `using Nullables`.
+```sh
+dotnet add reference path/to/Ultimate-Datetime/csharp/UltimateDatetime/UltimateDatetime.csproj
+```
 
-**A year is 1 BCE.** You left out `y`.
+The C libraries are copied next to your program when you build it.
 
-**`TAIRelDatetime(min=30)` is an error.** Minutes are `m` in a `TAIRelDatetime` or `UTCOffset`, and `min` in the other types.
+### A quick tour
 
-**The month and day are the wrong way round.** Julia's `DateCoords`, `CalCoords` and `LocalDatetime` take month, day, year. C takes year, month, day.
+```csharp
+using System;
+using UltimateDatetime;
 
-**A time is an hour off.** Check whether you added `TAIRelDatetime(d=1)` where you meant `RelCalCoords(d=1)`.
+var meet = new LocalDatetime("America/New_York", 2019, 7, 23, 10, precision: Precision.Minute, uncertainty: 1);
+Console.WriteLine(meet);
+Console.WriteLine(meet.ToZone("Asia/Kathmandu"));
+Console.WriteLine(meet.ToUtc());
+Console.WriteLine(new UTCDatetime(2017, 1, 1) - new UTCDatetime(2016, 12, 31)); // A leap second
+var noon = new LocalDatetime("America/New_York", 2019, 11, 2, 12, precision: Precision.Minute, uncertainty: 1);
+Console.WriteLine(noon + new TAIRelDatetime(days: 1)); // Exactly 24 hours later
+Console.WriteLine(noon + new RelCalCoords(days: 1)); // The same time on the next day
+// The age of the Earth.  10 megayears, which has no name, is (Precision)12.
+Console.WriteLine(new UTCDatetime(-4_539_999_999, precision: (Precision)12, uncertainty: 5));
+```
 
-**`==` is false for two values that look the same.** They have an uncertainty. Use `==‴`.
+Output:
 
-**The program starts but cannot find `UltimateDatetimeDLL.dll`.** Copy both DLLs to your program's folder.
+```text
+23-Jul-2019 10:00 ± 1 minute America/New_York
+23-Jul-2019 19:45 ± 1 minute Asia/Kathmandu
+23-Jul-2019 14:00 ± 1 minute UTC
+1d 0h 0m 1.000000000 000000000s TAI
+03-Nov-2019 11:00 ± 1 minute America/New_York
+03-Nov-2019 12:00 ± 1 minute America/New_York
+4,540,000,000 BCE ± 50 megayears UTC
+```
 
-**A C program prints a date that makes no sense.** The value is probably invalid. Check its error field.
+To see `±` correctly in a Windows console, run `Console.OutputEncoding = System.Text.Encoding.UTF8;` first.
+
+### Dates and times
+
+The order is year, month, day, hour, minute, second, nanosecond, attosecond. For a `LocalDatetime`, the time zone comes first. Name the rest:
+
+| Argument | Meaning | Default |
+|---|---|---|
+| `precision`, `uncertainty` | See [Precision and uncertainty](#3-precision-and-uncertainty) | `Precision.Exact`, 0 |
+| `calendar` | `Calendar.Gregorian`, `Julian`, `Swedish`, `Britain`, `Russia`, `Greece`, or `(Calendar)yyyymmdd` | `Gregorian` |
+| `futureAdjust` | What `Adjust` keeps: `FutureAdjust.KeepTime` or `KeepInstant` | `KeepTime` |
+| `occurrence` | `Occurrence.First` or `Second`, for local times that were repeated | `None` |
+| `frame` | `Frame.Wall`, `Standard` or `Universal`, for local times | `Wall` |
+
+```csharp
+var x = new UTCDatetime(2019, 7, 23, 10, 30, 15, 123456789, precision: Precision.Millisecond, uncertainty: 2);
+Console.WriteLine(x);
+Console.WriteLine($"{x.Year} {x.Month} {x.Day} {x.Nanosecond}");
+Console.WriteLine(UTCDatetime.FromDayFraction(2019, 7, 23, 0.75, Precision.Second));
+Console.WriteLine(UTCDatetime.FromSecondFraction(2019, 7, 23, 10, 0, 15.25, (Precision)(-2)));
+Console.WriteLine(new UTCDatetime(-43, 3, 15, precision: Precision.Day)); // The ides of March
+```
+
+Output:
+
+```text
+23-Jul-2019 10:30:15.123 ± 2 milliseconds UTC
+2019 7 23 123000000
+23-Jul-2019 18:00:00 ± 500 milliseconds UTC
+23-Jul-2019 10:00:15.25 ± 5 milliseconds UTC
+15-Mar-44 BCE ± 12 hours UTC
+```
+
+| You want | Use |
+|---|---|
+| Another zone or frame | `x.ToZone("Asia/Tokyo")`, `x.ToFrame(Frame.Standard)`, `x.ToUtc()` |
+| A calendar value | `x.CalCoords`, `x.Date` |
+| Another calendar | `u.ToString(Calendar.Julian)` |
+| The computer's clock | `UTCDatetime.Now()`, `LocalDatetime.Now(zone)` |
+| .NET's own types | `UTCDatetime.FromDateTimeOffset(t)`, `x.ToDateTimeOffset()`, `LocalDatetime.FromDateTime(zone, t)`, `TAIRelDatetime.FromTimeSpan(s)`, `r.ToTimeSpan()` |
+| All the time zones | `TimeZones.Names()` |
+
+.NET's types have no uncertainty and stop at 100 nanoseconds, and they use the Gregorian calendar for all dates. So only dates from 15 October 1582 to the year 9999 can be converted.
+
+### Time zones
+
+The time zone comes before the date and time.
+
+```csharp
+var first = new LocalDatetime("America/New_York", 2019, 11, 3, 1, 30, occurrence: Occurrence.First);
+var second = new LocalDatetime("America/New_York", 2019, 11, 3, 1, 30, occurrence: Occurrence.Second);
+Console.WriteLine(first);
+Console.WriteLine(second);
+Console.WriteLine(second - first);
+Console.WriteLine(first.ToFrame(Frame.Standard));
+var moscow = new LocalDatetime("Europe/Moscow", 1917, 10, 25, 21, 40, calendar: Calendar.Russia, precision: Precision.Minute, uncertainty: 5);
+Console.WriteLine(moscow);
+Console.WriteLine(moscow.ToUtc());
+Console.WriteLine(moscow.UtcOffset);
+```
+
+Output:
+
+```text
+03-Nov-2019 01:30:00.000000000 000000000 America/New_York (-)
+03-Nov-2019 01:30:00.000000000 000000000 America/New_York (+)
+1h 0m 0.000000000 000000000s TAI
+03-Nov-2019 00:30:00.000000000 000000000 America/New_York Standard
+25-Oct-1917 21:40 ± 5 minutes Europe/Moscow Julian
+07-Nov-1917 18:08 ± 5 minutes UTC
+3h 31m 19.000000000 000000000s TAI
+```
+
+### Lengths of time
+
+```csharp
+var hour = new TAIRelDatetime(hours: 1);
+Console.WriteLine(-3 * hour);
+Console.WriteLine(hour * 2.5);
+Console.WriteLine(new TAIRelDatetime(hours: 3) / new TAIRelDatetime(hours: 2));
+Console.WriteLine(new TAIRelDatetime(days: 1, minutes: -1, precision: Precision.Minute));
+// Periods on a calendar
+var jan31 = new CalCoords(2019, 1, 31);
+Console.WriteLine(jan31 + new RelCalCoords(months: 1));
+Console.WriteLine(jan31 + new RelCalCoords(months: 1, endOfMonth: EndOfMonth.NDONM));
+Console.WriteLine(new CalCoords(2019, 7, 23) - new CalCoords(1776, 7, 4));
+```
+
+Output:
+
+```text
+-3h 0m 0.000000000 000000000s TAI
+2h 30m 0.000000000 000s ± 4 picoseconds TAI
+1.500 000 000 000 000 ± 6 x 10⁻¹⁶
+23h 59m ± 30 seconds TAI
+28-Feb-2019 00:00:00.000000000 000000000
+03-Mar-2019 00:00:00.000000000 000000000
+243 years 19 days
+```
+
+### Calendars
+
+```csharp
+Console.WriteLine(new DateCoords(1776, 7, 4).ToJulian());
+Console.WriteLine(new DateCoords(1917, 10, 25, Calendar.Julian).ToGregorian());
+Console.WriteLine(DateCoords.FromWeekdayRule(2019, 11, 4, DayOfWeek.Thursday)); // Thanksgiving
+Console.WriteLine(DateCoords.FromWeekdayRule(2019, 5, DateCoords.LastWeek, DayOfWeek.Monday)); // Memorial Day
+```
+
+Output:
+
+```text
+23-Jun-1776 Julian
+07-Nov-1917
+28-Nov-2019
+27-May-2019
+```
+
+### Comparisons
+
+`==` and `Equals` are true if the instant and the uncertainty are both the same, whatever the time zone. This is different from Julia, where `==` means "must be equal". `<`, `<=`, `>` and `>=` mean "must be". The 20 comparisons have the same names as in [C](#8-comparisons), with a capital letter and without the type at the end.
+
+```csharp
+var a = new UTCDatetime(2019, 7, 23, 10, 0, precision: Precision.Minute, uncertainty: 5);
+var b = new UTCDatetime(2019, 7, 23, 10, 8, precision: Precision.Minute, uncertainty: 5);
+Console.WriteLine($"{a < b} {a.CanBeLess(b)} {a.CanEqual(b)}");
+Console.WriteLine($"{a.Equals(a)} {a.MustEqual(a)} {a == a.ToZone("Asia/Tokyo")}");
+Console.WriteLine(new[] { b, a }.OrderBy(t => t).First() == a);
+```
+
+Output:
+
+```text
+False True True
+True False True
+True
+```
+
+`Sort` and `OrderBy` sort by midpoint. The types work in a `HashSet`, and as keys of a `Dictionary`.
+
+### Uncertain numbers
+
+`UncertainDouble` works with ordinary numbers.
+
+```csharp
+var length = new UncertainDouble(10, precision: 1, uncertainty: 2);
+Console.WriteLine(length * 3 + 1);
+Console.WriteLine(length / new UncertainDouble(5, 0.1, 3));
+Console.WriteLine(length.Error);
+```
+
+Output:
+
+```text
+31 ± 6
+2.0 ± 0.5
+2
+```
+
+### Errors
+
+Every error is a `DatetimeException`, which is a kind of `ArgumentException`. `SkippedTimeException`, `RepeatedTimeException` and `DateRangeException` are kinds of `DatetimeException`. For a date or time, `Code` says what is wrong, such as `ErrorCode.Month`.
+
+```csharp
+try { new UTCDatetime(2019, 2, 29); }
+catch (DatetimeException e) { Console.WriteLine($"{e.Code}: {e.Message}"); }
+try { new LocalDatetime("America/New_York", 2019, 11, 3, 1, 30); }
+catch (RepeatedTimeException)
+{
+    Console.WriteLine(new LocalDatetime("America/New_York", 2019, 11, 3, 1, 30, occurrence: Occurrence.First));
+}
+```
+
+Output:
+
+```text
+Day: Invalid day of the month
+03-Nov-2019 01:30:00.000000000 000000000 America/New_York (-)
+```
+
+### Save values
+
+Values cannot be changed, so they are safe to share between threads. Save them with `ToBytes()`, and load them with `FromBytes(bytes)` on the same kind of computer. Then call `Adjust()` if the library has been updated: see [Saving values](#9-saving-values-and-updating-the-library).
+
+### Troubleshooting
+
+- **"The Ultimate Datetime C libraries were not found" when you build.** Build them first: see [Build the C library](#build-the-c-library).
+- **`BadImageFormatException`.** The program is running as 32-bit. Set its platform to x64.
+- **`±` is shown as another character.** Set `Console.OutputEncoding` as above.
 
 ---
 
-## 16. Python
+## 14. Julia
+
+### Install it
+
+It works with Julia 1.10 and later. [Build the C library](#build-the-c-library), then install two packages once:
+
+```julia
+using Pkg
+Pkg.add(["Nullables", "UnicodePlots"])
+```
+
+`Nullables` is required. `UnicodePlots` is only for the demonstration. Then, in each session, from the project folder:
+
+```julia
+include("Julia Integration/UltimateDT.jl")
+```
+
+This loads the library and runs its tests, which print their results. On Windows it uses the Release build, unless the Debug build is newer.
+
+For a guided tour, run `julia "Julia Integration/JuliaCon 2019 Demonstration.jl"` and press Enter to move through each step.
+
+### A quick tour
+
+```julia
+julia> meet = LocalDatetime(7, 23, 2019, "America/New_York"; h=10, p=1, u=1)
+23-Jul-2019 10:00 ± 1 minute America/New_York
+julia> translate(meet, tz="Asia/Kathmandu")
+23-Jul-2019 19:45 ± 1 minute Asia/Kathmandu
+julia> UTCDatetime(meet)
+23-Jul-2019 14:00 ± 1 minute UTC
+julia> UTCDatetime(y=2017, m=1, d=1) - UTCDatetime(y=2016, m=12, d=31) # A leap second
+1d 0h 0m 1.000000000 000000000s TAI
+julia> noon = LocalDatetime(11, 2, 2019, "America/New_York"; h=12, p=1, u=1);
+julia> noon + TAIRelDatetime(d=1) # Exactly 24 hours later
+03-Nov-2019 11:00 ± 1 minute America/New_York
+julia> noon + RelCalCoords(d=1) # The same time on the next day
+03-Nov-2019 12:00 ± 1 minute America/New_York
+julia> UTCDatetime(gy=-4, y=-539999999, p=12, u=5) # The age of the Earth
+4,540,000,000 BCE ± 50 megayears UTC
+```
+
+### Dates and times
+
+`UTCDatetime` takes only named arguments. Leave out what you don't need.
+
+| Argument | Meaning | Default |
+|---|---|---|
+| `gy` | Billions of years | 0 |
+| `y`, `m`, `d` | Year, month, day | 0, 1, 1 |
+| `h`, `min`, `s` | Hour, minute, second | 0 |
+| `ns`, `as` | Nanoseconds, attoseconds | 0 |
+| `dfrac` | Fraction of a day, instead of the time | 0.0 |
+| `splusfrac` | Seconds and a fraction, instead of `s`, `ns` and `as` | 0.0 |
+| `p`, `u` | [Precision and uncertainty](#3-precision-and-uncertainty), as numbers | 99, 0 |
+| `c` | [Calendar](#4-calendars) of the date given | 0 |
+| `f` | [Future adjust](#the-future) | 1 |
+
+The year defaults to 0, which is 1 BCE, so don't forget it.
+
+```julia
+julia> x = UTCDatetime(y=2019, m=7, d=23, h=10, min=30, s=15, ns=123456789, p=-3, u=2)
+23-Jul-2019 10:30:15.123 ± 2 milliseconds UTC
+julia> Int(x.year), Int(x.month), Int(x.dayOfMonth), Int(UltimateDatetime.getNano(x))
+(2019, 7, 23, 123000000)
+julia> UTCDatetime(y=2019, m=7, d=23, dfrac=0.75, p=0)
+23-Jul-2019 18:00:00 ± 500 milliseconds UTC
+julia> UTCDatetime(y=2019, m=7, d=23, h=10, splusfrac=15.25, p=-2)
+23-Jul-2019 10:00:15.25 ± 5 milliseconds UTC
+julia> UTCDatetime(y=-43, m=3, d=15, p=3) # The ides of March
+15-Mar-44 BCE ± 12 hours UTC
+julia> x.tai
+436320212430637852.123000000000000000
+```
+
+The fields are `year`, `month`, `dayOfMonth`, `gigayear`, `hour`, `minute`, `second`, `precision`, `uncertainty` and `tai`. Small ones are unsigned bytes, which Julia shows in hexadecimal, so use `Int`.
+
+### Time zones
+
+`LocalDatetime` takes the month, day, year and zone, in that order. The rest are named, as for a `UTCDatetime`, except:
+
+| Argument | Meaning | Default |
+|---|---|---|
+| Fifth, unnamed | Frame: 2 = wall, 1 = standard, 0 = universal | 2 |
+| `ba` | Which of two repeated times: `'b'` or 1 is the first, `'a'` or 2 is the second | 0 |
+| `cal` | Calendar | 0 |
+| `fa` | Future adjust | 1 |
+
+```julia
+julia> first130 = LocalDatetime(11, 3, 2019, "America/New_York"; h=1, min=30, ba='b')
+03-Nov-2019 01:30:00.000000000 000000000 America/New_York (-)
+julia> second130 = LocalDatetime(11, 3, 2019, "America/New_York"; h=1, min=30, ba='a')
+03-Nov-2019 01:30:00.000000000 000000000 America/New_York (+)
+julia> second130 - first130
+1h 0m 0.000000000 000000000s TAI
+julia> translate(first130, f=1)
+03-Nov-2019 00:30:00.000000000 000000000 America/New_York Standard
+julia> moscow = LocalDatetime(10, 25, 1917, "Europe/Moscow"; cal=19180131, h=21, min=40, p=1, u=5)
+25-Oct-1917 21:40 ± 5 minutes Europe/Moscow Julian
+julia> UTCDatetime(moscow)
+07-Nov-1917 18:08 ± 5 minutes UTC
+julia> LocalDatetime(UTCDatetime(y=2019, m=7, d=23, h=14, p=1, u=1), "Asia/Kolkata")
+23-Jul-2019 19:30 ± 1 minute Asia/Kolkata
+julia> timeZoneName(LocalDatetime(7, 23, 2019, "US/Eastern"))
+"America/New_York"
+```
+
+### Lengths of time
+
+In a `TAIRelDatetime`, minutes are `m`. In a `RelCalCoords`, `m` is months and `min` is minutes. The parts of a `TAIRelDatetime` are not carried over, so 36 hours is an error: use `d=1, h=12`, or `dfrac=1.5` alone.
+
+```julia
+julia> -3 * TAIRelDatetime(h=1)
+-3h 0m 0.000000000 000000000s TAI
+julia> TAIRelDatetime(h=1) * 2.5
+2h 30m 0.000000000 000s +/- 4 picoseconds TAI
+julia> TAIRelDatetime(h=3) / TAIRelDatetime(h=2)
+1.500 000 000 000 000 ± 6 x 10⁻¹⁶
+julia> TAIRelDatetime(dfrac=1.5, p=1)
+1d 12h 0m +/- 30 seconds TAI
+julia> CalCoords(1, 31, 2019) + RelCalCoords(m=1)
+28-Feb-2019 00:00:00.000000000 000000000 UTC
+julia> CalCoords(1, 31, 2019) + RelCalCoords(m=1, eom=NDONM)
+03-Mar-2019 00:00:00.000000000 000000000 UTC
+julia> CalCoords(7, 23, 2019) - CalCoords(7, 4, 1776)
+243 years 19 days
+```
+
+### Calendars
+
+The order is month, day, year. A `DateCoords` or `CalCoords` is shown with a time and "UTC" or "Universal", although it has no time zone.
+
+```julia
+julia> asJulian(DateCoords(7, 4, 1776))
+23-Jun-1776 00:00:00.000000000 000000000 Universal Julian
+julia> asGregorian(DateCoords(10, 25, 1917, cal=1))
+07-Nov-1917 00:00:00.000000000 000000000 UTC
+julia> CalCoords(9, 2, 1752, cal=17520902) + RelCalCoords(d=1)
+14-Sep-1752 00:00:00.000000000 000000000 UTC
+julia> DateCoords(2019, 11, 4, 4) # Thanksgiving: year, month, week, weekday, where 0 is Sunday
+28-Nov-2019 00:00:00.000000000 000000000 UTC
+julia> DateCoords(2019, 5, 6, 1) # Memorial Day: week 6 is the last
+27-May-2019 00:00:00.000000000 000000000 UTC
+```
+
+### Comparisons
+
+`==` means "must be equal", so an uncertain time is not equal to itself. Use `==‴` to ask whether two values are the same. To type the marks, enter `\prime`, `\pprime` or `\ppprime` after `==`, then press Tab. [Comparisons](#8-comparisons) lists all 20.
+
+```julia
+julia> a = UTCDatetime(y=2019, m=7, d=23, h=10, p=1, u=5);
+julia> b = UTCDatetime(y=2019, m=7, d=23, h=10, min=8, p=1, u=5);
+julia> a < b, a <″ b, a ==″ b
+(false, true, true)
+julia> a ==‴ a, a == a
+(true, false)
+julia> sort([b, a], lt = <′)[1] ==‴ a
+true
+```
+
+### Uncertain numbers
+
+```julia
+julia> length1 = UncertainFloat64(10, p=1, u=2)
+10 ± 2
+julia> length1 * 3
+30 ± 6
+julia> length1 / UncertainFloat64(5, p=0.1, u=3)
+2.0 ± 0.5
+julia> length1 ==″ UncertainFloat64(12)
+true
+```
+
+Compare with another `UncertainFloat64`, as `length1 > 7` is an error.
+
+### Errors
+
+A function that fails prints the reason and returns an empty `Nullable`. It does not throw an exception. Test for it with `isnull`, after `using Nullables`.
+
+```julia
+julia> using Nullables
+julia> bad = UTCDatetime(y=2019, m=2, d=29)
+FAILED Invalid day of the month
+Nullable{UTCDatetime}()
+julia> isnull(bad)
+true
+julia> LocalDatetime(3, 10, 2019, "America/New_York"; h=2, min=30)
+FAILED Datetime is within a skipped period created by a daylight savings time or GMT offset transition
+Nullable{LocalDatetime}()
+```
+
+If you use the empty value in arithmetic, you get a `MethodError`.
+
+### Save values
+
+`UTCDatetime` and `LocalDatetime` can be written as they are. After the library is updated, call `adjust` on each one: see [Saving values](#9-saving-values-and-updating-the-library).
+
+```julia
+julia> io = IOBuffer();
+julia> write(io, Ref(LocalDatetime(7, 4, 2030, "Europe/London"; h=10, p=1, u=1)));
+julia> seekstart(io);
+julia> saved = Ref{LocalDatetime}();
+julia> read!(io, saved);
+julia> adjust(saved[])
+04-Jul-2030 10:00 ± 1 minute Europe/London
+```
+
+### Troubleshooting
+
+- **"The C libraries were not found."** [Build them](#build-the-c-library) first.
+- **"Package Nullables not found".** Run `using Pkg; Pkg.add("Nullables")`.
+- **A build cannot write a DLL.** Windows locks the DLLs while a Julia session has them open. Close it.
+- **A year is 1 BCE.** You left out `y`.
+- **The month and day are the wrong way round.** `DateCoords`, `CalCoords` and `LocalDatetime` take month, day, year.
+- **`TAIRelDatetime(min=30)` is an error.** Minutes are `m` in a `TAIRelDatetime` or `UTCOffset`.
+- **A time is an hour off.** You may have added `TAIRelDatetime(d=1)` where you meant `RelCalCoords(d=1)`.
+
+---
+
+## 15. Python
 
 The Python package has the same types as Julia and C, used in the way Python programmers expect. It needs 64-bit Python 3.9 or later, and no compiler.
 
 ### Install it
 
-Build the C libraries first, as in [Getting started](#build-the-library). Then, in the project folder:
+Build the C libraries first, as in [Getting started](#build-the-c-library). Then, in the project folder:
 
 ```sh
 pip install ./python
@@ -1384,9 +1482,9 @@ This copies the libraries into the installed package. While you are changing the
 
 | Argument | Meaning | Default |
 |---|---|---|
-| `precision`, `uncertainty` | See [Precision and uncertainty](#precision-and-uncertainty) | `Precision.EXACT`, 0 |
+| `precision`, `uncertainty` | See [Precision and uncertainty](#3-precision-and-uncertainty) | `Precision.EXACT`, 0 |
 | `calendar` | A `Calendar`, or a country's last Julian date such as `17520902` | `Calendar.GREGORIAN` |
-| `future_adjust` | What [`adjust`](#12-saving-values-and-updating-the-library) keeps: `FutureAdjust.KEEP_TIME` or `KEEP_INSTANT` | `KEEP_TIME` |
+| `future_adjust` | What [`adjust`](#9-saving-values-and-updating-the-library) keeps: `FutureAdjust.KEEP_TIME` or `KEEP_INSTANT` | `KEEP_TIME` |
 
 `LocalDatetime` takes the same arguments, and:
 
@@ -1397,23 +1495,19 @@ This copies the libraries into the installed package. While you are changing the
 | `frame` | `Frame.WALL`, `STANDARD` or `UNIVERSAL` | `Frame.WALL` |
 
 ```python
->>> t = LocalDatetime(1917, 10, 25, 21, 40, zone="Europe/Moscow", calendar=Calendar.RUSSIA, precision=1, uncertainty=5)
->>> print(t)
-25-Oct-1917 21:40 ± 5 minutes Europe/Moscow Julian
->>> print(t.to_utc())
-07-Nov-1917 18:08 ± 5 minutes UTC
->>> t.year, t.month, t.day, t.hour, t.minute, t.zone
-(1917, 10, 25, 21, 40, 'Europe/Moscow')
->>> t.precision, t.uncertainty, t.uncertainty_seconds()
-(<Precision.MINUTE: 1>, 5, 300.0)
->>> t.utc_offset
-<TAIRelDatetime 3h 31m 19.000000000 000000000s TAI>
->>> UTCDatetime(2019, 7, 23, 10, 30, 15, 123456789).nanosecond
-123456789
+>>> x = UTCDatetime(2019, 7, 23, 10, 30, 15, 123456789, precision=Precision.MILLISECOND, uncertainty=2)
+>>> x
+<UTCDatetime 23-Jul-2019 10:30:15.123 ± 2 milliseconds UTC>
+>>> x.year, x.month, x.day, x.nanosecond
+(2019, 7, 23, 123000000)
+>>> x.precision, x.uncertainty, x.uncertainty_seconds()
+(<Precision.MILLISECOND: -3>, 2, 0.002)
 >>> UTCDatetime.from_day_fraction(2019, 7, 23, 0.75, precision=Precision.SECOND)
 <UTCDatetime 23-Jul-2019 18:00:00 ± 500 milliseconds UTC>
 >>> UTCDatetime.from_second_fraction(2019, 7, 23, 10, 0, 15.25, precision=-2)
 <UTCDatetime 23-Jul-2019 10:00:15.25 ± 5 milliseconds UTC>
+>>> UTCDatetime(-43, 3, 15, precision=Precision.DAY)    # The ides of March
+<UTCDatetime 15-Mar-44 BCE ± 12 hours UTC>
 ```
 
 | Convert | With |
@@ -1425,9 +1519,27 @@ This copies the libraries into the installed package. While you are changing the
 | To a TAI count, and back | `u.tai`, `UTCDatetime.from_tai(n)`. It is an integer number of attoseconds. |
 | To text | `str(x)`, or `u.format(Calendar.JULIAN)` for a `UTCDatetime` on another calendar |
 
-On Windows, very small uncertainties such as 10⁻¹⁷ can stop with a `UnicodeEncodeError` when you send the output to a file. To avoid this, run `$env:PYTHONUTF8=1` in PowerShell, or `set PYTHONUTF8=1` in a Command Prompt, before you start Python.
-
 `UTCDatetime.now()` and `LocalDatetime.now(zone)` give the time of the computer's clock. `time_zones()` lists the zones, and `time_zones(older_names=True)` adds older names such as `US/Eastern`.
+
+### Time zones
+
+```python
+>>> first = LocalDatetime(2019, 11, 3, 1, 30, zone="America/New_York", occurrence=1)
+>>> second = LocalDatetime(2019, 11, 3, 1, 30, zone="America/New_York", occurrence=2)
+>>> first
+<LocalDatetime 03-Nov-2019 01:30:00.000000000 000000000 America/New_York (-)>
+>>> second - first
+<TAIRelDatetime 1h 0m 0.000000000 000000000s TAI>
+>>> first.to_frame(Frame.STANDARD)
+<LocalDatetime 03-Nov-2019 00:30:00.000000000 000000000 America/New_York Standard>
+>>> moscow = LocalDatetime(1917, 10, 25, 21, 40, zone="Europe/Moscow", calendar=Calendar.RUSSIA, precision=1, uncertainty=5)
+>>> print(moscow)
+25-Oct-1917 21:40 ± 5 minutes Europe/Moscow Julian
+>>> print(moscow.to_utc())
+07-Nov-1917 18:08 ± 5 minutes UTC
+>>> moscow.utc_offset
+<TAIRelDatetime 3h 31m 19.000000000 000000000s TAI>
+```
 
 ### Python's own datetime
 
@@ -1516,7 +1628,7 @@ True
 True
 ```
 
-Use `sort_key` to sort by midpoint. The methods are named after the C functions in [Comparisons](#the-operators), with underscores: `mustEqual` is `must_equal`, and `isLessMidpoint` is `is_less_midpoint`.
+Use `sort_key` to sort by midpoint. The methods are named after the C functions in [Comparisons](#8-comparisons), with underscores: `mustEqual` is `must_equal`, and `isLessMidpoint` is `is_less_midpoint`.
 
 ### Uncertain numbers
 
@@ -1575,435 +1687,16 @@ Values cannot be changed, so they are safe to share between threads. Save them w
 
 Call `adjust()` on saved values after you update the library. Bytes and pickles can be loaded on the same kind of computer.
 
-### Names in Python and C
+### Troubleshooting
 
-| Python | C |
-|---|---|
-| `UTCDatetime`, `LocalDatetime`, `TAIRelDatetime`, `RelCalCoords`, `DateCoords`, `CalCoords`, `LocalCalCoordsDT`, `UTCOffset` | The same |
-| `UncertainFloat` | `UncertainDouble` |
-| `x.tai`, `r.total_attoseconds` | `TAITicks`, `TAIRelTicks` |
-| `x.day` | `dayOfMonth` |
-| `occurrence` | `bOrA` |
-| `to_zone`, `to_frame` | `translateLocalDatetime` |
-| `Precision.EXACT` | 99 |
-
-`help(LocalDatetime)` shows everything a type can do.
+- **"The Ultimate Datetime C libraries were not found."** Build them first: see [Build the C library](#build-the-c-library).
+- **"No module named install".** The word `pip` is missing: use `python -m pip install ./python`.
+- **A `UnicodeEncodeError` on Windows**, when you send the output to a file. Run `$env:PYTHONUTF8=1` in PowerShell, or `set PYTHONUTF8=1` in a Command Prompt, before you start Python.
+- **What can this value do?** `help(LocalDatetime)` shows everything.
 
 ---
 
-## 17. C++
-
-The C++ wrapper is one header file, `cpp/ultimate_datetime.hpp`, for C++17 or later. It works with Visual C++, GCC and Clang. Everything is in the namespace `ultimate_datetime`.
-
-### Build a program
-
-Build the C libraries first, as in [Getting started](#build-the-library). Include only `ultimate_datetime.hpp`, not the C headers.
-
-**Windows.** In an *x64 Native Tools Command Prompt*, from the project folder:
-
-```bat
-cl /std:c++17 /EHsc /O2 /Icpp myprogram.cpp x64\Release\LocalDatetimeDLL.lib x64\Release\UltimateDatetimeDLL.lib
-```
-
-`UltimateDatetimeDLL.dll` and `LocalDatetimeDLL.dll` must be next to your program, or on the `PATH`.
-
-**Linux and macOS.** From the project folder:
-
-```sh
-c++ -std=c++17 -O2 -Icpp myprogram.cpp -o myprogram -Lbuild -lLocalDatetimeDLL -lUltimateDatetimeDLL "-Wl,-rpath,$PWD/build"
-```
-
-**CMake.** This builds the C libraries too:
-
-```cmake
-add_subdirectory(path/to/Ultimate-Datetime/cpp ultimate_datetime)
-target_link_libraries(myprogram PRIVATE ultimate_datetime)
-```
-
-### A quick tour
-
-```cpp
-#include "ultimate_datetime.hpp"
-#include <iostream>
-using namespace ultimate_datetime;
-
-LocalDatetime meet({ 2019, 7, 23, 10 }, "America/New_York", Options().precision(Precision::Minute, 1));
-std::cout << meet << "\n" << meet.toZone("Asia/Kathmandu") << "\n" << meet.toUtc() << "\n";
-// A leap second
-std::cout << UTCDatetime({ 2017, 1, 1 }) - UTCDatetime({ 2016, 12, 31 }) << "\n";
-// Exactly 24 hours later, and the same time on the next day
-LocalDatetime noon({ 2019, 11, 2, 12 }, "America/New_York", Options().precision(Precision::Minute, 1));
-std::cout << noon + TAIRelDatetime::days(1) << "\n" << noon + RelCalCoords::ofDays(1) << "\n";
-// The age of the Earth.  10 megayears, which has no name, is Precision(12).
-std::cout << UTCDatetime({ -4539999999 }, Options().precision(Precision(12), 5)) << "\n";
-```
-
-Output:
-
-```text
-23-Jul-2019 10:00 +/- 1 minute America/New_York
-23-Jul-2019 19:45 +/- 1 minute Asia/Kathmandu
-23-Jul-2019 14:00 +/- 1 minute UTC
-1d 0h 0m 1.000000000 000000000s TAI
-03-Nov-2019 11:00 +/- 1 minute America/New_York
-03-Nov-2019 12:00 +/- 1 minute America/New_York
-4,540,000,000 BCE +/- 50 megayears UTC
-```
-
-### Dates and times
-
-The first argument is the date and time in braces: year, month, day, hour, minute, second, nanosecond, attosecond. Leave out what you don't need from the end. The year includes the billions, and 0 is 1 BCE.
-
-The options come last, as `Options()` followed by any of these:
-
-| Option | Meaning | Default |
-|---|---|---|
-| `.precision(unit, uncertainty)` | See [Precision and uncertainty](#precision-and-uncertainty) | `Precision::Exact`, 0 |
-| `.calendar(c)` | `Calendar::Gregorian`, `Julian`, `Swedish`, `Britain`, `Russia`, `Greece`, or `Calendar(yyyymmdd)` | `Gregorian` |
-| `.futureAdjust(f)` | What `adjust` keeps: `FutureAdjust::KeepTime` or `KeepInstant` | `KeepTime` |
-| `.occurrence(o)` | `Occurrence::First` or `Second`, for local times that were repeated | `None` |
-| `.frame(f)` | `Frame::Wall`, `Standard` or `Universal`, for local times | `Wall` |
-
-```cpp
-LocalDatetime moscow({ 1917, 10, 25, 21, 40 }, "Europe/Moscow", Options().calendar(Calendar::Russia).precision(Precision::Minute, 5));
-std::cout << moscow << "\n" << moscow.toUtc() << "\n" << moscow.utcOffset() << "\n";
-std::cout << moscow.year() << " " << moscow.month() << " " << moscow.day() << " " << moscow.zone() << "\n";
-std::cout << UTCDatetime::fromDayFraction(2019, 7, 23, 0.75, Options().precision(Precision::Second)) << "\n";
-```
-
-Output:
-
-```text
-25-Oct-1917 21:40 +/- 5 minutes Europe/Moscow Julian
-07-Nov-1917 18:08 +/- 5 minutes UTC
-3h 31m 19.000000000 000000000s TAI
-1917 10 25 Europe/Moscow
-23-Jul-2019 18:00:00 +/- 500 milliseconds UTC
-```
-
-| You want | Use |
-|---|---|
-| Text | `x.str()`, `std::cout << x`, or `u.str(Calendar::Julian)` for a `UTCDatetime` on another calendar |
-| Fields | `x.year()`, `month()`, `day()`, `hour()`, `minute()`, `second()`, `nanosecond()`, `attosecond()` |
-| Another zone or frame | `x.toZone("Asia/Tokyo")`, `x.toFrame(Frame::Standard)`, `x.toUtc()` |
-| A calendar value | `x.calCoords()`, `x.date()` |
-| The computer's clock | `UTCDatetime::now()`, `LocalDatetime::now(zone)` |
-| `std::chrono` | `UTCDatetime::fromTimePoint(t)`, `u.toTimePoint()`, `TAIRelDatetime::fromDuration(d)`, `r.toDuration()` |
-| All the time zones | `timeZones()` |
-
-### Lengths of time
-
-```cpp
-TAIRelDatetime hour = TAIRelDatetime::hours(1);
-std::cout << -3 * hour << "\n" << hour * 2.5 << "\n" << TAIRelDatetime::hours(3) / TAIRelDatetime::hours(2) << "\n";
-// Days, hours and minutes, to the nearest minute
-std::cout << TAIRelDatetime({ 1, 0, -1 }, Precision::Minute) << "\n";
-std::cout << TAIRelDatetime::fromSeconds(2.5, Precision(-1)).totalSeconds() << "\n";
-// Periods on a calendar
-CalCoords jan31({ 2019, 1, 31 });
-std::cout << jan31 + RelCalCoords::ofMonths(1) << "\n" << jan31 + RelCalCoords::ofMonths(1, EndOfMonth::NDONM) << "\n";
-std::cout << CalCoords({ 2019, 7, 23 }) - CalCoords({ 1776, 7, 4 }) << "\n";
-```
-
-Output:
-
-```text
--3h 0m 0.000000000 000000000s TAI
-2h 30m 0.000000000 000s +/- 4 picoseconds TAI
-1.500 000 000 000 000 +/- 6 x 10^-16
-23h 59m +/- 30 seconds TAI
-2.5
-28-Feb-2019 00:00:00.000000000 000000000
-03-Mar-2019 00:00:00.000000000 000000000
-243 years 19 days
-```
-
-The parts in braces are days, hours, minutes, seconds, nanoseconds and attoseconds. A `RelCalCoords` has years and months before them.
-
-### Calendars
-
-```cpp
-std::cout << DateCoords(1776, 7, 4).toJulian() << "\n";
-std::cout << DateCoords(1917, 10, 25, Calendar::Julian).toGregorian() << "\n";
-std::cout << DateCoords::fromWeekdayRule(2019, 11, 4, Weekday::Thursday) << "\n"; // Thanksgiving
-std::cout << DateCoords::fromWeekdayRule(2019, 5, LastWeek, Weekday::Monday) << "\n"; // Memorial Day
-```
-
-Output:
-
-```text
-23-Jun-1776 Julian
-07-Nov-1917
-28-Nov-2019
-27-May-2019
-```
-
-### Comparisons
-
-`==` is true if the instant and the uncertainty are both the same, whatever the time zone. This is different from Julia, where it means "must be equal". `<`, `<=`, `>` and `>=` mean "must be". The 20 comparisons have the same names as in [C](#the-operators), without the type at the end.
-
-```cpp
-UTCDatetime a({ 2019, 7, 23, 10, 0 }, Options().precision(Precision::Minute, 5));
-UTCDatetime b({ 2019, 7, 23, 10, 8 }, Options().precision(Precision::Minute, 5));
-std::cout << std::boolalpha << (a < b) << " " << a.canBeLess(b) << " " << a.canEqual(b) << "\n";
-std::cout << (a == a) << " " << a.mustEqual(a) << " " << (a == a.toZone("Asia/Tokyo")) << "\n";
-```
-
-Output:
-
-```text
-false true true
-true false true
-```
-
-To sort, or for a `std::set` or `std::map`, use `ByMidpoint()`: `std::sort(v.begin(), v.end(), ByMidpoint())`. The types can also be used in `std::unordered_set` and as keys of `std::unordered_map`.
-
-### Uncertain numbers
-
-`UncertainDouble` works with ordinary numbers.
-
-```cpp
-UncertainDouble length(10, 1, 2); // The value, precision and uncertainty
-std::cout << length * 3 + 1 << "\n" << length / UncertainDouble(5, 0.1, 3) << "\n" << length.error() << "\n";
-```
-
-Output:
-
-```text
-31 +/- 6
-2.0 +/- 0.5
-2
-```
-
-### Errors
-
-Every error is a `DatetimeError`, which is a kind of `std::invalid_argument`. `SkippedTimeError`, `RepeatedTimeError` and `DateRangeError` are kinds of `DatetimeError`. For a date or time, `code()` says what is wrong, such as `ErrorCode::Month`.
-
-```cpp
-try { UTCDatetime({ 2019, 2, 29 }); }
-catch (const DatetimeError & e) { std::cout << e.what() << "\n"; }
-try { LocalDatetime({ 2019, 11, 3, 1, 30 }, "America/New_York"); }
-catch (const RepeatedTimeError &)
-{
-	std::cout << LocalDatetime({ 2019, 11, 3, 1, 30 }, "America/New_York", Options().occurrence(Occurrence::First)) << "\n";
-}
-```
-
-Output:
-
-```text
-Invalid day of the month
-03-Nov-2019 01:30:00.000000000 000000000 America/New_York (-)
-```
-
-### Save values
-
-`x.native()` is the C structure, which you can write to a file as it is. To load it, read a `c::LocalDatetime` or `c::UTCDatetime`, and pass it to the constructor. Then call `adjust()` if the library has been updated: see [Saving values](#12-saving-values-and-updating-the-library).
-
----
-
-## 18. C#
-
-The C# library, `csharp/UltimateDatetime`, works with .NET 5 or later, .NET Core 2.0 or later, and .NET Framework 4.6.1 or later, in 64-bit programs. It can also be used from F# and Visual Basic.
-
-### Use it in a project
-
-Build the C libraries first, as in [Getting started](#build-the-library). Then add a reference to the project:
-
-```sh
-dotnet add reference path/to/Ultimate-Datetime/csharp/UltimateDatetime/UltimateDatetime.csproj
-```
-
-The C libraries are copied next to your program when you build it.
-
-### A quick tour
-
-```csharp
-using System;
-using UltimateDatetime;
-
-var meet = new LocalDatetime("America/New_York", 2019, 7, 23, 10, precision: Precision.Minute, uncertainty: 1);
-Console.WriteLine(meet);
-Console.WriteLine(meet.ToZone("Asia/Kathmandu"));
-Console.WriteLine(meet.ToUtc());
-Console.WriteLine(new UTCDatetime(2017, 1, 1) - new UTCDatetime(2016, 12, 31)); // A leap second
-var noon = new LocalDatetime("America/New_York", 2019, 11, 2, 12, precision: Precision.Minute, uncertainty: 1);
-Console.WriteLine(noon + new TAIRelDatetime(days: 1)); // Exactly 24 hours later
-Console.WriteLine(noon + new RelCalCoords(days: 1)); // The same time on the next day
-// The age of the Earth.  10 megayears, which has no name, is (Precision)12.
-Console.WriteLine(new UTCDatetime(-4_539_999_999, precision: (Precision)12, uncertainty: 5));
-```
-
-Output:
-
-```text
-23-Jul-2019 10:00 ± 1 minute America/New_York
-23-Jul-2019 19:45 ± 1 minute Asia/Kathmandu
-23-Jul-2019 14:00 ± 1 minute UTC
-1d 0h 0m 1.000000000 000000000s TAI
-03-Nov-2019 11:00 ± 1 minute America/New_York
-03-Nov-2019 12:00 ± 1 minute America/New_York
-4,540,000,000 BCE ± 50 megayears UTC
-```
-
-To see `±` correctly in a Windows console, run `Console.OutputEncoding = System.Text.Encoding.UTF8;` first.
-
-### Dates and times
-
-The order is year, month, day, hour, minute, second, nanosecond, attosecond. For a `LocalDatetime`, the time zone comes first. Name the rest:
-
-| Argument | Meaning | Default |
-|---|---|---|
-| `precision`, `uncertainty` | See [Precision and uncertainty](#precision-and-uncertainty) | `Precision.Exact`, 0 |
-| `calendar` | `Calendar.Gregorian`, `Julian`, `Swedish`, `Britain`, `Russia`, `Greece`, or `(Calendar)yyyymmdd` | `Gregorian` |
-| `futureAdjust` | What `Adjust` keeps: `FutureAdjust.KeepTime` or `KeepInstant` | `KeepTime` |
-| `occurrence` | `Occurrence.First` or `Second`, for local times that were repeated | `None` |
-| `frame` | `Frame.Wall`, `Standard` or `Universal`, for local times | `Wall` |
-
-```csharp
-var moscow = new LocalDatetime("Europe/Moscow", 1917, 10, 25, 21, 40, calendar: Calendar.Russia, precision: Precision.Minute, uncertainty: 5);
-Console.WriteLine(moscow);
-Console.WriteLine(moscow.ToUtc());
-Console.WriteLine(moscow.UtcOffset);
-Console.WriteLine($"{moscow.Year} {moscow.Month} {moscow.Day} {moscow.Zone}");
-Console.WriteLine(UTCDatetime.FromDayFraction(2019, 7, 23, 0.75, Precision.Second));
-```
-
-Output:
-
-```text
-25-Oct-1917 21:40 ± 5 minutes Europe/Moscow Julian
-07-Nov-1917 18:08 ± 5 minutes UTC
-3h 31m 19.000000000 000000000s TAI
-1917 10 25 Europe/Moscow
-23-Jul-2019 18:00:00 ± 500 milliseconds UTC
-```
-
-| You want | Use |
-|---|---|
-| Another zone or frame | `x.ToZone("Asia/Tokyo")`, `x.ToFrame(Frame.Standard)`, `x.ToUtc()` |
-| A calendar value | `x.CalCoords`, `x.Date` |
-| Another calendar | `u.ToString(Calendar.Julian)` |
-| The computer's clock | `UTCDatetime.Now()`, `LocalDatetime.Now(zone)` |
-| .NET's own types | `UTCDatetime.FromDateTimeOffset(t)`, `x.ToDateTimeOffset()`, `LocalDatetime.FromDateTime(zone, t)`, `TAIRelDatetime.FromTimeSpan(s)`, `r.ToTimeSpan()` |
-| All the time zones | `TimeZones.Names()` |
-
-.NET's types have no uncertainty and stop at 100 nanoseconds, and they use the Gregorian calendar for all dates. So only dates from 15 October 1582 to the year 9999 can be converted.
-
-### Lengths of time
-
-```csharp
-var hour = new TAIRelDatetime(hours: 1);
-Console.WriteLine(-3 * hour);
-Console.WriteLine(hour * 2.5);
-Console.WriteLine(new TAIRelDatetime(hours: 3) / new TAIRelDatetime(hours: 2));
-Console.WriteLine(new TAIRelDatetime(days: 1, minutes: -1, precision: Precision.Minute));
-// Periods on a calendar
-var jan31 = new CalCoords(2019, 1, 31);
-Console.WriteLine(jan31 + new RelCalCoords(months: 1));
-Console.WriteLine(jan31 + new RelCalCoords(months: 1, endOfMonth: EndOfMonth.NDONM));
-Console.WriteLine(new CalCoords(2019, 7, 23) - new CalCoords(1776, 7, 4));
-```
-
-Output:
-
-```text
--3h 0m 0.000000000 000000000s TAI
-2h 30m 0.000000000 000s ± 4 picoseconds TAI
-1.500 000 000 000 000 ± 6 x 10⁻¹⁶
-23h 59m ± 30 seconds TAI
-28-Feb-2019 00:00:00.000000000 000000000
-03-Mar-2019 00:00:00.000000000 000000000
-243 years 19 days
-```
-
-### Calendars
-
-```csharp
-Console.WriteLine(new DateCoords(1776, 7, 4).ToJulian());
-Console.WriteLine(new DateCoords(1917, 10, 25, Calendar.Julian).ToGregorian());
-Console.WriteLine(DateCoords.FromWeekdayRule(2019, 11, 4, DayOfWeek.Thursday)); // Thanksgiving
-Console.WriteLine(DateCoords.FromWeekdayRule(2019, 5, DateCoords.LastWeek, DayOfWeek.Monday)); // Memorial Day
-```
-
-Output:
-
-```text
-23-Jun-1776 Julian
-07-Nov-1917
-28-Nov-2019
-27-May-2019
-```
-
-### Comparisons
-
-`==` and `Equals` are true if the instant and the uncertainty are both the same, whatever the time zone. This is different from Julia, where `==` means "must be equal". `<`, `<=`, `>` and `>=` mean "must be". The 20 comparisons have the same names as in [C](#the-operators), with a capital letter and without the type at the end.
-
-```csharp
-var a = new UTCDatetime(2019, 7, 23, 10, 0, precision: Precision.Minute, uncertainty: 5);
-var b = new UTCDatetime(2019, 7, 23, 10, 8, precision: Precision.Minute, uncertainty: 5);
-Console.WriteLine($"{a < b} {a.CanBeLess(b)} {a.CanEqual(b)}");
-Console.WriteLine($"{a.Equals(a)} {a.MustEqual(a)} {a == a.ToZone("Asia/Tokyo")}");
-Console.WriteLine(new[] { b, a }.OrderBy(t => t).First() == a);
-```
-
-Output:
-
-```text
-False True True
-True False True
-True
-```
-
-`Sort` and `OrderBy` sort by midpoint. The types work in a `HashSet`, and as keys of a `Dictionary`.
-
-### Uncertain numbers
-
-`UncertainDouble` works with ordinary numbers.
-
-```csharp
-var length = new UncertainDouble(10, precision: 1, uncertainty: 2);
-Console.WriteLine(length * 3 + 1);
-Console.WriteLine(length / new UncertainDouble(5, 0.1, 3));
-Console.WriteLine(length.Error);
-```
-
-Output:
-
-```text
-31 ± 6
-2.0 ± 0.5
-2
-```
-
-### Errors
-
-Every error is a `DatetimeException`, which is a kind of `ArgumentException`. `SkippedTimeException`, `RepeatedTimeException` and `DateRangeException` are kinds of `DatetimeException`. For a date or time, `Code` says what is wrong, such as `ErrorCode.Month`.
-
-```csharp
-try { new UTCDatetime(2019, 2, 29); }
-catch (DatetimeException e) { Console.WriteLine($"{e.Code}: {e.Message}"); }
-try { new LocalDatetime("America/New_York", 2019, 11, 3, 1, 30); }
-catch (RepeatedTimeException)
-{
-    Console.WriteLine(new LocalDatetime("America/New_York", 2019, 11, 3, 1, 30, occurrence: Occurrence.First));
-}
-```
-
-Output:
-
-```text
-Day: Invalid day of the month
-03-Nov-2019 01:30:00.000000000 000000000 America/New_York (-)
-```
-
-### Save values
-
-Values cannot be changed, so they are safe to share between threads. Save them with `ToBytes()`, and load them with `FromBytes(bytes)` on the same kind of computer. Then call `Adjust()` if the library has been updated: see [Saving values](#12-saving-values-and-updating-the-library).
-
----
-
-## 19. R
+## 16. R
 
 The R package, `r/`, needs R 4.2 or later. Everything in it works on whole vectors, so a column of a data frame can hold these dates and times.
 
@@ -2023,8 +1716,7 @@ install.packages("./r", repos = NULL, type = "source")
 > meet
 [1] 23-Jul-2019 10:00 ± 1 minute America/New_York
 > to_zone(meet, c("Asia/Kathmandu", "Europe/London"))
-[1] 23-Jul-2019 19:45 ± 1 minute Asia/Kathmandu
-[2] 23-Jul-2019 15:00 ± 1 minute Europe/London 
+[1] 23-Jul-2019 19:45 ± 1 minute Asia/Kathmandu 23-Jul-2019 15:00 ± 1 minute Europe/London
 > as_utc(meet)
 [1] 23-Jul-2019 14:00 ± 1 minute UTC
 > utc_datetime(2017, 1, 1) - utc_datetime(2016, 12, 31) # A leap second
@@ -2038,7 +1730,7 @@ install.packages("./r", repos = NULL, type = "source")
 [1] 4,540,000,000 BCE ± 50 megayears UTC
 ```
 
-### The functions
+### Dates and times
 
 | Function | Creates | In C |
 |---|---|---|
@@ -2055,11 +1747,25 @@ Dates and times continue with `hour`, `minute`, `second`, `nanosecond` and `atto
 
 | Argument | Meaning | Default |
 |---|---|---|
-| `precision`, `uncertainty` | A name such as `"minute"`, or a number: see [Precision and uncertainty](#precision-and-uncertainty) | `"exact"`, 0 |
+| `precision`, `uncertainty` | A name such as `"minute"`, or a number: see [Precision and uncertainty](#3-precision-and-uncertainty) | `"exact"`, 0 |
 | `calendar` | `"gregorian"`, `"julian"`, `"swedish"`, `"britain"`, `"russia"`, `"greece"`, or a number such as 17520902 | `"gregorian"` |
 | `future_adjust` | What `adjust` keeps: `"time"` or `"instant"` | `"time"` |
 | `occurrence` | 1 or 2, for local times that were repeated | 0 |
 | `frame` | `"wall"`, `"standard"` or `"universal"`, for local times | `"wall"` |
+
+```r
+> x <- utc_datetime(2019, 7, 23, 10, 30, 15, 123456789, precision = "millisecond", uncertainty = 2)
+> x
+[1] 23-Jul-2019 10:30:15.123 ± 2 milliseconds UTC
+> c(x$year, x$month, x$day, x$nanosecond)
+[1]      2019         7        23 123000000
+> utc_from_day_fraction(2019, 7, 23, 0.75, precision = "second")
+[1] 23-Jul-2019 18:00:00 ± 500 milliseconds UTC
+> utc_from_second_fraction(2019, 7, 23, 10, 0, 15.25, precision = -2)
+[1] 23-Jul-2019 10:00:15.25 ± 5 milliseconds UTC
+> utc_datetime(-43, 3, 15, precision = "day") # The ides of March
+[1] 15-Mar-44 BCE ± 12 hours UTC
+```
 
 ### Vectors and data frames
 
@@ -2068,8 +1774,7 @@ Use `$` for one field, and `fields` for all of them as a data frame. `NA` is all
 ```r
 > quarters <- utc_datetime(2019, c(1, 4, 7, 10), 1, precision = "day", uncertainty = 1)
 > quarters
-[1] 01-Jan-2019 ± 1 day UTC 01-Apr-2019 ± 1 day UTC 01-Jul-2019 ± 1 day UTC
-[4] 01-Oct-2019 ± 1 day UTC
+[1] 01-Jan-2019 ± 1 day UTC 01-Apr-2019 ± 1 day UTC 01-Jul-2019 ± 1 day UTC 01-Oct-2019 ± 1 day UTC
 > quarters$month
 [1]  1  4  7 10
 > quarters[quarters > utc_datetime(2019, 5)]
@@ -2078,7 +1783,7 @@ Use `$` for one field, and `fields` for all of them as a data frame. `NA` is all
 [1] 01-Oct-2019 ± 1 day UTC 01-Jan-2019 ± 1 day UTC
 > local_datetime(c(2019, NA), 7, 4, zone = "Asia/Tokyo")
 [1] 04-Jul-2019 00:00:00.000000000 000000000 Asia/Tokyo
-[2] <NA>                                               
+[2] <NA>
 > events <- data.frame(name = c("Lunch", "Call"), when = local_datetime(2019, 7, 23, c(12, 9), zone = "Europe/London", precision = "hour", uncertainty = 1))
 > events[order(events$when), ]
    name                                   when
@@ -2088,6 +1793,27 @@ Use `$` for one field, and `fields` for all of them as a data frame. `NA` is all
   year month day calendar day_of_week day_of_year
 1 1776     7   4        0           4         186
 2 2019     7   4        0           4         185
+```
+
+### Time zones
+
+```r
+> both <- local_datetime(2019, 11, 3, 1, 30, zone = "America/New_York", occurrence = 1:2)
+> both
+[1] 03-Nov-2019 01:30:00.000000000 000000000 America/New_York (-)
+[2] 03-Nov-2019 01:30:00.000000000 000000000 America/New_York (+)
+> both[2] - both[1]
+[1] 1h 0m 0.000000000 000000000s TAI
+> to_frame(both, "standard")
+[1] 03-Nov-2019 00:30:00.000000000 000000000 America/New_York Standard
+[2] 03-Nov-2019 01:30:00.000000000 000000000 America/New_York Standard
+> moscow <- local_datetime(1917, 10, 25, 21, 40, zone = "Europe/Moscow", calendar = "russia", precision = "minute", uncertainty = 5)
+> moscow
+[1] 25-Oct-1917 21:40 ± 5 minutes Europe/Moscow Julian
+> as_utc(moscow)
+[1] 07-Nov-1917 18:08 ± 5 minutes UTC
+> utc_offset_of(moscow)
+[1] 3h 31m 19.000000000 000000000s TAI
 ```
 
 ### Lengths of time
@@ -2102,8 +1828,7 @@ Use `$` for one field, and `fields` for all of them as a data frame. `NA` is all
 > rel_from_seconds(2.5, precision = -1)$total_seconds
 [1] 2.5
 > cal_coords(2019, 1, 31) + rel_cal_coords(months = 1:3)
-[1] 28-Feb-2019 00:00:00.000000000 000000000
-[2] 31-Mar-2019 00:00:00.000000000 000000000
+[1] 28-Feb-2019 00:00:00.000000000 000000000 31-Mar-2019 00:00:00.000000000 000000000
 [3] 30-Apr-2019 00:00:00.000000000 000000000
 > cal_coords(2019, 1, 31) + rel_cal_coords(months = 1, end_of_month = "NDONM")
 [1] 03-Mar-2019 00:00:00.000000000 000000000
@@ -2111,7 +1836,7 @@ Use `$` for one field, and `fields` for all of them as a data frame. `NA` is all
 [1] 243 years 19 days
 ```
 
-### Conversions and calendars
+### Calendars and conversions
 
 | You want | Use |
 |---|---|
@@ -2141,7 +1866,7 @@ R's types have no uncertainty, and a `POSIXct` is accurate to about a microsecon
 
 ### Comparisons
 
-`==` is true if the instant and the uncertainty are both the same, whatever the time zone. This is different from Julia, where it means "must be equal". `<`, `<=`, `>` and `>=` mean "must be". The 20 comparisons are functions named after those in [C](#the-operators), with underscores.
+`==` is true if the instant and the uncertainty are both the same, whatever the time zone. This is different from Julia, where it means "must be equal". `<`, `<=`, `>` and `>=` mean "must be". The 20 comparisons are functions named after those in [C](#8-comparisons), with underscores.
 
 ```r
 > a <- utc_datetime(2019, 7, 23, 10, 0, precision = "minute", uncertainty = 5)
@@ -2186,81 +1911,19 @@ Error: The clocks went forward and skipped this local time
 
 ### Save values
 
-Use `saveRDS` and `readRDS`, as for any R object. Then call `adjust(x)` if the library has been updated: see [Saving values](#12-saving-values-and-updating-the-library).
+Use `saveRDS` and `readRDS`, as for any R object. Then call `adjust(x)` if the library has been updated: see [Saving values](#9-saving-values-and-updating-the-library).
+
+### Troubleshooting
+
+- **"compilation failed" when you install.** Install the tools listed in [Install it](#install-it-5), then try again.
+- **"cannot open file '../../LocalDatetimeDLL/LocalDatetime.h'".** The package can only be installed from the project folder, since it uses the C files there.
+- **`occurrence`.** For times you read from a file, give `occurrence = 1` for all of them. It only matters for the repeated ones.
 
 ---
 
-## Appendix A. Julia reference
+# Part 3. Reference
 
-### Constructors
-
-Square brackets mark arguments you can leave out, shown with their defaults.
-
-```julia
-UTCDatetime([gy=0, y=0, m=1, d=1, h=0, min=0, s=0, ns=0, as=0, dfrac=0.0, splusfrac=0.0, p=99, u=0, c=0, f=1])
-UTCDatetime(ticks::TAITicks; [p=99, u=0, f=1])
-UTCDatetime(x::LocalDatetime)
-
-LocalDatetime(month, day, year, zone, [frame=2]; [cal=0, gy=0, h=0, min=0, s=0, ns=0, as=0, p=99, u=0, ba=0, fa=1])
-LocalDatetime(x::UTCDatetime, zone, [frame=2]; [cal=0, fa=1])
-LocalDatetime(x::LocalCalCoordsDT; [p=99, u=0])
-
-LocalCalCoordsDT(month, day, year, zone, frame; [cal=0, gy=0, h=0, min=0, s=0, ns=0, as=0, ba=0, fa=2])
-LocalCalCoordsDT(x::LocalDatetime)
-
-DateCoords(month, day, year; [cal=0, gy=0])
-DateCoords(day_of_year, year; [cal=0, gy=0])
-DateCoords(year, month, week, weekday; [after=1, cal=0, gy=0])
-
-CalCoords(month, day, year; [cal=0, gy=0, h=0, min=0, s=0, ns=0, as=0])
-CalCoords(day_of_year, year; [the same])
-CalCoords(year, month, week, weekday; [after=1, the same])
-
-TAIRelDatetime([gd=0, d=0, h=0, m=0, s=0, ns=0, as=0, dfrac=0.0, splusfrac=0.0, isneg=false, p=99, u=0])
-RelCalCoords([gy=0, y=0, m=0, d=0, h=0, min=0, s=0, ns=0, as=0, isneg=false, p=99, u=0, eom=LDOM])
-
-UTCOffset([isneg=0, d=0, h=0, m=0, s=0, hnd=0, typ="u-s"])              # hnd is hundredths of a second
-UncertainFloat64(value; [p=0.0, u=0.0])
-
-TAITicks([gs=0, s=0, ns=0, as=0])                                       # gs is billions of seconds
-TAIRelTicks([gs=0, s=0, ns=0, as=0, isneg=false])
-```
-
-### Functions
-
-| Function | Purpose |
-|---|---|
-| `translate(x; [tz, f])` | Change the zone or frame of a `LocalDatetime` or `LocalCalCoordsDT`. What you leave out is unchanged. |
-| `translateToUniversal(x)` | Change a `LocalCalCoordsDT` to universal time |
-| `timeZoneName(x)` | The zone of a `LocalDatetime` |
-| `adjust(x)` | Update a saved `UTCDatetime` or `LocalDatetime` |
-| `asGregorian(x)`, `asJulian(x)`, `asCalendar(x, cal)` | Change the calendar of a `DateCoords` or `CalCoords` |
-| `showDatetime(m, d, y; ...)` | Format fields as text, without checking them. The frame `f` is a character: `'u'`, `'s'` or `'w'`. |
-| `string(x)`, `print(x)` | Format any of the types |
-| `abs(x)` | The absolute value of a `UTCOffset` |
-| `LDOM`, `NDONM`, `EOMError` | The end of month conventions |
-
-These are not exported, so write `UltimateDatetime.` before them:
-
-| Function | Purpose |
-|---|---|
-| `getNano(x)`, `getAtto(x)` | Nanoseconds and attoseconds of a `UTCDatetime` or `LocalDatetime` |
-| `dayOfYear(x)` | Day of the year of a `DateCoords` |
-| `showWithCalendar(x, UInt32(cal))` | Print a `UTCDatetime` on a calendar |
-| `checkDatetimeElements(; ...)` | The [error code](#what-the-codes-mean) that these fields would give, or 0. It takes the arguments of `UTCDatetime`. |
-| `translateFromUniversal(x, zone, frame)` | Change a `LocalCalCoordsDT` from universal time |
-| `julianUntil(cal, zone_index, frame)`, `gregorianFrom(cal, zone_index, frame)` | When a zone's Julian dates end and Gregorian dates begin. These are for the library's own use. |
-
-```julia
-UltimateDatetime.dayOfYear(DateCoords(7, 4, 2019))  #> 185
-UltimateDatetime.showWithCalendar(UTCDatetime(y=1776, m=7, d=4, p=3, u=1), UInt32(1))
-#> 23-Jun-1776 ± 1 day Universal Julian
-UltimateDatetime.checkDatetimeElements(y=2019, m=13)  #> 0x0008
-```
-
----
-
-## Appendix B. C reference
+## Appendix A. C reference
 
 This lists every exported function. For the types and fields, see the comments in the two header files.
 
@@ -2335,7 +1998,7 @@ UTCDatetime createUTCDatetimeFromLocalDatetime(LocalDatetime ldt);
 
 ### Comparisons that consider uncertainty
 
-Join a name on the left to a type on the right, such as `canEqualLocalDatetimes(a, b)`. Each returns 1 or 0. For their meanings, see [Comparisons](#the-operators).
+Join a name on the left to a type on the right, such as `canEqualLocalDatetimes(a, b)`. Each returns 1 or 0. For their meanings, see [Comparisons](#8-comparisons).
 
 | Beginning | Ending |
 |---|---|
@@ -2421,7 +2084,7 @@ RelCalCoords createRelCalCoords(uint8_t gigayears, uint32_t years, uint32_t mont
 | Function | Purpose |
 |---|---|
 | `createUncertainDouble(value, precision, uncertainty)` | Create one. Use 0 and 0 for the default. |
-| `asStringUncertainDouble(a)` | Format it, in a [reused buffer](#text-returned-by-c-functions) |
+| `asStringUncertainDouble(a)` | Format it, in a [reused buffer](#troubleshooting) |
 | `addUncertainDoubles(a, b)`, `subtractUncertainDoubles(a, b)`, `multiplyUncertainDoubles(a, b)`, `divideUncertainDoubles(a, b)` | Arithmetic |
 | `negateUncertainDouble(a)` | Change the sign |
 
@@ -2458,7 +2121,7 @@ UTCDatetime createUTCDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT cc, int8_t pr
 
 | Function | Purpose |
 |---|---|
-| `createUTCOffset(isNegative, days, hours, minutes, seconds, hundredths, type)` | Create one. The [types](#utcoffset) are text, such as `"u-s"`. |
+| `createUTCOffset(isNegative, days, hours, minutes, seconds, hundredths, type)` | Create one. The type is text: `"u-s"` for universal to standard time, `"s-w"` for standard to wall, `"u-w"` for universal to wall, or the opposite of one, such as `"s-u"`. The others, such as `"sp1"`, are jumps between two periods of a zone. |
 | `asStringUTCOffset(x)` | Format it, in a reused buffer |
 | `addUTCOffsets(a, b)`, `subtractUTCOffsets(a, b)`, `negateUTCOffset(x)`, `absValueUTCOffset(x)` | Arithmetic |
 | `checkUTCOffsetElements(...)`, `reportUTCOffsetConstructionError(code, buffer, size, 0)` | Check fields, and describe an error |
@@ -2498,3 +2161,650 @@ You are unlikely to need these.
 - **Zone tables:** `outputTimeZonePeriods`, `findRuleIndex`, `findRuleSetIndex`, `lastApplicableYearBeforeUntil`, `setPeriodFieldsNoDSTR`, `setPeriodBeginFieldsWithPrevPeriod`, `setPeriodBeginFieldsWithoutPrevPeriod`, `getUntilYear`, `createAtLocalCalCoords`, `pBegNoPeriodTZArray`, `createBracketingSegments`, `computeTZFields`, `julianUntilCoords`, `gregorianFromCoords`, `getMaxTZNameLength`.
 - **Arithmetic:** `max`, `min`, `power`, `uInt32Mult`.
 - **Earlier versions:** `offsetLocalCalCoords_old`, `offsetLocalCalCoordsDT_old`.
+
+---
+
+## Appendix B. C++ reference
+
+Everything is in the namespace `ultimate_datetime`.
+
+`options` is `Options()` with any of `.precision(unit, uncertainty)`, `.calendar(c)`, `.futureAdjust(f)`, `.occurrence(o)` and `.frame(f)`. It can be left out. A date and time in braces is a `Fields`, and the parts of a length in braces are its `Parts`.
+
+### Create a `UTCDatetime`
+
+| Use | What it does |
+|---|---|
+| `UTCDatetime({ 2019, 7, 23 }, options)` | Create from the year, month, day, hour, minute, second, nanosecond and attosecond |
+| `UTCDatetime::fromDayFraction(year, month, day, fraction, options)` | Create from a fraction of a day |
+| `UTCDatetime::fromSecondFraction(year, month, day, hour, minute, seconds, options)` | Create from seconds with a fraction |
+| `UTCDatetime(cal, options)` | Create from a `CalCoords`, as a time in UTC |
+| `UTCDatetime::fromTai(ticks, options)` | Create from a TAI count |
+| `UTCDatetime::fromTimePoint(t, options)` | Create from a `std::chrono::system_clock::time_point` |
+| `UTCDatetime::now(precision, uncertainty)` | The computer's clock |
+
+### Create a `LocalDatetime`
+
+| Use | What it does |
+|---|---|
+| `LocalDatetime({ 2019, 7, 23, 10 }, zone, options)` | Create from a date and time in a zone |
+| `u.toZone(zone, frame, calendar)` | Create from a `UTCDatetime` |
+| `LocalDatetime::now(zone, precision, uncertainty)` | The computer's clock |
+
+### Read a `UTCDatetime` or `LocalDatetime`
+
+| Use | What it does |
+|---|---|
+| `x.year()`, `x.month()`, `x.day()`, `x.hour()`, `x.minute()`, `x.second()`, `x.nanosecond()`, `x.attosecond()` | Date and time |
+| `x.precision()`, `x.uncertainty()`, `x.uncertaintySeconds()` | Precision, uncertainty in units of it, and uncertainty in seconds |
+| `x.futureAdjust()` | What adjusting keeps |
+| `x.tai()` | TAI count since the Big Bang |
+| `x.zone()`, `x.frame()` | Time zone and frame (`LocalDatetime`) |
+| `x.calendar()` | Calendar (`LocalDatetime`) |
+| `x.occurrence()` | Which of two repeated times it is (`LocalDatetime`) |
+| `x.daylightSavingMinutes()` | Minutes of daylight saving (`LocalDatetime`) |
+| `x.utcOffset()` | Difference from UTC (`LocalDatetime`) |
+
+### Convert a `UTCDatetime` or `LocalDatetime`
+
+| Use | What it does |
+|---|---|
+| `x.toZone(zone)`, `x.toZone(zone, frame)` | Another time zone |
+| `x.toFrame(frame)` | Another frame |
+| `x.toUtc()` | UTC |
+| `x.calCoords()` | The date and time without the zone |
+| `x.date()` | The date (`LocalDatetime`) |
+| `u.toTimePoint()` | A `std::chrono::system_clock::time_point` |
+| `x.adjust()` | Update a saved value |
+
+### `TAIRelDatetime`
+
+| Use | What it does |
+|---|---|
+| `TAIRelDatetime({ days, hours, ... }, precision, uncertainty)` | Create from days, hours, minutes, seconds, nanoseconds and attoseconds |
+| `TAIRelDatetime::days(n)`, `hours(n)`, `minutes(n)`, `seconds(n)`, `nanoseconds(n)` | Create from one whole number |
+| `TAIRelDatetime::fromSeconds(n, ...)`, `fromDays(n, ...)` | Create from seconds or days with a fraction |
+| `TAIRelDatetime::fromDuration(d)` | Create from a `std::chrono::duration` |
+| `r.toDuration()` | Convert to a `std::chrono::duration` |
+| `r.totalSeconds()` | Seconds, as a floating point number |
+| `r.isNegative()`, `r.wholeSeconds()`, `r.attosecondsOfSecond()` | The exact length |
+| `r.precision()`, `r.uncertainty()`, `r.uncertaintySeconds()` | Precision and uncertainty |
+| `r.abs()` | Absolute value |
+
+### `RelCalCoords`
+
+| Use | What it does |
+|---|---|
+| `RelCalCoords({ years, months, ... }, endOfMonth, precision, uncertainty)` | Create from years, months, days, hours, minutes, seconds, nanoseconds and attoseconds |
+| `RelCalCoords::ofYears(n)`, `ofMonths(n, endOfMonth)`, `ofDays(n)` | Create from one whole number |
+| `c.years()`, `c.months()`, `c.days()`, `c.hours()`, `c.minutes()`, `c.seconds()`, `c.nanoseconds()`, `c.attoseconds()`, `c.precision()`, `c.uncertainty()`, `c.endOfMonth()` | Read it |
+
+### `DateCoords` and `CalCoords`
+
+| Use | What it does |
+|---|---|
+| `DateCoords(year, month, day, calendar)` | Create a `DateCoords` |
+| `DateCoords::fromDayOfYear(year, day, calendar)` | Create from the day of the year |
+| `DateCoords::fromWeekdayRule(year, month, week, weekday, after, calendar)` | Create from a [weekday rule](#weekday-rules) |
+| `CalCoords({ 2019, 7, 23, 10 }, calendar)` | Create a `CalCoords` |
+| `d.year()`, `d.month()`, `d.day()`, `d.calendar()`, `d.dayOfWeek()`, `d.dayOfYear()` | Read a `DateCoords` |
+| `c.date()`, `c.calendar()` | Read a `CalCoords`: the same as a `UTCDatetime`, and |
+| `x.toCalendar(calendar)`, `x.toGregorian()`, `x.toJulian()` | The same day on another calendar |
+
+### `LocalCalCoordsDT` and `UTCOffset`
+
+| Use | What it does |
+|---|---|
+| `LocalCalCoordsDT({ 2019, 7, 23, 10 }, zone, options)`, `LocalCalCoordsDT(cal, zone, options)` | Create a `LocalCalCoordsDT` |
+| `x.toLocalCalCoords()`, `l.toLocalDatetime(precision, uncertainty)` | Convert to and from a `LocalDatetime` |
+| `UTCOffset(hours, minutes, seconds, hundredths, kind)` | Create a `UTCOffset`. The kinds are `u-s`, `s-w`, `u-w` and their opposites. |
+| `o.totalSeconds()`, `o.kind()` | Read a `UTCOffset` |
+
+### Uncertain numbers
+
+| Use | What it does |
+|---|---|
+| `UncertainDouble(value, precision, uncertainty)` | Create one |
+| `u.value()`, `u.precision()`, `u.uncertainty()`, `u.error()` | Read it. The error is the uncertainty as a number. |
+
+### Operators and comparisons
+
+The operators are `+`, `-`, `*`, `/`, `==`, `!=`, `<`, `<=`, `>`, `>=` and `<<` to a stream: see [Arithmetic](#7-arithmetic) and [What == means](#what--means).
+
+The 20 [comparisons](#8-comparisons) are used like `a.canEqual(b)`:
+
+`mustEqual`, `mayNotEqual`, `isEqualMidpoint`, `isNotEqualMidpoint`, `canEqual`, `cannotEqual`, `isEqualRange`, `isNotEqualRange`, `mustBeGreater`, `isGreaterMidpoint`, `canBeGreater`, `mustBeLess`, `isLessMidpoint`, `canBeLess`, `mustBeGreaterOrEqual`, `isGreaterOrEqualMidpoint`, `mayBeGreaterOrEqual`, `mustBeLessOrEqual`, `isLessOrEqualMidpoint`, `mayBeLessOrEqual`.
+
+### Names for numbers
+
+| Name | Values |
+|---|---|
+| `Precision` | `Exact`, `Gigayear`, `Megayear`, `Millennium`, `Century`, `Decade`, `Year`, `Month`, `Day`, `Hour`, `Minute`, `Second`, `Millisecond`, `Microsecond`, `Nanosecond`, `Picosecond`, `Femtosecond`, `Attosecond`, or a number such as `Precision(12)` |
+| `Calendar` | `Gregorian`, `Julian`, `Swedish`, `Britain`, `Russia`, `Greece`, or `Calendar(yyyymmdd)` |
+| `Frame` | `Universal`, `Standard`, `Wall` |
+| `Occurrence` | `None`, `First`, `Second` |
+| `FutureAdjust` | `None`, `KeepTime`, `KeepInstant` |
+| `EndOfMonth` | `LDOM`, `NDONM`, `Error` |
+| `Weekday` | `Sunday` to `Saturday`. `LastWeek` is the last week, in a weekday rule. |
+
+### Everything else
+
+| Use | What it does |
+|---|---|
+| `x.str()`, `u.str(calendar)` | Text. A `UTCDatetime` can be shown on any calendar. |
+| `x.native()` | The C structure, to save or to pass to the C library. To create a value from one, pass it to the constructor. |
+| `ByMidpoint()` | Compares two instants or uncertain numbers by midpoint, to sort |
+| `timeZones(olderNames)` | The names of the time zones |
+| `e.code()` | The [error code](#appendix-g-error-codes) of a `DatetimeError`. The names are in `ErrorCode`. |
+| `SkippedTimeError`, `RepeatedTimeError`, `DateRangeError` | Kinds of `DatetimeError` |
+
+---
+
+## Appendix C. C# reference
+
+Everything is in the namespace `UltimateDatetime`. In place of `...`, name any of the arguments in [Dates and times](#dates-and-times-2).
+
+### Create a `UTCDatetime`
+
+| Use | What it does |
+|---|---|
+| `new UTCDatetime(2019, 7, 23, ...)` | Create from the year, month, day, hour, minute, second, nanosecond and attosecond |
+| `UTCDatetime.FromDayFraction(year, month, day, fraction, ...)` | Create from a fraction of a day |
+| `UTCDatetime.FromSecondFraction(year, month, day, hour, minute, seconds, ...)` | Create from seconds with a fraction |
+| `new UTCDatetime(cal, ...)` | Create from a `CalCoords`, as a time in UTC |
+| `UTCDatetime.FromTai(attoseconds, ...)` | Create from a TAI count |
+| `UTCDatetime.FromDateTimeOffset(t, ...)` | Create from a `DateTimeOffset` |
+| `UTCDatetime.Now(precision, uncertainty)` | The computer's clock |
+
+### Create a `LocalDatetime`
+
+| Use | What it does |
+|---|---|
+| `new LocalDatetime(zone, 2019, 7, 23, 10, ...)` | Create from a date and time in a zone |
+| `u.ToZone(zone, frame, calendar)` | Create from a `UTCDatetime` |
+| `LocalDatetime.FromDateTime(zone, t, ...)` | Create from a `DateTime` |
+| `LocalDatetime.Now(zone, precision, uncertainty)` | The computer's clock |
+
+### Read a `UTCDatetime` or `LocalDatetime`
+
+| Use | What it does |
+|---|---|
+| `x.Year`, `x.Month`, `x.Day`, `x.Hour`, `x.Minute`, `x.Second`, `x.Nanosecond`, `x.Attosecond` | Date and time |
+| `x.Precision`, `x.Uncertainty`, `x.UncertaintySeconds` | Precision, uncertainty in units of it, and uncertainty in seconds |
+| `x.FutureAdjust` | What adjusting keeps |
+| `x.Tai` | TAI count since the Big Bang |
+| `x.Zone`, `x.Frame` | Time zone and frame (`LocalDatetime`) |
+| `x.Calendar` | Calendar (`LocalDatetime`) |
+| `x.Occurrence` | Which of two repeated times it is (`LocalDatetime`) |
+| `x.DaylightSavingMinutes` | Minutes of daylight saving (`LocalDatetime`) |
+| `x.UtcOffset` | Difference from UTC (`LocalDatetime`) |
+
+### Convert a `UTCDatetime` or `LocalDatetime`
+
+| Use | What it does |
+|---|---|
+| `x.ToZone(zone)`, `x.ToZone(zone, frame)` | Another time zone |
+| `x.ToFrame(frame)` | Another frame |
+| `x.ToUtc()` | UTC |
+| `x.CalCoords` | The date and time without the zone |
+| `x.Date` | The date (`LocalDatetime`) |
+| `x.ToDateTimeOffset()` | A `DateTimeOffset` |
+| `x.Adjust()` | Update a saved value |
+
+### `TAIRelDatetime`
+
+| Use | What it does |
+|---|---|
+| `new TAIRelDatetime(days, hours, ..., precision, uncertainty)` | Create from days, hours, minutes, seconds, nanoseconds and attoseconds |
+| `TAIRelDatetime.FromSeconds(n, ...)`, `FromDays(n, ...)` | Create from seconds or days with a fraction |
+| `TAIRelDatetime.FromAttoseconds(n, ...)` | Create from an exact number of attoseconds |
+| `TAIRelDatetime.FromTimeSpan(t, ...)` | Create from a `TimeSpan` |
+| `r.ToTimeSpan()` | Convert to a `TimeSpan` |
+| `r.TotalSeconds` | Seconds, as a floating point number |
+| `r.TotalAttoseconds` | The exact length |
+| `r.Precision`, `r.Uncertainty`, `r.UncertaintySeconds` | Precision and uncertainty |
+| `r.Abs()` | Absolute value |
+
+### `RelCalCoords`
+
+| Use | What it does |
+|---|---|
+| `new RelCalCoords(years, months, ..., endOfMonth, precision, uncertainty)` | Create from years, months, days, hours, minutes, seconds, nanoseconds and attoseconds |
+| `c.Years`, `c.Months`, `c.Days`, `c.Hours`, `c.Minutes`, `c.Seconds`, `c.Nanoseconds`, `c.Attoseconds`, `c.Precision`, `c.Uncertainty`, `c.EndOfMonth` | Read it |
+
+### `DateCoords` and `CalCoords`
+
+| Use | What it does |
+|---|---|
+| `new DateCoords(year, month, day, calendar)` | Create a `DateCoords` |
+| `DateCoords.FromDayOfYear(year, day, calendar)` | Create from the day of the year |
+| `DateCoords.FromWeekdayRule(year, month, week, weekday, after, calendar)` | Create from a [weekday rule](#weekday-rules) |
+| `new CalCoords(2019, 7, 23, 10, ..., calendar)` | Create a `CalCoords` |
+| `d.Year`, `d.Month`, `d.Day`, `d.Calendar`, `d.DayOfWeek`, `d.DayOfYear` | Read a `DateCoords` |
+| `c.Date`, `c.Calendar` | Read a `CalCoords`: the same as a `UTCDatetime`, and |
+| `x.ToCalendar(calendar)`, `x.ToGregorian()`, `x.ToJulian()` | The same day on another calendar |
+
+### `LocalCalCoordsDT` and `UTCOffset`
+
+| Use | What it does |
+|---|---|
+| `new LocalCalCoordsDT(zone, cal, occurrence, frame, futureAdjust)` | Create a `LocalCalCoordsDT` |
+| `x.ToLocalCalCoords()`, `l.ToLocalDatetime(precision, uncertainty)` | Convert to and from a `LocalDatetime` |
+| `new UTCOffset(hours, minutes, seconds, hundredths, kind)` | Create a `UTCOffset`. The kinds are `u-s`, `s-w`, `u-w` and their opposites. |
+| `o.TotalSeconds`, `o.Kind` | Read a `UTCOffset` |
+
+### Uncertain numbers
+
+| Use | What it does |
+|---|---|
+| `new UncertainDouble(value, precision, uncertainty)` | Create one |
+| `u.Value`, `u.Precision`, `u.Uncertainty`, `u.Error` | Read it. The error is the uncertainty as a number. |
+
+### Operators and comparisons
+
+The operators are `+`, `-`, `*`, `/`, `==`, `!=`, `<`, `<=`, `>` and `>=`: see [Arithmetic](#7-arithmetic) and [What == means](#what--means).
+
+The 20 [comparisons](#8-comparisons) are used like `a.CanEqual(b)`:
+
+`MustEqual`, `MayNotEqual`, `IsEqualMidpoint`, `IsNotEqualMidpoint`, `CanEqual`, `CannotEqual`, `IsEqualRange`, `IsNotEqualRange`, `MustBeGreater`, `IsGreaterMidpoint`, `CanBeGreater`, `MustBeLess`, `IsLessMidpoint`, `CanBeLess`, `MustBeGreaterOrEqual`, `IsGreaterOrEqualMidpoint`, `MayBeGreaterOrEqual`, `MustBeLessOrEqual`, `IsLessOrEqualMidpoint`, `MayBeLessOrEqual`.
+
+### Names for numbers
+
+| Name | Values |
+|---|---|
+| `Precision` | `Exact`, `Gigayear`, `Megayear`, `Millennium`, `Century`, `Decade`, `Year`, `Month`, `Day`, `Hour`, `Minute`, `Second`, `Millisecond`, `Microsecond`, `Nanosecond`, `Picosecond`, `Femtosecond`, `Attosecond`, or a number such as `(Precision)12` |
+| `Calendar` | `Gregorian`, `Julian`, `Swedish`, `Britain`, `Russia`, `Greece`, or `(Calendar)yyyymmdd` |
+| `Frame` | `Universal`, `Standard`, `Wall` |
+| `Occurrence` | `None`, `First`, `Second` |
+| `FutureAdjust` | `None`, `KeepTime`, `KeepInstant` |
+| `EndOfMonth` | `LDOM`, `NDONM`, `Error` |
+| `DayOfWeek` | From .NET: `Sunday` to `Saturday`. `DateCoords.LastWeek` is the last week, in a weekday rule. |
+
+### Everything else
+
+| Use | What it does |
+|---|---|
+| `x.ToString()`, `u.ToString(calendar)` | Text. A `UTCDatetime` can be shown on any calendar. |
+| `x.ToBytes()`, `LocalDatetime.FromBytes(bytes)` | Save and load. Every type has these except `UncertainDouble`, `UTCOffset` and `LocalCalCoordsDT`. |
+| `x.Equals(y)`, `x.GetHashCode()` | The same meaning as `==` |
+| `x.CompareTo(y)` | Compares by midpoint, for `Sort` and `OrderBy` |
+| `TimeZones.Names(olderNames)` | The names of the time zones |
+| `e.Code` | The [error code](#appendix-g-error-codes) of a `DatetimeException`, as an `ErrorCode` |
+| `SkippedTimeException`, `RepeatedTimeException`, `DateRangeException` | Kinds of `DatetimeException` |
+
+---
+
+## Appendix D. Julia reference
+
+### Constructors
+
+Square brackets mark arguments you can leave out, shown with their defaults.
+
+```julia
+UTCDatetime([gy=0, y=0, m=1, d=1, h=0, min=0, s=0, ns=0, as=0, dfrac=0.0, splusfrac=0.0, p=99, u=0, c=0, f=1])
+UTCDatetime(ticks::TAITicks; [p=99, u=0, f=1])
+UTCDatetime(x::LocalDatetime)
+
+LocalDatetime(month, day, year, zone, [frame=2]; [cal=0, gy=0, h=0, min=0, s=0, ns=0, as=0, p=99, u=0, ba=0, fa=1])
+LocalDatetime(x::UTCDatetime, zone, [frame=2]; [cal=0, fa=1])
+LocalDatetime(x::LocalCalCoordsDT; [p=99, u=0])
+
+LocalCalCoordsDT(month, day, year, zone, frame; [cal=0, gy=0, h=0, min=0, s=0, ns=0, as=0, ba=0, fa=2])
+LocalCalCoordsDT(x::LocalDatetime)
+
+DateCoords(month, day, year; [cal=0, gy=0])
+DateCoords(day_of_year, year; [cal=0, gy=0])
+DateCoords(year, month, week, weekday; [after=1, cal=0, gy=0])
+
+CalCoords(month, day, year; [cal=0, gy=0, h=0, min=0, s=0, ns=0, as=0])
+CalCoords(day_of_year, year; [the same])
+CalCoords(year, month, week, weekday; [after=1, the same])
+
+TAIRelDatetime([gd=0, d=0, h=0, m=0, s=0, ns=0, as=0, dfrac=0.0, splusfrac=0.0, isneg=false, p=99, u=0])
+RelCalCoords([gy=0, y=0, m=0, d=0, h=0, min=0, s=0, ns=0, as=0, isneg=false, p=99, u=0, eom=LDOM])
+
+UTCOffset([isneg=0, d=0, h=0, m=0, s=0, hnd=0, typ="u-s"])              # hnd is hundredths of a second
+UncertainFloat64(value; [p=0.0, u=0.0])
+
+TAITicks([gs=0, s=0, ns=0, as=0])                                       # gs is billions of seconds
+TAIRelTicks([gs=0, s=0, ns=0, as=0, isneg=false])
+```
+
+### Functions
+
+| Function | Purpose |
+|---|---|
+| `translate(x; [tz, f])` | Change the zone or frame of a `LocalDatetime` or `LocalCalCoordsDT`. What you leave out is unchanged. |
+| `translateToUniversal(x)` | Change a `LocalCalCoordsDT` to universal time |
+| `timeZoneName(x)` | The zone of a `LocalDatetime` |
+| `adjust(x)` | Update a saved `UTCDatetime` or `LocalDatetime` |
+| `asGregorian(x)`, `asJulian(x)`, `asCalendar(x, cal)` | Change the calendar of a `DateCoords` or `CalCoords` |
+| `showDatetime(m, d, y; ...)` | Format fields as text, without checking them. The frame `f` is a character: `'u'`, `'s'` or `'w'`. |
+| `string(x)`, `print(x)` | Format any of the types |
+| `abs(x)` | The absolute value of a `UTCOffset` |
+| `LDOM`, `NDONM`, `EOMError` | The end of month conventions |
+
+These are not exported, so write `UltimateDatetime.` before them:
+
+| Function | Purpose |
+|---|---|
+| `getNano(x)`, `getAtto(x)` | Nanoseconds and attoseconds of a `UTCDatetime` or `LocalDatetime` |
+| `dayOfYear(x)` | Day of the year of a `DateCoords` |
+| `showWithCalendar(x, UInt32(cal))` | Print a `UTCDatetime` on a calendar |
+| `checkDatetimeElements(; ...)` | The [error code](#appendix-g-error-codes) that these fields would give, or 0. It takes the arguments of `UTCDatetime`. |
+| `translateFromUniversal(x, zone, frame)` | Change a `LocalCalCoordsDT` from universal time |
+| `julianUntil(cal, zone_index, frame)`, `gregorianFrom(cal, zone_index, frame)` | When a zone's Julian dates end and Gregorian dates begin. These are for the library's own use. |
+
+### Operators
+
+| Operators | For |
+|---|---|
+| `+`, `-` | Dates and times, lengths of time, `RelCalCoords` and `UTCOffset`: see [Arithmetic](#7-arithmetic) |
+| `*`, `/` | `TAIRelDatetime` and `UncertainFloat64` |
+| `==`, `!=`, `<`, `<=`, `>`, `>=`, alone or with `′` or `″`, and `==‴`, `!=‴` | The 20 [comparisons](#8-comparisons), for `UTCDatetime`, `LocalDatetime` and `UncertainFloat64` |
+| `==`, `!=`, `<`, `<=`, `>`, `>=` | Ordinary comparisons, for the other types |
+
+---
+
+## Appendix E. Python reference
+
+In place of `...`, name any of the arguments in [Dates and times](#dates-and-times-4). `help(UTCDatetime)` also shows them.
+
+### Create a `UTCDatetime`
+
+| Use | What it does |
+|---|---|
+| `UTCDatetime(2019, 7, 23, ...)` | Create from the year, month, day, hour, minute, second, nanosecond and attosecond |
+| `UTCDatetime.from_day_fraction(year, month, day, fraction, ...)` | Create from a fraction of a day |
+| `UTCDatetime.from_second_fraction(year, month, day, hour, minute, seconds, ...)` | Create from seconds with a fraction |
+| `UTCDatetime.from_cal_coords(cal, ...)` | Create from a `CalCoords`, as a time in UTC |
+| `UTCDatetime.from_tai(attoseconds, ...)` | Create from a TAI count |
+| `UTCDatetime.from_datetime(t, ...)` | Create from a `datetime.datetime` |
+| `UTCDatetime.now(precision=..., uncertainty=...)` | The computer's clock |
+
+### Create a `LocalDatetime`
+
+| Use | What it does |
+|---|---|
+| `LocalDatetime(2019, 7, 23, 10, zone=zone, ...)` | Create from a date and time in a zone |
+| `u.to_zone(zone, frame=..., calendar=..., future_adjust=...)` | Create from a `UTCDatetime` |
+| `LocalDatetime.from_datetime(t, zone=zone, ...)` | Create from a `datetime.datetime` |
+| `LocalDatetime.now(zone, ...)` | The computer's clock |
+
+### Read a `UTCDatetime` or `LocalDatetime`
+
+| Use | What it does |
+|---|---|
+| `x.year`, `x.month`, `x.day`, `x.hour`, `x.minute`, `x.second`, `x.nanosecond`, `x.attosecond` | Date and time |
+| `x.precision`, `x.uncertainty`, `x.uncertainty_seconds()` | Precision, uncertainty in units of it, and uncertainty in seconds |
+| `x.future_adjust` | What adjusting keeps |
+| `x.tai` | TAI count since the Big Bang |
+| `x.zone`, `x.frame` | Time zone and frame (`LocalDatetime`) |
+| `x.calendar` | Calendar (`LocalDatetime`) |
+| `x.occurrence` | Which of two repeated times it is (`LocalDatetime`) |
+| `x.daylight_saving_minutes` | Minutes of daylight saving (`LocalDatetime`) |
+| `x.utc_offset` | Difference from UTC (`LocalDatetime`) |
+
+### Convert a `UTCDatetime` or `LocalDatetime`
+
+| Use | What it does |
+|---|---|
+| `x.to_zone(zone, frame=None)` | Another time zone |
+| `x.to_frame(frame)` | Another frame |
+| `x.to_utc()` | UTC |
+| `x.cal_coords` | The date and time without the zone |
+| `x.date` | The date (`LocalDatetime`) |
+| `x.to_datetime()` | A `datetime.datetime` |
+| `x.adjust()` | Update a saved value |
+
+### `TAIRelDatetime`
+
+| Use | What it does |
+|---|---|
+| `TAIRelDatetime(days, hours, ..., precision=..., uncertainty=...)` | Create from days, hours, minutes, seconds, nanoseconds and attoseconds |
+| `TAIRelDatetime.from_seconds(n, ...)`, `from_days(n, ...)` | Create from seconds or days with a fraction |
+| `TAIRelDatetime.from_timedelta(d, ...)` | Create from a `datetime.timedelta` |
+| `r.to_timedelta()` | Convert to a `datetime.timedelta` |
+| `r.total_seconds()` | Seconds, as a floating point number |
+| `r.total_attoseconds` | The exact length |
+| `r.precision`, `r.uncertainty`, `r.uncertainty_seconds()` | Precision and uncertainty |
+| `abs(r)` | Absolute value |
+
+### `RelCalCoords`
+
+| Use | What it does |
+|---|---|
+| `RelCalCoords(years, months, ..., precision=..., uncertainty=..., end_of_month=...)` | Create from years, months, days, hours, minutes, seconds, nanoseconds and attoseconds |
+| `c.years`, `c.months`, `c.days`, `c.hours`, `c.minutes`, `c.seconds`, `c.nanoseconds`, `c.attoseconds`, `c.precision`, `c.uncertainty`, `c.end_of_month` | Read it |
+
+### `DateCoords` and `CalCoords`
+
+| Use | What it does |
+|---|---|
+| `DateCoords(year, month, day, calendar=...)` | Create a `DateCoords` |
+| `DateCoords.from_day_of_year(year, day, calendar=...)` | Create from the day of the year |
+| `DateCoords.from_weekday_rule(year, month, week, weekday, after=1, calendar=...)` | Create from a [weekday rule](#weekday-rules) |
+| `DateCoords.from_date(d)` | Create from a `datetime.date` |
+| `CalCoords(2019, 7, 23, 10, ..., calendar=...)`, `CalCoords.from_date(date, hour, ...)` | Create a `CalCoords` |
+| `d.year`, `d.month`, `d.day`, `d.calendar`, `d.day_of_week`, `d.day_of_year` | Read a `DateCoords` |
+| `c.date`, `c.calendar` | Read a `CalCoords`: the same as a `UTCDatetime`, and |
+| `x.to_calendar(calendar)`, `x.to_gregorian()`, `x.to_julian()` | The same day on another calendar |
+| `d.to_date()` | Convert to a `datetime.date` |
+
+### `LocalCalCoordsDT` and `UTCOffset`
+
+| Use | What it does |
+|---|---|
+| `LocalCalCoordsDT(2019, 7, 23, 10, zone=zone, ...)`, `LocalCalCoordsDT.from_cal_coords(cal, zone=zone, ...)` | Create a `LocalCalCoordsDT` |
+| `x.to_local_cal_coords()`, `l.to_local_datetime(precision=..., uncertainty=...)` | Convert to and from a `LocalDatetime` |
+| `UTCOffset(hours, minutes, seconds, hundredths, kind=...)` | Create a `UTCOffset`. The kinds are `u-s`, `s-w`, `u-w` and their opposites. |
+| `o.total_seconds()`, `o.kind` | Read a `UTCOffset` |
+
+### Uncertain numbers
+
+| Use | What it does |
+|---|---|
+| `UncertainFloat(value, precision=..., uncertainty=...)` | Create one |
+| `u.value`, `u.precision`, `u.uncertainty`, `u.error` | Read it. The error is the uncertainty as a number. |
+
+### Operators and comparisons
+
+The operators are `+`, `-`, `*`, `/`, `==`, `!=`, `<`, `<=`, `>` and `>=`: see [Arithmetic](#7-arithmetic) and [What == means](#what--means).
+
+The 20 [comparisons](#8-comparisons) are used like `a.can_equal(b)`:
+
+`must_equal`, `may_not_equal`, `is_equal_midpoint`, `is_not_equal_midpoint`, `can_equal`, `cannot_equal`, `is_equal_range`, `is_not_equal_range`, `must_be_greater`, `is_greater_midpoint`, `can_be_greater`, `must_be_less`, `is_less_midpoint`, `can_be_less`, `must_be_greater_or_equal`, `is_greater_or_equal_midpoint`, `may_be_greater_or_equal`, `must_be_less_or_equal`, `is_less_or_equal_midpoint`, `may_be_less_or_equal`.
+
+### Names for numbers
+
+| Name | Values |
+|---|---|
+| `Precision` | `EXACT`, `GIGAYEAR`, `MEGAYEAR`, `MILLENNIUM`, `CENTURY`, `DECADE`, `YEAR`, `MONTH`, `DAY`, `HOUR`, `MINUTE`, `SECOND`, `MILLISECOND`, `MICROSECOND`, `NANOSECOND`, `PICOSECOND`, `FEMTOSECOND`, `ATTOSECOND`, or a number |
+| `Calendar` | `GREGORIAN`, `JULIAN`, `SWEDISH`, `BRITAIN`, `RUSSIA`, `GREECE`, or a number such as `17520902` |
+| `Frame` | `UNIVERSAL`, `STANDARD`, `WALL` |
+| `Occurrence` | `FIRST`, `SECOND` |
+| `FutureAdjust` | `KEEP_TIME`, `KEEP_INSTANT` |
+| `EndOfMonth` | `LDOM`, `NDONM`, `ERROR`. `LDOM` and `NDONM` can be used alone. |
+| `Weekday` | `SUNDAY` to `SATURDAY`. `LAST` is the last week, in a weekday rule. |
+
+### Everything else
+
+| Use | What it does |
+|---|---|
+| `str(x)`, `u.format(calendar)` | Text. A `UTCDatetime` can be shown on any calendar. |
+| `x.to_bytes()`, `LocalDatetime.from_bytes(data)` | Save and load. `pickle` works too. |
+| `x.sort_key` | Sorts by midpoint: `sorted(times, key=lambda t: t.sort_key)` |
+| `time_zones(older_names=False)` | The names of the time zones |
+| `error.code` | The [error code](#appendix-g-error-codes) of a `DatetimeError`, as an `ErrorCode` |
+| `SkippedTimeError`, `RepeatedTimeError`, `DateRangeError` | Kinds of `DatetimeError` |
+
+---
+
+## Appendix F. R reference
+
+Every function works on vectors. In place of `...`, name any of the arguments in [Dates and times](#dates-and-times-5).
+
+### Create a `utc_datetime`
+
+| Use | What it does |
+|---|---|
+| `utc_datetime(2019, 7, 23, ...)` | Create from the year, month, day, hour, minute, second, nanosecond and attosecond |
+| `utc_from_day_fraction(year, month, day, fraction, ...)` | Create from a fraction of a day |
+| `utc_from_second_fraction(year, month, day, hour, minute, second, ...)` | Create from seconds with a fraction |
+| `as_utc(cal, precision, uncertainty)` | Create from a `cal_coords`, as a time in UTC |
+| `as_utc(t, precision, uncertainty)` | Create from a `POSIXct` |
+| `utc_now(precision, uncertainty)` | The computer's clock |
+
+### Create a `local_datetime`
+
+| Use | What it does |
+|---|---|
+| `local_datetime(2019, 7, 23, 10, zone = zone, ...)` | Create from a date and time in a zone |
+| `to_zone(u, zone, frame, calendar)` | Create from a `utc_datetime` |
+| `local_now(zone, precision, uncertainty)` | The computer's clock |
+
+### Read a `utc_datetime` or `local_datetime`
+
+| Use | What it does |
+|---|---|
+| `x$year`, `x$month`, `x$day`, `x$hour`, `x$minute`, `x$second`, `x$nanosecond`, `x$attosecond` | Date and time |
+| `x$precision`, `x$uncertainty`, `x$uncertainty_seconds` | Precision, uncertainty in units of it, and uncertainty in seconds |
+| `x$future_adjust` | What adjusting keeps |
+| `x$tai_gigaseconds`, `x$tai_seconds`, `x$tai_nanoseconds`, `x$tai_attoseconds` | TAI count since the Big Bang |
+| `x$zone`, `x$frame` | Time zone and frame (`local_datetime`) |
+| `x$calendar` | Calendar (`local_datetime`) |
+| `x$occurrence` | Which of two repeated times it is (`local_datetime`) |
+| `x$daylight_saving_minutes` | Minutes of daylight saving (`local_datetime`) |
+| `utc_offset_of(x)` | Difference from UTC (`local_datetime`) |
+| `fields(x)` | Every field, as a data frame |
+
+### Convert a `utc_datetime` or `local_datetime`
+
+| Use | What it does |
+|---|---|
+| `to_zone(x, zone, frame)` | Another time zone |
+| `to_frame(x, frame)` | Another frame |
+| `as_utc(x)` | UTC |
+| `as_cal_coords(x)` | The date and time without the zone |
+| `as_date_coords(x)` | The date (`local_datetime`) |
+| `as.POSIXct(x)` | A `POSIXct` |
+| `adjust(x)` | Update a saved value |
+
+### `tai_rel_datetime`
+
+| Use | What it does |
+|---|---|
+| `tai_rel_datetime(days, hours, ..., precision, uncertainty)` | Create from days, hours, minutes, seconds, nanoseconds and attoseconds |
+| `rel_from_seconds(n, ...)`, `rel_from_days(n, ...)` | Create from seconds or days with a fraction |
+| `as_difftime(r)` | Convert to a `difftime` |
+| `r$total_seconds` | Seconds, as a floating point number |
+| `r$is_negative`, `r$gigaseconds`, `r$seconds`, `r$nanoseconds`, `r$attoseconds` | The exact length |
+| `r$precision`, `r$uncertainty`, `r$uncertainty_seconds` | Precision and uncertainty |
+| `abs(r)` | Absolute value |
+
+### `rel_cal_coords`
+
+| Use | What it does |
+|---|---|
+| `rel_cal_coords(years, months, ..., precision, uncertainty, end_of_month)` | Create from years, months, days, hours, minutes, seconds, nanoseconds and attoseconds |
+| `c$years`, `c$months`, `c$days`, `c$hours`, `c$minutes`, `c$seconds`, `c$nanoseconds`, `c$attoseconds`, `c$precision`, `c$uncertainty`, `c$end_of_month` | Read it |
+
+### `date_coords` and `cal_coords`
+
+| Use | What it does |
+|---|---|
+| `date_coords(year, month, day, calendar)` | Create a `date_coords` |
+| `date_from_day_of_year(year, day, calendar)` | Create from the day of the year |
+| `date_from_weekday_rule(year, month, week, weekday, after, calendar)` | Create from a [weekday rule](#weekday-rules) |
+| `as_date_coords(d)` | Create from a `Date` |
+| `cal_coords(2019, 7, 23, 10, ..., calendar)` | Create a `cal_coords` |
+| `d$year`, `d$month`, `d$day`, `d$calendar`, `d$day_of_week`, `d$day_of_year` | Read a `date_coords` |
+| `as_date_coords(c)`, `c$calendar` | Read a `cal_coords`: the same as a `utc_datetime`, and |
+| `to_calendar(x, calendar)`, `to_gregorian(x)`, `to_julian(x)` | The same day on another calendar |
+| `as.Date(d)` | Convert to a `Date` |
+
+### `local_cal_coords` and `utc_offset`
+
+| Use | What it does |
+|---|---|
+| `local_cal_coords(2019, 7, 23, 10, zone = zone, ...)` | Create a `local_cal_coords` |
+| `as_local_cal_coords(x)`, `as_local_datetime(l, precision, uncertainty)` | Convert to and from a `local_datetime` |
+| `utc_offset(hours, minutes, seconds, hundredths, kind)` | Create a `utc_offset`. The kinds are `u-s`, `s-w`, `u-w` and their opposites. |
+| `o$total_seconds` | Read a `utc_offset` |
+
+### Uncertain numbers
+
+| Use | What it does |
+|---|---|
+| `uncertain(value, precision, uncertainty)` | Create one |
+| `u$value`, `u$precision`, `u$uncertainty`, `u$error` | Read it. The error is the uncertainty as a number. |
+
+### Operators and comparisons
+
+The operators are `+`, `-`, `*`, `/`, `==`, `!=`, `<`, `<=`, `>` and `>=`: see [Arithmetic](#7-arithmetic) and [What == means](#what--means).
+
+The 20 [comparisons](#8-comparisons) are used like `can_equal(a, b)`:
+
+`must_equal`, `may_not_equal`, `is_equal_midpoint`, `is_not_equal_midpoint`, `can_equal`, `cannot_equal`, `is_equal_range`, `is_not_equal_range`, `must_be_greater`, `is_greater_midpoint`, `can_be_greater`, `must_be_less`, `is_less_midpoint`, `can_be_less`, `must_be_greater_or_equal`, `is_greater_or_equal_midpoint`, `may_be_greater_or_equal`, `must_be_less_or_equal`, `is_less_or_equal_midpoint`, `may_be_less_or_equal`.
+
+### Names for numbers
+
+| Argument | Values |
+|---|---|
+| `precision` | `"exact"`, `"gigayear"`, `"megayear"`, `"millennium"`, `"century"`, `"decade"`, `"year"`, `"month"`, `"day"`, `"hour"`, `"minute"`, `"second"`, `"millisecond"`, `"microsecond"`, `"nanosecond"`, `"picosecond"`, `"femtosecond"`, `"attosecond"`, or a number |
+| `calendar` | `"gregorian"`, `"julian"`, `"swedish"`, `"britain"`, `"russia"`, `"greece"`, or a number such as 17520902 |
+| `frame` | `"universal"`, `"standard"`, `"wall"` |
+| `future_adjust` | `"time"`, `"instant"` |
+| `end_of_month` | `"LDOM"`, `"NDONM"`, `"error"` |
+| `weekday`, `week` | `"sunday"` to `"saturday"`, or 0 to 6. The week is 1 to 5, or `"last"`. |
+
+### Everything else
+
+| Use | What it does |
+|---|---|
+| `format(x)`, `format(u, calendar = "julian")` | Text. A `utc_datetime` can be shown on any calendar. |
+| `sort(x)`, `order(x)`, `min(x)`, `max(x)`, `range(x)` | Use the midpoints |
+| `unique(x)`, `duplicated(x)`, `match(x, y)`, `x %in% y` | The same meaning as `==` |
+| `x[i]`, `x[i] <- y`, `c(x, y)`, `rep(x, n)`, `rev(x)`, `is.na(x)`, `head(x)`, `length(x)`, `data.frame(x)` | As for any vector |
+| `time_zones(older_names = FALSE)` | The names of the time zones |
+| `e$code` | The [error code](#appendix-g-error-codes) of a `datetime_error` |
+
+---
+
+## Appendix G. Error codes
+
+These are the same in every language. C, C++, C# and Python have names for them, and R gives the number.
+
+In C, they are the values of `taiInit`, `ldtInit`, `lccInit`, `ccInit`, `dateInit` and `timeInit`. More than one can be set.
+
+| Code | C name | Usual cause |
+|---|---|---|
+| `0x0001` | `NegativeTime` | Before the Big Bang |
+| `0x0002` | `TimeGtMax` | After the year 99,999,999,999 |
+| `0x0004` | `InvalidYear` | A year of a billion or more, or `gigayear` and `year` with different signs |
+| `0x0008` | `InvalidMonth` | Not 1 to 12 |
+| `0x0010` | `InvalidDayOfMonth` | No such day, or skipped by a calendar change |
+| `0x0020` | `InvalidCalendar` | Not 0, 1, 2 or a date from 15821004 to 41000228 |
+| `0x0040` | `HourMinSecGtMax` | Hour over 23, minute over 59 or second over 60 |
+| `0x0080` | `NanoGtMax` | 10⁹ or more nanoseconds |
+| `0x0100` | `AttoGtMax` | 10⁹ or more attoseconds |
+| `0x0200` | `NotALeapSecond` | Second 60 where there was no leap second |
+| `0x0400` | `InvalidPrecision` | A precision or uncertainty outside the [table](#the-numbers) |
+| `0x0800` | `InvalidFutureAdjust` | `futureAdjust` over 2, or 0 for a date after 2016 |
+| `0x1000` | `InvalidTimeZone` | The zone name is unknown or blank |
+| `0x2000` | `InvalidTimeFrame` | Not 0, 1 or 2 |
+| `0x4000` | `InvalidDatetime` | The clocks skipped this time |
+| `0x8000` | `MissingBOrA` | The time was repeated, and you didn't say which |
+
+For `relInit` and `rccInit`:
+
+| Code | C name | Usual cause |
+|---|---|---|
+| `0x01` | `RelTimeGtMax` | Longer than the whole range of dates, or a difference between invalid values |
+| `0x02` | `DaysGtMax` | 10⁹ or more days |
+| `0x04`, `0x08`, `0x10` | `HoursGtMax`, `MinutesGtMax`, `SecondsGtMax` | Over 23, 59 or 59 |
+| `0x20` | `NanosGtMax` | 10⁹ or more nanoseconds |
+| `0x40` | `AttosGtMax` | 10⁹ or more attoseconds |
+| `0x40` | `InvalidEndOfMonth` | For a `RelCalCoords`: not `LDOM`, `NDONM` or `EOMError` |
+| `0x80` | `InvalidRelPrecision` | A precision or uncertainty outside the table |
+
+For `uOffInit`: `0x01` `OffInvalidIsNegative`, `0x02` `OffDaysGtMax`, `0x04` `OffHoursGtMax`, `0x08` `OffMinutesGtMax`, `0x10` `OffSecondsGtMax`, `0x20` `OffHundredthsGtMax`, `0x40` `OffInvalidType`, and `0x80` `OffInvalidOperation`, for adding offsets that don't connect.

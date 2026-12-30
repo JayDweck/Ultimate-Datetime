@@ -1,7 +1,7 @@
 """Dates and times from the Big Bang to the year 100 billion, to a resolution of one attosecond,
 with precision, uncertainty, leap seconds, time zones and historical calendars.
 
-See MANUAL.md, chapter 16."""
+See MANUAL.md, chapter 15."""
 from ._core import (
     LAST, CalCoords, Calendar, DateCoords, DateRangeError, DatetimeError, EndOfMonth, ErrorCode, Frame, FutureAdjust,
     LocalCalCoordsDT, LocalDatetime, Occurrence, Precision, RelCalCoords, RepeatedTimeError, SkippedTimeError,

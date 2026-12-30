@@ -93,11 +93,6 @@ jobs:
         shell: bash
         run: dotnet run --project csharp/Tests -c Release
 
-      - name: Run the C++ and C# examples in the manual
-        timeout-minutes: 10
-        if: runner.os != 'Windows'
-        run: python codebase-analysis-docs/assets/check_manual.py
-
       - name: Install R (Linux)
         timeout-minutes: 10
         if: runner.os == 'Linux'
@@ -115,6 +110,12 @@ jobs:
           R CMD INSTALL --library="$R_LIBS" r > r.log 2>&1 || { tail -50 r.log; exit 1; }
           cd r/tests
           Rscript test.R
+
+      - name: Run the examples in the manual, for every language
+        timeout-minutes: 10
+        if: runner.os != 'Windows'
+        shell: bash
+        run: R_LIBS="$RUNNER_TEMP/rlib" python codebase-analysis-docs/assets/check_manual.py
 
       - uses: actions/upload-artifact@v7
         with:

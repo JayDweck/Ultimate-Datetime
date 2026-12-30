@@ -26,7 +26,7 @@ To use libraries from somewhere else, set `ULTIMATE_DATETIME_LIBRARY` to their f
 
 ## Documentation
 
-Chapter 16 of [MANUAL.md](../MANUAL.md) is about Python. The rest of the manual explains the ideas, which are the same in every language.
+Chapter 15 of [MANUAL.md](../MANUAL.md) is about Python. The rest of the manual explains the ideas, which are the same in every language.
 
 ## Test
 

@@ -9,7 +9,7 @@ var meet = new LocalDatetime("America/New_York", 2019, 7, 23, 10, precision: Pre
 Console.WriteLine(meet.ToZone("Asia/Kathmandu")); // 23-Jul-2019 19:45 ± 1 minute Asia/Kathmandu
 ```
 
-Chapter 18 of [MANUAL.md](../MANUAL.md) says how to use it. To run the tests:
+Chapter 13 of [MANUAL.md](../MANUAL.md) says how to use it. To run the tests:
 
 ```sh
 dotnet run --project csharp/Tests -c Release

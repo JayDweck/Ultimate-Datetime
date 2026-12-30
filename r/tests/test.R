@@ -208,35 +208,5 @@ text(c(u + v, u * v, u / v, 3 * u + 1, -u), paste(c("15", "50", "2.0", "31", "-1
 text(uncertain(0.1), "1.000 000 000 000 000 x 10\u207b\u00b9 \u00b1 2 x 10\u207b\u00b9\u2077")
 check(uncertain(3) == 3 && uncertain(1.5)$value == 1.5 && u > 7 && can_equal(u, 12) && u != 10 && as.numeric(u) == 10)
 
-# The examples in chapter 19 of the manual, if this is running in the project folder
-manual <- Sys.getenv("ULTIMATE_DATETIME_MANUAL", "../../MANUAL.md")
-if (file.exists(manual)) {
-  lines <- readLines(manual, encoding = "UTF-8", warn = FALSE)
-  chapter <- lines[seq(grep("^## 19\\. R$", lines), grep("^## Appendix A", lines) - 1L)]
-  starts <- grep("^```r$", chapter)
-  ends <- grep("^```$", chapter)
-  environment_ <- new.env()
-  shown <- 0L
-  for (s in starts) {
-    block <- chapter[seq(s + 1L, min(ends[ends > s]) - 1L)]
-    if (!any(startsWith(block, "> "))) next
-    source_ <- which(startsWith(block, "> "))
-    for (i in seq_along(source_)) {
-      until <- if (i < length(source_)) source_[i + 1L] - 1L else length(block)
-      wanted <- block[seq_len(until - source_[i]) + source_[i]]
-      got <- utils::capture.output(result <- tryCatch(withVisible(eval(parse(text = substring(block[source_[i]], 3), encoding = "UTF-8"), environment_)),
-        error = function(e) list(value = noquote(paste("Error:", conditionMessage(e))), visible = NA)))
-      if (is.na(result$visible)) got <- unclass(result$value)
-      else if (result$visible) got <- c(got, utils::capture.output(print(result$value)))
-      if (!identical(enc2utf8(got), wanted)) {
-        failed <- failed + 1L
-        cat("FAILED: the manual's", block[source_[i]], "gives", got, sep = "\n")
-      }
-      shown <- shown + 1L
-    }
-  }
-  check(shown > 30L)
-}
-
 cat(passed, "checks passed,", failed, "failed\n")
 if (failed > 0L) quit(status = 1)

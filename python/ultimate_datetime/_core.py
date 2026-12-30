@@ -1,4 +1,4 @@
-"""The public types.  See MANUAL.md, chapter 16."""
+"""The public types.  See MANUAL.md, chapter 15."""
 import ctypes
 import datetime as _dt
 import enum

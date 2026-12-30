@@ -10,7 +10,7 @@ meet <- local_datetime(2019, 7, 23, 10, zone = "America/New_York", precision = "
 to_zone(meet, "Asia/Kathmandu") # 23-Jul-2019 19:45 ± 1 minute Asia/Kathmandu
 ```
 
-Chapter 19 of [MANUAL.md](../MANUAL.md) says how to use it. To run the tests, install the package, then:
+Chapter 16 of [MANUAL.md](../MANUAL.md) says how to use it. To run the tests, install the package, then:
 
 ```sh
 cd r/tests

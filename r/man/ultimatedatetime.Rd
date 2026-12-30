@@ -57,7 +57,7 @@
 \title{Dates and Times with Uncertainty, Leap Seconds, Time Zones and Calendars}
 \description{
   Represents any instant from the Big Bang to the year 100 billion, to a resolution of one attosecond.
-  Chapter 19 of the manual, \url{https://github.com/JayDweck/Ultimate-Datetime/blob/master/MANUAL.md},
+  Chapter 16 of the manual, \url{https://github.com/JayDweck/Ultimate-Datetime/blob/master/MANUAL.md},
   describes this package, and the rest of the manual explains the ideas.
 }
 \section{Create values}{

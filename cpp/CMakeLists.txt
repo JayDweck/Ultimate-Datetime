@@ -3,7 +3,7 @@
 #   add_subdirectory(path/to/Ultimate-Datetime/cpp ultimate_datetime)
 #   target_link_libraries(myprogram PRIVATE ultimate_datetime)
 #
-# This also builds the C libraries.  On Windows, copy the DLLs next to your program: see MANUAL.md, chapter 17.
+# This also builds the C libraries.  On Windows, copy the DLLs next to your program: see MANUAL.md, chapter 12.
 cmake_minimum_required(VERSION 3.15)
 project(ultimate_datetime LANGUAGES C CXX)
 

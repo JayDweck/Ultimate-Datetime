@@ -14,7 +14,7 @@ int main()
 }
 ```
 
-Chapter 17 of [MANUAL.md](../MANUAL.md) says how to build a program and use it. To run the tests:
+Chapter 12 of [MANUAL.md](../MANUAL.md) says how to build a program and use it. To run the tests:
 
 ```sh
 cmake -S cpp -B build/cpp
