@@ -246,17 +246,19 @@ Time per operation on an Intel i7-11700, optimized build, for dates from 1975 to
 | Compare two `UTCDatetime` midpoints | 8 ns |
 | Create a `UTCDatetime`, or convert from ticks | 100-150 ns |
 | Compare with uncertainty | 170-200 ns |
-| Create or translate a `LocalDatetime` | 0.6-0.9 us (was 35-70 us) |
-| Add 1 month to a `LocalDatetime` | 1.7 us (was 110-120 us) |
+| Create or translate a `LocalDatetime` | 0.25-0.45 us (was 35-70 us) |
+| Add 1 month to a `LocalDatetime` | 0.8 us (was 110-120 us) |
 
 Calling from Julia adds about 10 ns (`assets/benchmark.jl`). `UltimateDT.jl` uses `ccall((:name, UDTPath), ...)`, which finds each function once. `UDTPath` and `LocPath` must stay constants. Looking the functions up with `Libdl.dlsym` in every call, as it did before, added 100-200 ns.
 
 Time zones use three tables in `LocalDatetime.c`:
 - `TimeZoneHash` finds a zone by name. It is built when the library loads.
 - `ConvertedCoords` holds the start and end of every period in standard and universal time. It is built when the library loads.
-- `SavedSegmentLists` holds the daylight saving segments of a zone for a year, from 1900 to 2099. Each is computed the first time it is needed, then kept. Threads can share it, as entries are added atomically and never changed. A zone needs roughly 50 KB for 100 years.
+- `SavedSegmentLists` holds the daylight saving segments of a zone for a year, from 1900 to 2099. Each is computed the first time it is needed, in all 3 frames of reference, then kept. Threads can share it, as entries are added atomically and never changed. A zone needs roughly 200 KB for 100 years.
 
-`compare_time_zone_versions.c` writes results that must not change between two builds. It gave the same output before and after this work for 3,960,000 cases in all 440 zones. `check_time_zone_threads.c` found no differences with 16 threads.
+The period and segment searches compare dates with `isBeforeCoords`, which requires both to be on the Gregorian calendar and in the same zone and frame. Use `isLessLDTLCC` anywhere else.
+
+`compare_time_zone_versions.c` writes results that must not change between two builds. It gave the same output before and after each step of this work for 3,960,000 cases in all 440 zones. `check_time_zone_threads.c` found no differences with 16 threads.
 
 ### Linux and macOS
 
