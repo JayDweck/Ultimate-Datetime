@@ -20,7 +20,7 @@ A C library with a Julia front end for representing any instant from the Big Ban
 | **Julia `UTCDatetime` constructor** | **Often returns wrong values (5.0)**; fix applied on `fix-date-conversions` |
 | Local time zones and local arithmetic | Fixed and updated to IANA 2026f; matches IANA's rules at every change checked |
 | 1961-1971 UTC | Approximate, up to about 0.93 s from USNO; improvement designed, not coded |
-| Packed `LocalDatetime` | Works in C and Julia; adjusting stored values after new leap seconds or zone rules is still to do (section 6) |
+| Packed `LocalDatetime` | Works in C and Julia, including adjusting stored values after new leap seconds or zone rules (section 6) |
 
 ## 2. What changed after the September 2018 zip
 
@@ -206,7 +206,7 @@ Run the test program from a folder containing `datetimetest.input`. It overwrite
 
 | Check | Original | With patch |
 |---|---|---|
-| Project suite | 691/691 | 749/749, with 58 tests added |
+| Project suite | 691/691 | 755/755, with 64 tests added |
 | Date to ticks, 1,880,047 dates | 0 wrong | 0 wrong |
 | Ticks to date, same dates | 36,459 wrong | 0 wrong |
 | Gregorian to Julian, 298,403 days, 1583-2399 | 1,845 wrong | 0 wrong |
@@ -230,7 +230,7 @@ The inline tests also passed in 5 runs with both patches together. A failing tes
 From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seconds. The local check exercises only conversion and return, not whether zone rules are right.
 
 **Why the suite misses these bugs.**
-- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. The branch adds 58 tests, including some for zone rules.
+- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. The branch adds 64 tests, including some for zone rules.
 - Line 668 of `datetimetest.input` is the 31 December bug. It is marked `Fail`, meaning "pass if the answer differs from 2436204". The library answers 2436582, the correct answer is 2436217, and both count as a pass. The working copy now expects 2436217, and `datetimetest.output` is updated to match.
 - The stored `timezoneperiods.output` is out of date, but only in "+/- 10 milliseconds" text that is no longer printed.
 
@@ -271,6 +271,7 @@ A 48-byte local date and time with its zone, precision, uncertainty and ticks.
 | `translateLocalDatetime` | Change its time zone or frame |
 | `asStringLocalDatetime`, `getLDTTimeZoneName`, `getLDTNanoSecond`, `getLDTAttosecond` | Read it |
 | `mustEqualLocalDatetimes` and 19 others | Compare, with the same meanings as for `UTCDatetime` |
+| `adjustLocalDatetime` | Update a stored value after the library changes |
 | `diffLocalDatetimes`, `addRelToLocalDatetime`, `subtractRelFromLocalDatetime` | Arithmetic with `TAIRelDatetime` |
 
 - **Permanent zone numbers.** The zone is stored as a number from `TZ Database/zone-numbers.txt`, so stored values still mean the same zone after the zone data changes. Never edit or remove a line in that file; the generator adds new zones at the end. If IANA merges a zone into another, its number refers to the replacement. 440 of 511 numbers are used.
@@ -282,7 +283,24 @@ A 48-byte local date and time with its zone, precision, uncertainty and ticks.
 
 Checked for all 440 zones around every clock change: 95,773 values and 383,092 roundings, with no errors. Comparisons and arithmetic were checked against separate calculations for 239,976 pairs in random zones, also with no errors.
 
-Still to do: adjusting stored values after new leap seconds or zone rules.
+#### Stored values
+
+After adding a leap second or new zone data, call `adjustLocalDatetime` (Julia: `adjust`) once for each stored value. If its local time and ticks still agree, neither changes. If not, `futureAdjust` decides:
+
+| futureAdjust | Kept | Example |
+|---|---|---|
+| 1 | Local time; the ticks change | A 10:00 meeting stays at 10:00 |
+| 2 | Ticks; the local time changes | An eclipse stays at the same instant |
+| 0 | Local time | Corrected zone history; no other change is expected |
+
+- A kept time that the clocks now skip moves later by the size of the jump, e.g. 02:30 to 03:30.
+- A kept time that is now repeated uses the occurrence it had, or the first if it was not repeated before.
+- `futureAdjust` is not reset, so the value can be adjusted again after the next update.
+- Adjust before converting or comparing. Those use the ticks, so an unadjusted value with `futureAdjust` 1 gives the old instant.
+- Rounding is not repeated. If a day began at 01:00 because the clocks skipped midnight, and new rules restore midnight, it still begins at 01:00.
+- `UTCDatetime` has no equivalent for `futureAdjust` 2. For 1, `calcTicks` recalculates the ticks.
+
+Checked with two builds: the current library saved 307,808 values, and a copy with a leap second in June 2027 and six changed rules or zones adjusted them. Compared with a separate calculation, 0 were wrong, including 592 skipped and 527 repeated times. Adjusting 287,328 values from 1840 to 2044 with no change to the library left all of them the same.
 
 ## 7. Before changing the code
 
@@ -299,7 +317,6 @@ Still to do: adjusting stored values after new leap seconds or zone rules.
 3. Decide whether 5.22 matters.
 4. Update the time zone data when IANA makes a release that matters to you (section 6).
 5. Decide whether to finish the 1961-1971 design.
-6. Write the adjustment of stored `LocalDatetime` values (section 6).
 
 ## 9. Limits
 
@@ -310,4 +327,4 @@ The 32-bit tick build and macOS/Linux builds were not tried. Formatting, uncerta
 - `architecture.mmd`, `local-to-ticks.mmd`: diagram sources
 - `suggested-fixes.patch`: fixes 5.1 to 5.4 and the dormant sign bug; apply with `git apply`
 - `julia-calendar-type.patch`: fix for 5.0; apply with `git apply`
-- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`: the checks above. Compile from the repository root and link the first two libraries
+- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`: the checks above. For the last three, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries
