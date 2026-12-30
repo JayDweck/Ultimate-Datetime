@@ -19,7 +19,7 @@ A C library with a Julia front end for representing any instant from the Big Ban
 | Leap seconds with a fraction | Fixed in July 2019; all 27 confirmed |
 | **Julia `UTCDatetime` constructor** | **Often returns wrong values (5.0)**; fix applied on `fix-date-conversions` |
 | Local time zones and local arithmetic | Fixed and updated to IANA 2026f; matches IANA's rules at every change checked |
-| 1961-1971 UTC | Approximate, up to about 0.93 s from USNO; improvement designed, not coded |
+| 1961-1971 UTC | Exact USNO formula, including the jumps (5.12) |
 | Packed `LocalDatetime` | Works in C and Julia, including adjusting stored values after new leap seconds or zone rules (section 6) |
 
 ## 2. What changed after the September 2018 zip
@@ -85,7 +85,7 @@ flowchart TD
   B -->|"repeated hour, no flag"| E2["MissingBOrA 0x8000"]
   B --> C["translateFrame: wall to standard to universal"]
   C --> D["createUTCDatetime: validate, convert to Gregorian, round to precision"]
-  D --> F["calcTicks: elapsed seconds, 1958-1971 drift, leap seconds"]
+  D --> F["calcTicks: elapsed seconds, 1958-1971 drift and jumps, leap seconds"]
   F --> G["TAITicks"]
   G --> H["deriveUTCDatetime: ticks back to a date"]
 ```
@@ -180,9 +180,18 @@ The generator now adds explicit 1 January entries for the first two; the rest is
 
 ### 1961-1971
 
-**5.12 UTC in this period is approximate (confirmed).** The library uses a smooth drift. Real UTC had rate changes and small steps. At 18 dates checked against the USNO TAI-UTC formula, the library matched at 1 Jan 1961 and 31 Dec 1971 but was up to 0.93 s high between (1 Jan 1964).
+**5.12 (fixed) UTC in this period was approximate.** The library used a smooth drift that was up to 0.93 s from real UTC. It now uses the USNO TAI-UTC formula for each of the 13 periods (`EarlyUTCPeriods` in `UltimateDatetime.c`), following `USNO Tai - UTC 2.xlsx`, `Negative Jump Algorithm.docx` and `Negative Jump Detailed Cases.xlsx`.
 
-`Negative Jump Algorithm.docx` and `Negative Jump Detailed Cases.xlsx` (Sept 2019) design the replacement. No code for it exists here, and the document still has open questions, including subtraction of durations.
+- **Drift** is continuous within each second, as in the spreadsheet. 1958-1960 is unchanged: it still adds 15 ns at the end of each second.
+- **Forward jumps** (7 of 0.1 s, and 0.107758 s at the start of 1972). A TAI time inside one becomes the UTC time just after it.
+- **Backward jumps** on 1 Aug 1961 (0.05 s) and 1 Feb 1968 (0.1 s). Two UTC times share each TAI time. For example, 31 Jul 1961 23:59:59.97 and 1 Aug 00:00:00.02.
+  - The seconds field of a `UTCDatetime`, and bit 30 of `tzFields` in a `LocalDatetime`, record which one it is. Use `getUTCNanosecond(utc)`, not `getNanosecond(utc.tai)`.
+  - `deriveUTCDatetime`, which has only ticks, returns the time after the jump. `deriveUTCDatetimeNearJump` allows either.
+  - Differences follow the "third approach" table: if one time is in the ambiguous region and the other is across the jump, the jump is ignored. Comparisons use the same correction, so a later UTC time is always greater.
+  - Sums follow the matching table. A time from outside the region stays on its own side of the jump. So for A before the region and C just after the jump, `A + (C - A)` is later than C by the size of the jump. The design cannot avoid this, because two results need the same duration.
+- **Values saved by earlier versions** for 1961-1971 have the old ticks, and `adjust` does not correct them. Create them again.
+
+Checked with 240,000 times, half close to the jumps: all were within 1 attosecond of a separate calculation using exact fractions. Round trips, order, opposite signs, time zones and local arithmetic had no errors in 240,000 pairs. About 4% of sums hit the case above.
 
 ### Interface and portability
 
@@ -206,7 +215,7 @@ Run the test program from a folder containing `datetimetest.input`. It overwrite
 
 | Check | Original | With patch |
 |---|---|---|
-| Project suite | 691/691 | 770/770, with 79 tests added |
+| Project suite | 691/691 | 776/776, with 85 tests added |
 | Date to ticks, 1,880,047 dates | 0 wrong | 0 wrong |
 | Ticks to date, same dates | 36,459 wrong | 0 wrong |
 | Gregorian to Julian, 298,403 days, 1583-2399 | 1,845 wrong | 0 wrong |
@@ -230,7 +239,7 @@ The inline tests also passed in 5 runs with both patches together. A failing tes
 From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seconds. The local check exercises only conversion and return, not whether zone rules are right.
 
 **Why the suite misses these bugs.**
-- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. The branch adds 79 tests, including some for zone rules.
+- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. The branch adds 85 tests, including some for zone rules.
 - Line 668 of `datetimetest.input` is the 31 December bug. It is marked `Fail`, meaning "pass if the answer differs from 2436204". The library answers 2436582, the correct answer is 2436217, and both count as a pass. The working copy now expects 2436217, and `datetimetest.output` is updated to match.
 - The stored `timezoneperiods.output` is out of date, but only in "+/- 10 milliseconds" text that is no longer printed.
 
@@ -339,7 +348,6 @@ Checked with random values from the Big Bang to the year 87 billion on 6 calenda
 2. Add tests for the dates in section 5, then for zones and local arithmetic.
 3. Decide whether 5.22 matters.
 4. Update the time zone data when IANA makes a release that matters to you (section 6).
-5. Decide whether to finish the 1961-1971 design.
 
 ## 9. Limits
 
@@ -350,4 +358,4 @@ The 32-bit tick build and macOS/Linux builds were not tried. Formatting, uncerta
 - `architecture.mmd`, `local-to-ticks.mmd`: diagram sources
 - `suggested-fixes.patch`: fixes 5.1 to 5.4 and the dormant sign bug; apply with `git apply`
 - `julia-calendar-type.patch`: fix for 5.0; apply with `git apply`
-- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`, `check_adjust_utc_save.c`, `check_adjust_utc_load.c`, `check_adjust_utc_expected.py`, `check_relcal.c`, `check_relcal_expected.py`, `check_relcal_datetimes.c`: the checks above. For each set of three `adjust` checks, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries
+- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`, `check_adjust_utc_save.c`, `check_adjust_utc_load.c`, `check_adjust_utc_expected.py`, `check_relcal.c`, `check_relcal_expected.py`, `check_relcal_datetimes.c`, `check_early_utc.c`, `check_early_utc_expected.py`: the checks above. For each set of three `adjust` checks, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries
