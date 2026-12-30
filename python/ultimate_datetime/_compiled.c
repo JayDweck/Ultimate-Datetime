@@ -54,7 +54,16 @@ static PyObject * newReference(PyObject * object) { Py_INCREF(object); return ob
 	F(int, isLessRelDatetimes, (TAIRelDatetime, TAIRelDatetime)) \
 	F(LocalDatetime, createLocalDatetimeFromUTCDatetime, (UTCDatetime, const char *, uint8_t, uint32_t, uint8_t)) \
 	F(LocalDatetime, translateLocalDatetime, (LocalDatetime, const char *, uint8_t)) \
-	F(UTCDatetime, createUTCDatetimeFromLocalDatetime, (LocalDatetime))
+	F(UTCDatetime, createUTCDatetimeFromLocalDatetime, (LocalDatetime)) \
+	F(UTCDatetime, createUTCDatetimeFromDayFrac, (int8_t, int32_t, uint8_t, uint8_t, double, int8_t, int8_t, uint32_t, uint8_t)) \
+	F(UTCDatetime, createUTCDatetimeFromSecondFrac, (int8_t, int32_t, uint8_t, uint8_t, uint8_t, uint8_t, double, int8_t, int8_t, uint32_t, uint8_t)) \
+	F(TAIRelDatetime, createTAIRelDatetimeFromDayFrac, (double, int8_t, int8_t)) \
+	F(TAIRelDatetime, createTAIRelDatetimeFromSecondFrac, (double, int8_t, int8_t)) \
+	F(UTCDatetime, adjustUTCDatetime, (UTCDatetime)) \
+	F(LocalDatetime, adjustLocalDatetime, (LocalDatetime)) \
+	F(RelCalCoords, negateRelCalCoords, (RelCalCoords)) \
+	F(UncertainDouble, divideUncertainDoubles, (UncertainDouble, UncertainDouble)) \
+	F(double, secondsUncertainty, (int8_t, int8_t, int8_t))
 #define COMPARISONS(F) \
 	F(mustEqual) F(mayNotEqual) F(isEqualMidpoint) F(isNotEqualMidpoint) F(canEqual) F(cannotEqual) F(isEqualRange) \
 	F(isNotEqualRange) F(mustBeGreater) F(mayBeLessOrEqual) F(isGreaterMidpoint) F(isLessOrEqualMidpoint) F(canBeGreater) \
@@ -591,6 +600,125 @@ static PyObject * getZone(Value * v)
 	return v->kind == LOCAL ? PyUnicode_FromString(c_getLDTTimeZoneName(v->c.local)) : NOT_HANDLED;
 }
 
+/* Loops over arrays ----------------------------------------------------------------------------------------------- */
+
+/* Each calls a C function for every element.  arrays.py calls these, and converts the arguments to the types here. */
+typedef void (*Loop)(char * out, char * const * in, const Py_ssize_t * step, Py_ssize_t count);
+#define A(type, i) (*(const type *)(in[i] + step[i] * k))
+#define TEXT(i) (in[i] + step[i] * k)
+#define DATE_4 A(int8_t, 0), A(int32_t, 1), A(uint8_t, 2), A(uint8_t, 3)
+#define TIME_5(i) A(uint8_t, i), A(uint8_t, i + 1), A(uint8_t, i + 2), A(uint32_t, i + 3), A(uint32_t, i + 4)
+#define PRECISION_2(i) A(int8_t, i), A(int8_t, i + 1)
+#define LOOPS(L) \
+	L(createUTCDatetime, UTCDatetime, 13, (DATE_4, TIME_5(4), PRECISION_2(9), A(uint32_t, 11), A(uint8_t, 12))) \
+	L(createUTCDatetimeFromDayFrac, UTCDatetime, 9, (DATE_4, A(double, 4), PRECISION_2(5), A(uint32_t, 7), A(uint8_t, 8))) \
+	L(createUTCDatetimeFromSecondFrac, UTCDatetime, 11, (DATE_4, A(uint8_t, 4), A(uint8_t, 5), A(double, 6), PRECISION_2(7), A(uint32_t, 9), \
+		A(uint8_t, 10))) \
+	L(createLocalDatetime, LocalDatetime, 16, (DATE_4, TIME_5(4), PRECISION_2(9), A(uint32_t, 11), TEXT(12), A(uint8_t, 13), A(uint8_t, 14), \
+		A(uint8_t, 15))) \
+	L(createTAIRelDatetime, TAIRelDatetime, 10, (A(uint16_t, 0), A(uint32_t, 1), TIME_5(2), A(int, 7), PRECISION_2(8))) \
+	L(createTAIRelDatetimeFromDayFrac, TAIRelDatetime, 3, (A(double, 0), PRECISION_2(1))) \
+	L(createTAIRelDatetimeFromSecondFrac, TAIRelDatetime, 3, (A(double, 0), PRECISION_2(1))) \
+	L(createRelCalCoords, RelCalCoords, 13, (A(uint8_t, 0), A(uint32_t, 1), A(uint32_t, 2), A(uint32_t, 3), A(uint32_t, 4), A(uint32_t, 5), \
+		A(uint32_t, 6), A(uint32_t, 7), A(uint32_t, 8), A(uint8_t, 9), PRECISION_2(10), A(uint8_t, 12))) \
+	L(createUncertainDouble, UncertainDouble, 3, (A(double, 0), A(double, 1), A(double, 2))) \
+	L(createLocalDatetimeFromUTCDatetime, LocalDatetime, 5, (A(UTCDatetime, 0), TEXT(1), A(uint8_t, 2), A(uint32_t, 3), A(uint8_t, 4))) \
+	L(translateLocalDatetime, LocalDatetime, 3, (A(LocalDatetime, 0), TEXT(1), A(uint8_t, 2))) \
+	L(createUTCDatetimeFromLocalDatetime, UTCDatetime, 1, (A(LocalDatetime, 0))) \
+	L(adjustUTCDatetime, UTCDatetime, 1, (A(UTCDatetime, 0))) \
+	L(adjustLocalDatetime, LocalDatetime, 1, (A(LocalDatetime, 0))) \
+	L(getUTCNanosecond, uint32_t, 1, (A(UTCDatetime, 0))) \
+	L(getUTCAttosecond, uint32_t, 1, (A(UTCDatetime, 0))) \
+	L(getLDTNanoSecond, uint32_t, 1, (A(LocalDatetime, 0))) \
+	L(getLDTAttosecond, uint32_t, 1, (A(LocalDatetime, 0))) \
+	L(diffUTCDatetimes, TAIRelDatetime, 2, (A(UTCDatetime, 0), A(UTCDatetime, 1))) \
+	L(addRelToUTCDatetime, UTCDatetime, 3, (A(UTCDatetime, 0), A(TAIRelDatetime, 1), A(uint8_t, 2))) \
+	L(subtractRelFromUTCDatetime, UTCDatetime, 3, (A(UTCDatetime, 0), A(TAIRelDatetime, 1), A(uint8_t, 2))) \
+	L(addRelCalToUTCDatetime, UTCDatetime, 3, (A(UTCDatetime, 0), A(RelCalCoords, 1), A(uint8_t, 2))) \
+	L(subtractRelCalFromUTCDatetime, UTCDatetime, 3, (A(UTCDatetime, 0), A(RelCalCoords, 1), A(uint8_t, 2))) \
+	L(addRelToLocalDatetime, LocalDatetime, 3, (A(LocalDatetime, 0), A(TAIRelDatetime, 1), A(uint8_t, 2))) \
+	L(subtractRelFromLocalDatetime, LocalDatetime, 3, (A(LocalDatetime, 0), A(TAIRelDatetime, 1), A(uint8_t, 2))) \
+	L(addRelCalToLocalDatetime, LocalDatetime, 3, (A(LocalDatetime, 0), A(RelCalCoords, 1), A(uint8_t, 2))) \
+	L(subtractRelCalFromLocalDatetime, LocalDatetime, 3, (A(LocalDatetime, 0), A(RelCalCoords, 1), A(uint8_t, 2))) \
+	L(addRelDatetimes, TAIRelDatetime, 2, (A(TAIRelDatetime, 0), A(TAIRelDatetime, 1))) \
+	L(subtractRelDatetimes, TAIRelDatetime, 2, (A(TAIRelDatetime, 0), A(TAIRelDatetime, 1))) \
+	L(negateRelDatetime, TAIRelDatetime, 1, (A(TAIRelDatetime, 0))) \
+	L(negateRelCalCoords, RelCalCoords, 1, (A(RelCalCoords, 0))) \
+	L(intMultRelDatetime, TAIRelDatetime, 2, (A(int32_t, 0), A(TAIRelDatetime, 1))) \
+	L(doubleMultRelDatetime, TAIRelDatetime, 2, (A(UncertainDouble, 0), A(TAIRelDatetime, 1))) \
+	L(divideUncertainDoubles, UncertainDouble, 2, (A(UncertainDouble, 0), A(UncertainDouble, 1))) \
+	L(doubleSecondsRelDatetime, double, 1, (A(TAIRelDatetime, 0))) \
+	L(secondsUncertainty, double, 3, (A(int8_t, 0), A(int8_t, 1), A(int8_t, 2))) \
+	L(isLessRelDatetimes, int, 2, (A(TAIRelDatetime, 0), A(TAIRelDatetime, 1)))
+#define L(name, result, arguments, call) \
+	static void loop_##name(char * out, char * const * in, const Py_ssize_t * step, Py_ssize_t count) \
+	{ \
+		Py_ssize_t k; \
+		for (k = 0; k < count; k++) ((result *)out)[k] = c_##name call; \
+	}
+LOOPS(L)
+#undef L
+#define F(name) \
+	static void loop_##name(char * out, char * const * in, const Py_ssize_t * step, Py_ssize_t count) \
+	{ \
+		Py_ssize_t k; \
+		for (k = 0; k < count; k++) ((int *)out)[k] = c_##name##UTCDatetimes(A(UTCDatetime, 0), A(UTCDatetime, 1)); \
+	}
+COMPARISONS(F)
+#undef F
+#define MOST_ARGUMENTS 16
+static const struct { const char * name; Loop loop; int arguments; size_t size; } loops[] = {
+#define L(name, result, arguments, call) { #name, loop_##name, arguments, sizeof(result) },
+	LOOPS(L)
+#undef L
+#define F(name) { #name "UTCDatetimes", loop_##name, 2, sizeof(int) },
+	COMPARISONS(F)
+#undef F
+};
+
+static PyObject * loop(PyObject * module, PyObject * args)
+{
+	/* loop(name, result, argument, ...): the arguments are arrays with the length of the result, or 1 */
+	Py_buffer buffers[1 + MOST_ARGUMENTS];
+	char * in[MOST_ARGUMENTS] = { NULL };
+	Py_ssize_t step[MOST_ARGUMENTS] = { 0 }, count, length;
+	int i, used = 0, arguments = (int)PyTuple_GET_SIZE(args) - 2, good = 0;
+	size_t j;
+	const char * name = arguments < 1 ? NULL : PyUnicode_AsUTF8(PyTuple_GET_ITEM(args, 0));
+	(void)module;
+	if (name == NULL) return PyErr_Occurred() ? NULL : PyErr_Format(PyExc_TypeError, "loop needs a name, a result and arguments");
+	for (j = 0; j < sizeof(loops) / sizeof(loops[0]); j++) if (strcmp(loops[j].name, name) == 0) break;
+	if (j == sizeof(loops) / sizeof(loops[0])) return PyErr_Format(PyExc_LookupError, "There is no compiled loop for %s", name);
+	if (arguments != loops[j].arguments) return PyErr_Format(PyExc_TypeError, "%s has %d arguments", name, loops[j].arguments);
+	for (i = 0; i <= arguments; i++, used++)
+		if (PyObject_GetBuffer(PyTuple_GET_ITEM(args, i + 1), &buffers[i], i == 0 ? PyBUF_CONTIG : PyBUF_CONTIG_RO) < 0) goto done;
+	if (buffers[0].itemsize != (Py_ssize_t)loops[j].size)
+	{
+		PyErr_Format(PyExc_ValueError, "The result does not match %s", name);
+		goto done;
+	}
+	count = buffers[0].len / buffers[0].itemsize;
+	for (i = 0; i < arguments; i++)
+	{
+		length = buffers[i + 1].len / buffers[i + 1].itemsize;
+		if (length != 1 && length != count)
+		{
+			PyErr_Format(PyExc_ValueError, "The arrays have different lengths");
+			goto done;
+		}
+		in[i] = (char *)buffers[i + 1].buf;
+		step[i] = length == 1 ? 0 : buffers[i + 1].itemsize;
+	}
+	Py_BEGIN_ALLOW_THREADS
+	loops[j].loop((char *)buffers[0].buf, in, step, count);
+	Py_END_ALLOW_THREADS
+	good = 1;
+done:
+	for (i = 0; i < used; i++) PyBuffer_Release(&buffers[i]);
+	if (good) Py_RETURN_NONE;
+	return NULL;
+}
+
 /* The module ------------------------------------------------------------------------------------------------------ */
 
 static const struct { const char * name; FastFunction function; } functions[] = {
@@ -703,6 +831,7 @@ static PyMethodDef moduleMethods[] = {
 	{ "create", create, METH_VARARGS, NULL },
 	{ "function", replaceFunction, METH_VARARGS, NULL },
 	{ "property", replaceProperty, METH_VARARGS, NULL },
+	{ "loop", loop, METH_VARARGS, NULL },
 	{ NULL, NULL, 0, NULL }
 };
 static struct PyModuleDef moduleDefinition = { PyModuleDef_HEAD_INIT, "_compiled", NULL, -1, moduleMethods, NULL, NULL, NULL, NULL };

@@ -422,6 +422,15 @@ Checked with random values from the Big Bang to the year 87 billion on 6 calenda
 - A change to how a function in `_core.py` behaves must also be made in `_compiled.c`, if it is there. `tests/test_implementations.py` compares the two with random arguments, including wrong ones. Set `SAME_ANSWERS_COUNT` and `SAME_ANSWERS_SEED` for a longer run.
 - It takes the structures from the C headers, and does not link with the libraries: `_native.py` gives it the addresses of the functions.
 
+`arrays.py` has NumPy arrays of four of the types. NumPy is optional, and only this file imports it.
+
+- Each array holds the C structures in `data`, a NumPy structured array. `_apply()` calls one C function for every element: with `loop()` in `_compiled.c`, or in Python with `ctypes`. A new function needs a line in `LOOPS` in `_compiled.c`.
+- `loop()` releases Python's lock, so `_apply()` divides arrays of 20,000 or more between up to 8 threads. Most of the time is in the C library, so threads make most of the difference.
+- The functions that convert arguments, such as `_date()`, match those with the same names in `_core.py`. A change to one must be made in both.
+- The errors are those of `_core.py`, with the positions of the elements added.
+- `argsort()` sorts by TAI, then uses the midpoint comparison from 1960 to 1972, when UTC was set back several times.
+- `tests/test_arrays.py` compares every operation with the same one on single values.
+
 ### C++, C# and R
 
 All follow the design of the Python package.

@@ -25,7 +25,7 @@ jobs:
         run: |
           export CFLAGS="-g -fno-omit-frame-pointer -fsanitize=address,undefined,float-cast-overflow -fsanitize-recover=address"
           sh build.sh
-          python -m pip install ./python tzdata
+          python -m pip install ./python tzdata numpy
       - name: Run random operations
         env:
           PYTHONMALLOC: malloc
@@ -38,6 +38,9 @@ jobs:
             for seed in 1 2; do
               ULTIMATE_DATETIME_IMPLEMENTATION=$implementation python -X faulthandler python/tests/same_answers.py 3000 $seed > output.txt 2> errors.txt || result=1
               echo "$implementation, seed $seed: $(wc -l < output.txt) results"
+              SAME_ANSWERS_SEED=$seed ULTIMATE_DATETIME_NUMPY=required ULTIMATE_DATETIME_IMPLEMENTATION=$implementation python -X faulthandler python/tests/test_arrays.py 2> arrays.txt || { result=1; tail -n 40 arrays.txt; }
+              echo "Arrays: $(tail -n 1 arrays.txt)"
+              cat arrays.txt >> errors.txt
               if grep -qE "runtime error|AddressSanitizer|Fatal" errors.txt; then
                 result=1
                 tail -n 2 output.txt
@@ -112,6 +115,8 @@ jobs:
         shell: bash
         run: |
           python -m pip install ./python tzdata
+          python -m pip install --only-binary :all: numpy
+          export ULTIMATE_DATETIME_NUMPY=required
           # The compiled extension, which must have been built, then ctypes
           ULTIMATE_DATETIME_IMPLEMENTATION=compiled python -m unittest discover -v python/tests
           ULTIMATE_DATETIME_IMPLEMENTATION=ctypes python -m unittest discover python/tests

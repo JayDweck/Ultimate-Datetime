@@ -130,6 +130,8 @@ meet = LocalDatetime(2019, 7, 23, 10, zone="America/New_York", precision=Precisi
 print(meet.to_zone("Asia/Kathmandu"))     # 23-Jul-2019 19:45 ± 1 minute Asia/Kathmandu
 ```
 
+For many dates at once, `ultimate_datetime.arrays` works on [whole NumPy arrays](MANUAL.md#numpy-arrays).
+
 ## Using it from C++, C# and R
 
 | Language | What to use | How |

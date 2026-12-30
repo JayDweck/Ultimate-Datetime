@@ -24,6 +24,19 @@ This copies the libraries into the installed package. If there is a C compiler, 
 
 To use libraries from somewhere else, set `ULTIMATE_DATETIME_LIBRARY` to their folder.
 
+## NumPy arrays
+
+`ultimate_datetime.arrays` works on whole arrays of dates and times. It needs NumPy, which the rest of the package does not.
+
+```python
+import numpy as np
+from ultimate_datetime import RelCalCoords
+from ultimate_datetime.arrays import UTCDatetimeArray
+
+times = UTCDatetimeArray.from_datetime64(np.array(["2019-01-31", "2020-01-31"], "M8[D]"))
+print((times + RelCalCoords(months=1)).day)    # [28 29]
+```
+
 ## Documentation
 
 Chapter 15 of [MANUAL.md](../MANUAL.md) is about Python. The rest of the manual explains the ideas, which are the same in every language.
@@ -35,4 +48,4 @@ cd python
 python -m unittest discover tests
 ```
 
-`test_implementations.py` checks that the two versions give the same results for thousands of random operations.
+`test_implementations.py` checks that the two versions give the same results for thousands of random operations. `test_arrays.py` checks that arrays give the same results as single values, and is skipped without NumPy.

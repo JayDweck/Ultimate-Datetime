@@ -5,7 +5,7 @@ language lists every public function, and that the links work.
     python check_manual.py C Python            Check some languages: C, C++, C#, Julia, Python or R
     python check_manual.py --update [...]      Put what the examples print in the manual
 
-Build the C libraries first, and install the R package.  This needs Python 3.9 or later, a C and a C++ compiler (gcc, or
+Build the C libraries first, and install the R package.  This needs Python 3.9 or later with NumPy, a C and a C++ compiler (gcc, or
 set CC and CXX), dotnet, julia and Rscript.
 
 The examples are in the chapter for each language:
@@ -231,11 +231,14 @@ def public_names(language):
     if language == "Python":
         find_python_package()
         import ultimate_datetime
-        names = set(ultimate_datetime.__all__)
-        for name in ultimate_datetime.__all__:
-            value = getattr(ultimate_datetime, name)
-            if isinstance(value, type) and hasattr(value, "_struct"):
-                names |= {member for member in dir(value) if not member.startswith("_")}
+        import ultimate_datetime.arrays
+        names = set()
+        for module in (ultimate_datetime, ultimate_datetime.arrays):
+            names |= set(module.__all__)
+            for name in module.__all__:
+                value = getattr(module, name)
+                if isinstance(value, type) and (hasattr(value, "_struct") or hasattr(value, "_dtype")):
+                    names |= {member for member in dir(value) if not member.startswith("_")}
         return names
     return set(re.findall(r"export\((\w+)\)", read("r", "NAMESPACE")))
 
