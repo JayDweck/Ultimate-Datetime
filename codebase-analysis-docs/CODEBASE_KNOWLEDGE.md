@@ -249,6 +249,8 @@ Time per operation on an Intel i7-11700, optimized build, for dates from 1975 to
 | Create or translate a `LocalDatetime` | 0.6-0.9 us (was 35-70 us) |
 | Add 1 month to a `LocalDatetime` | 1.7 us (was 110-120 us) |
 
+Calling from Julia adds about 10 ns (`assets/benchmark.jl`). `UltimateDT.jl` uses `ccall((:name, UDTPath), ...)`, which finds each function once. `UDTPath` and `LocPath` must stay constants. Looking the functions up with `Libdl.dlsym` in every call, as it did before, added 100-200 ns.
+
 Time zones use three tables in `LocalDatetime.c`:
 - `TimeZoneHash` finds a zone by name. It is built when the library loads.
 - `ConvertedCoords` holds the start and end of every period in standard and universal time. It is built when the library loads.
@@ -401,4 +403,4 @@ The 32-bit tick build was not tried, and nothing was run on macOS. Formatting, u
 - `architecture.mmd`, `local-to-ticks.mmd`: diagram sources
 - `suggested-fixes.patch`: fixes 5.1 to 5.4 and the dormant sign bug; apply with `git apply`
 - `julia-calendar-type.patch`: fix for 5.0; apply with `git apply`
-- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`, `check_adjust_utc_save.c`, `check_adjust_utc_load.c`, `check_adjust_utc_expected.py`, `check_relcal.c`, `check_relcal_expected.py`, `check_relcal_datetimes.c`, `check_early_utc.c`, `check_early_utc_expected.py`, `check_early_atomic.c`, `check_early_atomic_expected.py`, `check_far_calendars.c`, `compare_time_zone_versions.c`, `check_time_zone_threads.c`, `benchmark.c`: the checks above. For each set of three `adjust` checks, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries
+- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`, `check_adjust_utc_save.c`, `check_adjust_utc_load.c`, `check_adjust_utc_expected.py`, `check_relcal.c`, `check_relcal_expected.py`, `check_relcal_datetimes.c`, `check_early_utc.c`, `check_early_utc_expected.py`, `check_early_atomic.c`, `check_early_atomic_expected.py`, `check_far_calendars.c`, `compare_time_zone_versions.c`, `check_time_zone_threads.c`, `benchmark.c`, `benchmark.jl`: the checks above. For each set of three `adjust` checks, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries
