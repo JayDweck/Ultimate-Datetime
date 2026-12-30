@@ -15,7 +15,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     name: ${{ matrix.name }}, Julia ${{ matrix.julia }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -30,14 +30,17 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Build and run the C tests (Linux and macOS)
+        timeout-minutes: 10
         if: runner.os != 'Windows'
         run: sh build.sh test
 
       - name: Run the calendar, time zone and thread checks (Linux and macOS)
+        timeout-minutes: 10
         if: runner.os != 'Windows'
         run: sh codebase-analysis-docs/assets/run_checks.sh results/checks.txt
 
       - name: Build, then run the C tests and the checks (Windows)
+        timeout-minutes: 15
         if: runner.os == 'Windows'
         shell: cmd
         run: codebase-analysis-docs\assets\test_windows.bat results/checks.txt
@@ -47,14 +50,17 @@ jobs:
           version: ${{ matrix.julia }}
 
       - name: Install the Julia packages
+        timeout-minutes: 10
         shell: bash
         run: julia -e 'using Pkg; Pkg.add(["Nullables", "UnicodePlots"])'
 
       - name: Run the Julia tests
+        timeout-minutes: 10
         shell: bash
         run: julia "Julia Integration/UltimateDT.jl"
 
       - name: Run the JuliaCon demonstration
+        timeout-minutes: 10
         shell: bash
         run: julia "Julia Integration/JuliaCon 2019 Demonstration.jl" < /dev/null
 
@@ -64,12 +70,14 @@ jobs:
           python-version: ${{ matrix.julia == '1.10' && '3.9' || '3.x' }}
 
       - name: Install the Python package and run its tests
+        timeout-minutes: 10
         shell: bash
         run: |
           python -m pip install ./python tzdata
           python -m unittest discover -v python/tests
 
       - name: Build and run the C++ tests
+        timeout-minutes: 10
         shell: bash
         run: |
           cmake -S cpp -B build/cpp -DCMAKE_BUILD_TYPE=Release
@@ -81,14 +89,17 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Run the C# tests
+        timeout-minutes: 10
         shell: bash
         run: dotnet run --project csharp/Tests -c Release
 
       - name: Run the C++ and C# examples in the manual
+        timeout-minutes: 10
         if: runner.os != 'Windows'
         run: python codebase-analysis-docs/assets/check_manual.py
 
       - name: Install R (Linux)
+        timeout-minutes: 10
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends r-base-dev
 
@@ -96,6 +107,7 @@ jobs:
         if: runner.os != 'Linux'
 
       - name: Install the R package and run its tests
+        timeout-minutes: 10
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/rlib"
@@ -118,6 +130,7 @@ jobs:
         with:
           path: results
       - name: Compare the results with those from Windows
+        timeout-minutes: 10
         run: |
           status=0
           for f in results/*/checks.txt; do
