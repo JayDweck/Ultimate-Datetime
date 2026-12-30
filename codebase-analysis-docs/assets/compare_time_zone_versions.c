@@ -10,7 +10,8 @@ int main(int c,char**v){int part=atoi(v[1]),z,i,j;FILE*f=fopen(v[2],"w");long n=
    if(i%3==1){static const int M[]={3,4,9,10,11,2};m=M[rnd(6)];hr=rnd(5);mi=rnd(60);y=1900+rnd(140);}
    l=createLocalCalCoordsDT(0,y,(uint8_t)m,(uint8_t)d,(uint8_t)hr,(uint8_t)mi,0,5,0,cal,tz,(uint8_t)fr,(uint8_t)b,1);hl(l);n++;
    u=createUTCDatetimeFromLocalCalCoordsDT(l,99,0);h(u.taiInit);if(!u.taiInit){h(u.tai.seconds);h(u.tai.attoseconds);}
-   u=createUTCDatetime(0,y,(uint8_t)m,(uint8_t)d,(uint8_t)hr,(uint8_t)mi,0,5,0,99,0,0,1);k=createLocalCalCoordsDTFromUTCDatetime(u,tz,(uint8_t)fr,cal,1);hl(k);hl(translateLocalCalCoordsDT(l,TimeZones[rnd(numTimeZones)][0],(uint8_t)rnd(3)));hl(translateToUniversal(l));
+   u=createUTCDatetime(0,y,(uint8_t)m,(uint8_t)d,(uint8_t)hr,(uint8_t)mi,0,5,0,99,0,0,1);k=createLocalCalCoordsDTFromUTCDatetime(u,tz,(uint8_t)fr,cal,1);hl(k);{uint8_t nf=(uint8_t)rnd(3);const char*nz=TimeZones[rnd(numTimeZones)][0]; /* separate, since compilers differ in the order they evaluate arguments */
+    hl(translateLocalCalCoordsDT(l,nz,nf));}hl(translateToUniversal(l));
    a=createLocalDatetimeFromLocalCalCoordsDT(l,(int8_t)(i%4==0?3:99),0);h(a.ldtInit);if(!a.ldtInit){h(a.tzFields);h(a.tai.seconds);h(a.hour);h(a.dayOfMonth);hl(createLocalCalCoordsDTFromLocalDatetime(a));}}
   fprintf(f,"%d %s %016llx\n",z,TimeZones[z][0],(unsigned long long)H);}
  fclose(f);printf("%ld\n",n);return 0;}

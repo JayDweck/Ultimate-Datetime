@@ -35,8 +35,15 @@ if [ "${1:-}" = "test" ]; then
 	mkdir -p build/test
 	cp "Ultimate Datetime/"*.input build/test/
 	cd build/test
-	"../Ultimate Datetime Test" < /dev/null | tail -1
-	echo
-	grep "^FAILED" datetimetest.output || echo "$(grep -c "^PASSED" datetimetest.output) tests passed"
-	! grep -q "^FAILED" datetimetest.output
+	rm -f ./*.output
+	"../Ultimate Datetime Test" < /dev/null > log.txt || { echo "The test program stopped with exit code $?"; exit 1; }
+	if grep "^FAILED" datetimetest.output; then exit 1; fi
+	# Comparing with the stored results also finds tests that did not run
+	for f in datetimetest.output timezoneperiods.output; do
+		diff "../../Ultimate Datetime/$f" $f || {
+			echo "$f differs from the stored copy in the Ultimate Datetime folder.  If you added or changed tests, update that copy."
+			exit 1
+		}
+	done
+	echo "$(grep -c "^PASSED" datetimetest.output) tests passed"
 fi

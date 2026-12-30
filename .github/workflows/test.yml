@@ -1,0 +1,81 @@
+# Build and test on Windows, Linux and macOS after every push, and for pull requests from forks
+name: Test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # The push has already tested a pull request from a branch of this repository
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    name: ${{ matrix.name }}, Julia ${{ matrix.julia }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows x64, os: windows-2022, julia: '1' }
+          - { name: Linux x64, os: ubuntu-24.04, julia: '1' }
+          - { name: Linux x64, os: ubuntu-24.04, julia: '1.10' }
+          - { name: Linux ARM, os: ubuntu-24.04-arm, julia: '1' }
+          - { name: macOS Apple silicon, os: macos-26, julia: '1' }
+          - { name: macOS Intel, os: macos-26-intel, julia: '1' }
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and run the C tests (Linux and macOS)
+        if: runner.os != 'Windows'
+        run: sh build.sh test
+
+      - name: Run the calendar, time zone and thread checks (Linux and macOS)
+        if: runner.os != 'Windows'
+        run: sh codebase-analysis-docs/assets/run_checks.sh results/checks.txt
+
+      - name: Build, then run the C tests and the checks (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: codebase-analysis-docs\assets\test_windows.bat results/checks.txt
+
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: ${{ matrix.julia }}
+
+      - name: Install the Julia packages
+        shell: bash
+        run: julia -e 'using Pkg; Pkg.add(["Nullables", "UnicodePlots"])'
+
+      - name: Run the Julia tests
+        shell: bash
+        run: julia "Julia Integration/UltimateDT.jl"
+
+      - name: Run the JuliaCon demonstration
+        shell: bash
+        run: julia "Julia Integration/JuliaCon 2019 Demonstration.jl" < /dev/null
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: checks-${{ matrix.os }}-julia-${{ matrix.julia }}
+          path: results/checks.txt
+
+  compare:
+    name: Same results on every platform
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: results
+      - name: Compare the results with those from Windows
+        run: |
+          status=0
+          for f in results/*/checks.txt; do
+            echo "$f"
+            diff results/checks-windows-2022-julia-1/checks.txt "$f" || status=1
+          done
+          exit $status
