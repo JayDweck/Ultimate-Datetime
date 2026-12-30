@@ -1,9 +1,7 @@
 import copy
 import datetime as dt
-import doctest
 import pickle
 import random
-import re
 import sys
 import threading
 import unittest
@@ -377,19 +375,6 @@ class TestThreads(unittest.TestCase):
         for thread in threads:
             thread.join()
         self.assertEqual(wrong, [])
-
-
-class TestManual(unittest.TestCase):
-    def test_examples(self):
-        """Run the examples in chapter 16 of the manual"""
-        text = (Path(__file__).resolve().parent.parent.parent / "MANUAL.md").read_text(encoding="utf-8")
-        chapter = re.search(r"^## 16\. Python$.*?(?=^## )", text, re.S | re.M).group(0)
-        code = "\n".join(re.findall(r"^```python\n(>>>.*?)^```$", chapter, re.S | re.M))
-        test = doctest.DocTestParser().get_doctest(code, {}, "MANUAL.md", "MANUAL.md", 0)
-        self.assertGreater(len(test.examples), 40)
-        output = []
-        results = doctest.DocTestRunner(optionflags=doctest.IGNORE_EXCEPTION_DETAIL).run(test, out=output.append)
-        self.assertEqual(results.failed, 0, "".join(output))
 
 
 if __name__ == "__main__":

@@ -134,11 +134,11 @@ print(meet.to_zone("Asia/Kathmandu"))     # 23-Jul-2019 19:45 ± 1 minute Asia/K
 
 | Language | What to use | How |
 |---|---|---|
-| C++17 | [cpp/ultimate_datetime.hpp](cpp/README.md) | [Chapter 17](MANUAL.md#17-c) |
-| C# and other .NET languages | [csharp/UltimateDatetime](csharp/README.md) | [Chapter 18](MANUAL.md#18-c) |
-| R | [r/](r/README.md): `install.packages("./r", repos = NULL, type = "source")` | [Chapter 19](MANUAL.md#19-r) |
+| C++17 | [cpp/ultimate_datetime.hpp](cpp/README.md) | [Chapter 12](MANUAL.md#12-c) |
+| C# and other .NET languages | [csharp/UltimateDatetime](csharp/README.md) | [Chapter 13](MANUAL.md#13-c) |
+| R | [r/](r/README.md): `install.packages("./r", repos = NULL, type = "source")` | [Chapter 16](MANUAL.md#16-r) |
 
-In these three and in [Python](MANUAL.md#16-python), `==` means the same value, and the uncertain comparisons are functions, such as `a.can_equal(b)`.
+In these three and in [Python](MANUAL.md#15-python), `==` means the same value, and the uncertain comparisons are functions, such as `a.can_equal(b)`.
 
 ## Main types
 
@@ -159,7 +159,7 @@ In these three and in [Python](MANUAL.md#16-python), `==` means the same value, 
 
 ## More information
 
-- [MANUAL.md](MANUAL.md): the user manual, for every language
+- [MANUAL.md](MANUAL.md): the user manual: the ideas, a chapter for each language, and every function
 - `codebase-analysis-docs/CODEBASE_KNOWLEDGE.md`: how the code works, how it was checked, and how to update the time zones
 - `UltimateDatetimeDLL/UltimateDatetime.h`: the history of UTC and TAI, and the design
 - `Documents/`: design notes and the JuliaCon 2019 presentation

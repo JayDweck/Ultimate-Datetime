@@ -1,4 +1,4 @@
-// Ultimate Datetime for C++17 and later.  See MANUAL.md, chapter 17.
+// Ultimate Datetime for C++17 and later.  See MANUAL.md, chapter 12.
 //
 // This header is all that a program needs to include.  Link with the C libraries, UltimateDatetimeDLL and
 // LocalDatetimeDLL.  It does not include the C headers, so none of their macros are defined.

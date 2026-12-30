@@ -412,9 +412,15 @@ as.data.frame.ultimate_datetime <- function(x, row.names = NULL, optional = FALS
 
 raised <- function(text) {
   # Use superscripts for powers of 10, and the plus or minus sign
-  parts <- gregexpr("\\^-?[0-9]+", text)
-  regmatches(text, parts) <- lapply(regmatches(text, parts), function(p)
-    chartr("-0123456789", "\u207b\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079", sub("^\\^(-?)0*([0-9]+)$", "\\1\\2", p)))
+  # Few values have a power, and changing them is slow, so only change those
+  powers <- grepl("^", text, fixed = TRUE)
+  if (any(powers)) {
+    changed <- text[powers]
+    parts <- gregexpr("\\^-?[0-9]+", changed)
+    regmatches(changed, parts) <- lapply(regmatches(changed, parts), function(p)
+      chartr("-0123456789", "\u207b\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079", sub("^\\^(-?)0*([0-9]+)$", "\\1\\2", p)))
+    text[powers] <- changed
+  }
   gsub("+/-", "\u00b1", text, fixed = TRUE)
 }
 format.ultimate_datetime <- function(x, calendar = "gregorian", ...) {
