@@ -326,6 +326,12 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 64  # The usual 5 can be too few for a browser
+    stop_at = None
+
+
 def open_window(address):
     """Use Edge or Chrome to show the page in its own window, or else the usual browser"""
     folders = [os.environ.get(name, "") for name in ("ProgramFiles(x86)", "ProgramFiles", "LocalAppData")]
@@ -346,8 +352,7 @@ def main():
     parser.add_argument("--serve", action="store_true", help="do not open a window")
     options = parser.parse_args()
     VERSIONS = load_versions()
-    server = ThreadingHTTPServer(("127.0.0.1", options.port), Handler)
-    server.daemon_threads, server.stop_at = True, None
+    server = Server(("127.0.0.1", options.port), Handler)
     address = "http://127.0.0.1:%d/" % server.server_address[1]
     print("The demonstration is at %s\nIt stops when you close its window, or press Ctrl+C here." % address, flush=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()

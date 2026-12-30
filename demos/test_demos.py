@@ -162,7 +162,7 @@ def check_page(browser, demo, page):
     if problem:
         return problem.group(1)
     if 'data-ready="%s"' % page not in html:
-        return "the page did not finish"
+        return "the page did not finish: " + re.sub(r"\s+", " ", re.sub(r"<style.*?</style>|<[^>]*>", " ", html, flags=re.S))[:300]
     return "a value is missing" if re.search(r">[^<]*\b(undefined|NaN)\b", html.split("<main")[1]) else None
 
 
@@ -200,6 +200,11 @@ def main():
             assert len(events) == len(TEXT["events"]) and now[8] == "Asia/Tokyo" and abs(now[0] - time.gmtime().tm_year) <= 1
             assert [round(e["years"]) for e in events[:3]] == [round(e["years"]) for e in demos[0].ask("timeline")["events"][:3]]
             assert [(e["text"], e["tai"]) for e in events] == [(e["text"], e["tai"]) for e in demos[0].ask("timeline")["events"]]
+            for name in ("index.html", "style.css", "app.js", "text.json"):
+                with urllib.request.urlopen(demo.address + name.replace("index.html", ""), timeout=60) as reply:
+                    if reply.read() != (HERE / "web" / name).read_bytes():
+                        failures += 1
+                        print("%s sent a different %s" % (demo.language, name))
             assert len(demo.ask("tour")["steps"]) == STEPS and "error" in demo.ask("now", zone="Nowhere")
         browser = find_browser()
         if browser is None:
@@ -214,6 +219,11 @@ def main():
                         failures += 1
                         print("%s, page %s: %s" % (demo.language, page, problem))
             print("%d pages opened, and all of their buttons pressed" % len(checks))
+        for demo in demos:
+            if demo.process.poll() is not None:
+                failures += 1
+                demo.log.seek(0)
+                print("%s stopped with the code %#x:\n%s" % (demo.language, demo.process.returncode & 0xFFFFFFFF, demo.log.read().decode("utf-8", "replace")))
     finally:
         for demo in demos:
             demo.stop()

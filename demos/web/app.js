@@ -35,7 +35,10 @@ async function ask(name, parameters = {}) {
   let answer;
   waiting++;
   try {
-    answer = await (await fetch(`api/${name}?${query}`)).json();
+    // Try again before giving up, in case the program was busy
+    const get = async () => (await fetch(`api/${name}?${query}`)).json();
+    const pause = () => new Promise(resolve => setTimeout(resolve, 300));
+    answer = await get().catch(() => pause().then(get)).catch(() => pause().then(get));
   } catch (error) {
     show("The program has stopped.  Start it again to continue.");
     throw error;
