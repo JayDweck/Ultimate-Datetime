@@ -202,6 +202,7 @@ Checked with 240,000 times, half close to the jumps: all were within 1 attosecon
 - **5.14 (fixed: `offsetCalCoords` added, `Base.abs` imported)** `UltimateDT.jl:1049` calls `offsetCalCoords`, which the DLL does not export, so `CalCoords + UTCOffset` fails (confirmed). It is the only missing function. `abs(UTCOffset)` also fails, because the module does not import `Base.abs` (confirmed).
 - **5.15 (fixed)** Julia files had hard-coded paths. `UltimateDT.jl` now looks for the libraries in its own project folder first: on Windows, `x64/Release`, or `x64/Debug` if it is newer or the only one; on Linux and macOS, `build`. The demo loads the `UltimateDT.jl` beside it. The code still depends on the `Nullables` package, and there is no `Project.toml`.
 - **5.16 (fixed)** The Linux and macOS build did not compile: `__attribute__` was misspelled in an invalid declaration, and `strcpy_s` and `strnlen_s` only exist on Windows. There was also no build file for Linux.
+- **5.29 (fixed)** `sprintfDays` told `sprintf_s` that its 19-byte buffer had 20 bytes. The text always fit, so results were right, but Ubuntu and macOS check the size and stopped the program whenever a `TAIRelDatetime` was formatted. Found by the first run on GitHub.
 - **5.17 (fixed)** The Visual Studio solution maps the x64 **Release** configuration to **Debug**, so a Release build produces Debug DLLs (from reading).
 
 ## 6. Building and testing
@@ -270,7 +271,7 @@ To run the Windows part on your own computer, close any Julia session that uses 
 
 On Linux or macOS, run `sh build.sh test`, then `sh codebase-analysis-docs/assets/run_checks.sh build/checks.txt`.
 
-On 2026-12-30 the Windows steps passed on a local computer: 791 C tests, all 7 check programs, 358 Julia tests and the demo. The workflow itself had not yet run on GitHub.
+On 2026-12-30 the Windows steps passed on a local computer: 791 C tests, all 7 check programs, 358 Julia tests and the demo. The first run on GitHub passed on Windows and found defect 5.29 on Linux and macOS.
 
 ### Linux and macOS
 
