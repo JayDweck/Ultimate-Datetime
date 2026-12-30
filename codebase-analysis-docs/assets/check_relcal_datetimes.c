@@ -6,7 +6,7 @@ static CalCoords ucc(UTCDatetime u){return createCalCoords(u.gigayear,u.year,u.m
 int main(int c,char**v){long i,n=atol(v[2]),U=0,ue=0,ub=0,urev=0,lp=0,L=0,skip=0,le=0,lb=0,lrev=0,rep=0;int sh=0;char s1[130],s2[130],s3[130];(void)c;st=88172645463325252ULL^(uint64_t)atol(v[1])*7919;
  for(i=0;i<n;i++){int y=i%3==0?1955+(int)rnd(20):1850+(int)rnd(200);CalCoords a=createCalCoords(0,y,(uint8_t)(1+rnd(12)),(uint8_t)(1+rnd(31)),(uint8_t)rnd(24),(uint8_t)rnd(60),(uint8_t)rnd(60),rnd(1000000000),rnd(1000000000),0),b;int k=rnd(3);RelCalCoords r;UTCDatetime u,w;
   if(rnd(40)==0){int q=(int)rnd(27);a=createCalCoords(0,UTCLeapDates[q][0],(uint8_t)UTCLeapDates[q][1],(uint8_t)UTCLeapDates[q][2],23,59,60,5,6,0);}
-  if(a.ccInit)continue;r=createRelCalCoords(0,rnd(20),rnd(12),k?rnd(40):0,k==2?rnd(24):0,k==2?rnd(60):0,k==2?rnd(60):0,k==2?rnd(1000000000):0,k==2?rnd(1000000000):0,(uint8_t)rnd(2),99,0);
+  if(a.ccInit)continue;r=createRelCalCoords(0,rnd(20),rnd(12),k?rnd(40):0,k==2?rnd(24):0,k==2?rnd(60):0,k==2?rnd(60):0,k==2?rnd(1000000000):0,k==2?rnd(1000000000):0,(uint8_t)rnd(2),99,0,EOMError);
   b=addRelCalToCalCoords(a,r);
   u=createUTCDatetimeFromCalCoords(a,99,0,1);if(u.taiInit){ue++;continue;}
   w=addRelCalToUTCDatetime(u,r,1);U++;
