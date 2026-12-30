@@ -59,9 +59,9 @@ The examples in part 2 are run by the project's tests, so the output shown is wh
 | [C#](#13-c) and other .NET languages | .NET 5 or later, or .NET Framework 4.6.1 or later | 1.2 times |
 | [Julia](#14-julia) | Julia 1.10 or later | 1.2 times |
 | [R](#16-r) | R 4.2 or later | 2.4 times |
-| [Python](#15-python) | 64-bit Python 3.9 or later | 11 times |
+| [Python](#15-python) | 64-bit Python 3.9 or later | 3 times with a C compiler, or 11 times without |
 
-The times are the average of eight common operations on an Intel i7-11700. In C, creating a time takes 0.1 to 0.4 microseconds, and in Python about 6. R is measured on whole vectors.
+The times are the average of eight common operations on an Intel i7-11700. In C, creating a time takes 0.1 to 0.4 microseconds, and in Python 0.7 to 0.9, or about 6 [without a compiler](#the-two-versions). R is measured on whole vectors.
 
 ### Build the C library
 
@@ -1431,7 +1431,7 @@ julia> adjust(saved[])
 
 ## 15. Python
 
-The Python package has the same types as Julia and C, used in the way Python programmers expect. It needs 64-bit Python 3.9 or later, and no compiler.
+The Python package has the same types as Julia and C, used in the way Python programmers expect. It needs 64-bit Python 3.9 or later. It is much faster if you have a C compiler when you install it.
 
 ### Install it
 
@@ -1442,6 +1442,23 @@ pip install ./python
 ```
 
 This copies the libraries into the installed package. While you are changing the library itself, use `pip install -e ./python` instead, which uses the project folder directly.
+
+### The two versions
+
+The package has two versions of the same thing, which give the same answers:
+
+| `implementation` | Average time compared with C | Needs |
+|---|---|---|
+| `"compiled"` | 3 times | A C compiler when you install the package |
+| `"ctypes"` | 11 times | No compiler |
+
+`pip install` builds the compiled version if it finds a C compiler. Otherwise it installs the `ctypes` version, without an error. Programs are the same for both. To see which one you have:
+
+```sh
+python -c "import ultimate_datetime; print(ultimate_datetime.implementation)"
+```
+
+To choose one, set the environment variable `ULTIMATE_DATETIME_IMPLEMENTATION` to `compiled` or `ctypes` before Python starts. With `compiled`, the import fails if that version was not built.
 
 ### What is different from Julia and C
 
@@ -2506,6 +2523,8 @@ These are not exported, so write `UltimateDatetime.` before them:
 ---
 
 ## Appendix E. Python reference
+
+`implementation` is `"compiled"` or `"ctypes"`: see [The two versions](#the-two-versions).
 
 In place of `...`, name any of the arguments in [Dates and times](#dates-and-times-4). `help(UTCDatetime)` also shows them.
 

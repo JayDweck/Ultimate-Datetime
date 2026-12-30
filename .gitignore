@@ -244,6 +244,8 @@ ModelManifest.xml
 # Python
 __pycache__/
 *.egg-info/
+python/ultimate_datetime/*.pyd
+python/ultimate_datetime/*.so
 
 # R
 r/src/*.o

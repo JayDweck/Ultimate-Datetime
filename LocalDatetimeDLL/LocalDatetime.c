@@ -3474,7 +3474,8 @@ int createTimeZonePeriods(void)
 						if (j == 0)
 						{
 							ruleSetIndex = prevRuleSetIndex;
-							endRule = TZRuleVersionSets[ruleSetIndex].numRuleVers - 1;
+							// If there was no previous rule set, endRule is not used
+							endRule = (ruleSetIndex == numRuleVersionSets ? 0 : TZRuleVersionSets[ruleSetIndex].numRuleVers - 1);
 						}
 						// If prevRuleVersionIndex == numRuleVersions, the earliest rule in the
 						//	applicable rule set does not become effective until after the until date

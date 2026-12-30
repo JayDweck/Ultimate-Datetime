@@ -2758,7 +2758,8 @@ const char * asStringDatetime(int8_t inGigayear, int32_t inYear, uint8_t inMonth
 			loc1d = 0;
 			while (tempBuffer[loc1d] != ' ') loc1d++;
 			ncomma = 0;
-			for (i = 0; i <= precision - 6; i++)
+			// The precision can have more digits than the year
+			for (i = 0; i <= precision - 6 && loc1d - 1 - i - ncomma >= 0; i++)
 			{
 				if (tempBuffer[loc1d - 1 - i - ncomma] == ',') ncomma++;
 				tempBuffer[loc1d - 1 - i - ncomma] = '0';
@@ -3099,7 +3100,8 @@ const char * asStringTAIRelDatetime (TAIRelDatetime re, char tickElemString[])
 		if (re.precision >= 4)
 		{
 			ncomma = 0;
-			for (i = 0; i <= re.precision - 4; i++)
+			// The precision can have more digits than the number of days
+			for (i = 0; i <= re.precision - 4 && dloc - 1 - i - ncomma >= 0; i++)
 			{
 				if (tempBuffer[dloc - 1 - i - ncomma] == ',') ncomma++;
 				tempBuffer[dloc - 1 - i - ncomma] = '0';
@@ -4242,7 +4244,7 @@ int cumLeapSecondsAdj(TAITicks adjt1)
 //			// Perform carry
 //			carry = seconds/e9;
 //			gigaseconds += carry;
-//			seconds -= carry*e9;
+//			seconds -= (uint32_t)carry * e9;
 //
 //			// Add in tempseconds 
 //			seconds += tempseconds;
@@ -4260,7 +4262,7 @@ int cumLeapSecondsAdj(TAITicks adjt1)
 //			// Perform carry
 //			carry = seconds/e9;
 //			gigaseconds += carry;
-//			seconds -= carry*e9;
+//			seconds -= (uint32_t)carry * e9;
 //
 //			u2.tai = createTicks(gigaseconds, seconds, nanosecond, attosecond);
 //			return u2;
@@ -4305,7 +4307,7 @@ int cumLeapSecondsAdj(TAITicks adjt1)
 //			// Perform carry
 //			carry = seconds/e9;
 //			gigaseconds += carry;
-//			seconds -= carry*e9;
+//			seconds -= (uint32_t)carry * e9;
 //
 //			// Add in tempseconds 
 //			seconds += tempseconds;
@@ -4424,7 +4426,7 @@ int cumLeapSecondsAdj(TAITicks adjt1)
 //				// Perform carry
 //				carry = seconds/e9;
 //				gigaseconds += carry;
-//				seconds -= carry*e9;
+//				seconds -= (uint32_t)carry * e9;
 //
 //				// Add in tempseconds 
 //				seconds += tempseconds;
@@ -4639,7 +4641,7 @@ int cumLeapSecondsAdj(TAITicks adjt1)
 //			// Perform carry
 //			carry = seconds/e9;
 //			gigaseconds += carry;
-//			seconds -= carry*e9;
+//			seconds -= (uint32_t)carry * e9;
 //
 //			// Add in tempseconds 
 //			seconds += tempseconds;
@@ -4656,7 +4658,7 @@ int cumLeapSecondsAdj(TAITicks adjt1)
 //			// Perform carry
 //			carry = seconds/e9;
 //			gigaseconds += carry;
-//			seconds -= carry*e9;
+//			seconds -= (uint32_t)carry * e9;
 //
 //			// Create a relative tick value representing the time since 2400
 //			r1 = createRelTicks(gigaseconds, seconds, nanosecond, attosecond, 0);
@@ -4861,7 +4863,7 @@ UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecon
 			// Perform carry
 			carry = seconds / e9;
 			gigaseconds += carry;
-			seconds -= carry*e9;
+			seconds -= (uint32_t)carry * e9;
 
 			// Add in tempseconds 
 			seconds += tempseconds;
@@ -4879,7 +4881,7 @@ UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecon
 			// Perform carry
 			carry = seconds / e9;
 			gigaseconds += carry;
-			seconds -= carry*e9;
+			seconds -= (uint32_t)carry * e9;
 
 			u2.tai = createTicks(gigaseconds, seconds, nanosecond, attosecond);
 			return u2;
@@ -4923,7 +4925,7 @@ UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecon
 			// Perform carry
 			carry = seconds / e9;
 			gigaseconds += carry;
-			seconds -= carry*e9;
+			seconds -= (uint32_t)carry * e9;
 
 			// Add in tempseconds 
 			seconds += tempseconds;
@@ -5042,7 +5044,7 @@ UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecon
 				// Perform carry
 				carry = seconds / e9;
 				gigaseconds += carry;
-				seconds -= carry*e9;
+				seconds -= (uint32_t)carry * e9;
 
 				// Add in tempseconds 
 				seconds += tempseconds;
@@ -5201,7 +5203,7 @@ UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecon
 			// Perform carry
 			carry = seconds / e9;
 			gigaseconds += carry;
-			seconds -= carry*e9;
+			seconds -= (uint32_t)carry * e9;
 
 			// Add in tempseconds 
 			seconds += tempseconds;
@@ -5218,7 +5220,7 @@ UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecon
 			// Perform carry
 			carry = seconds / e9;
 			gigaseconds += carry;
-			seconds -= carry*e9;
+			seconds -= (uint32_t)carry * e9;
 
 			// Create a relative tick value representing the time since 2400
 			r1 = createRelTicks(gigaseconds, seconds, nanosecond, attosecond, 0);
@@ -6013,7 +6015,7 @@ TAIRelDatetime adjustRelDatetimeElements(uint16_t gigaSIdays, uint32_t sIdays,
 	// No adjustments required for precision == 99 or precision == 18
 
 	// GigaSIDays can be converted to gigaseconds by multiplication without risk of overflow
-	gigaseconds = gigaSIdays * secondsPerDay;
+	gigaseconds = (uint32_t)gigaSIdays * secondsPerDay;
 	// To convert SIDays, which can be up to 1e9 - 1, break into smaller periods.
 	//	Use the fact that 10,000 days is equivalent to 864 megaseconds
 	rem10KDays = sIdays / 10000; // < 100,000
@@ -6244,27 +6246,27 @@ PrecisionUncertainty precisionFromSecondsUncertainty(double secondsUncertainty, 
 {
 	// Derive a precision from an uncertainty specified in seconds
 	int8_t i = 0, precision, uncertainty;
-	double minSecondsUncertainty;
+	double minSecondsUncertainty, multiple;
 	PrecisionUncertainty pu1;
 	//
 	//  Bound secondsUncertainty to the minimum allowed value
 	//
 	minSecondsUncertainty = (isRelDatetime ? 0.5 * precSecondsTAIRelDatetime[poff + maxPrecision] :
 		0.5 * precSecondsUTCDatetime[poff + maxPrecision]);
-	secondsUncertainty = (secondsUncertainty < minSecondsUncertainty ? minSecondsUncertainty :
-		secondsUncertainty);
+	secondsUncertainty = (secondsUncertainty >= minSecondsUncertainty ? secondsUncertainty :
+		minSecondsUncertainty);
 
 	if (isRelDatetime)
 	{
 		// Search until a precision > than the uncertainty is located
 		//	or until the minimum precision is checked
-		while (precSecondsTAIRelDatetime[i] <= secondsUncertainty &&
-			i < nPrecRel) ++i;
+		while (i < nPrecRel && precSecondsTAIRelDatetime[i] <= secondsUncertainty) ++i;
 		//
 		//	Calculate the uncertainty as a multiple of the precision
 		//	 If i == nPrecRel, the uncertainty could overflow 
 		//
-		uncertainty = (int8_t)min((int)(secondsUncertainty / precSecondsTAIRelDatetime[i - 1] + 0.5), 127);
+		multiple = secondsUncertainty / precSecondsTAIRelDatetime[i - 1] + 0.5;
+		uncertainty = (int8_t)(multiple < 127. ? multiple : 127.);
 		//	Rounding can exceed the maximum for the precision, e.g., 9.7 days becomes 10 days.
 		//	 If so, use the next lower precision, unless there is none.
 		if (i < nPrecRel && uncertainty > maxUnceraintyTAIRelDatetime[i - 1])
@@ -6275,10 +6277,10 @@ PrecisionUncertainty precisionFromSecondsUncertainty(double secondsUncertainty, 
 	}
 	else
 	{
-		while (precSecondsUTCDatetime[i] <= secondsUncertainty &&
-			i < nPrecUTC) ++i;
+		while (i < nPrecUTC && precSecondsUTCDatetime[i] <= secondsUncertainty) ++i;
 		//
-		uncertainty = (int8_t)min((int)(secondsUncertainty / precSecondsUTCDatetime[i - 1] + 0.5), 127);
+		multiple = secondsUncertainty / precSecondsUTCDatetime[i - 1] + 0.5;
+		uncertainty = (int8_t)(multiple < 127. ? multiple : 127.);
 		//	As above, e.g., 59.7 seconds becomes 1 minute
 		if (i < nPrecUTC && uncertainty > maxUnceraintyUTCDatetime[i - 1])
 		{
@@ -8375,7 +8377,7 @@ UncertainDouble ratioRelDatetimes(TAIRelDatetime num, TAIRelDatetime den)
 TAIRelDatetime doubleMultRelDatetime(UncertainDouble rr, TAIRelDatetime re1)
 {
 	// Multiply a TAIRelDatetime by a double and return a TAIRelDatetime
-	double gigasecs, gigaprod, amult, prec;
+	double gigasecs, gigaprod, amult;
 	double unc;
 	int isNegativeResult;
 	int8_t iprec, iunc;
@@ -8528,12 +8530,7 @@ TAIRelDatetime doubleMultRelDatetime(UncertainDouble rr, TAIRelDatetime re1)
 		//	for positive values: 0 +/- uzero*(value + unonzero)
 		//	for negative values: 0 +/- uzero*(value - unonzero)
 		//
-		//	As such, set the precision to uzero*value and the uncertainty to
-		//	either (value + unonzero) or (value - unonzero) * uzero, remembering
-		//	the uncertainty must be divided by the precision
-		//
-		//	In this case, we will not calculate the precision.  It will be derived
-		//	from the uncertainty.
+		//	We will not calculate the precision.  It will be derived from the uncertainty.
 		//
 		if (rr.value == 0.)
 		{
@@ -8550,16 +8547,7 @@ TAIRelDatetime doubleMultRelDatetime(UncertainDouble rr, TAIRelDatetime re1)
 			unonzero = rr.precision * rr.uncertainty;
 		}
 		//
-		prec = uzero*fabs(valnonzero);
-		//
-		if (valnonzero > 0.)
-		{
-			unc = (valnonzero + unonzero) * uzero / prec;
-		}
-		else
-		{
-			unc = -(valnonzero - unonzero) * uzero / prec;
-		}
+		unc = (fabs(valnonzero) + unonzero) * uzero;
 		// Find the precision / uncertainty pair that is consistent with the uncertainty
 		//		in seconds
 		pu1 = precisionFromSecondsUncertainty(unc, 1);

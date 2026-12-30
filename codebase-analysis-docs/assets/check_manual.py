@@ -90,8 +90,14 @@ def run_csharp(examples, folder):
     return run(["dotnet", folder / "out" / "Manual.dll"]).lstrip("\ufeff").split(MARK + "\n")[:-1]
 
 
+def find_python_package():
+    """Use the project folder, or the installed package to test the compiled extension"""
+    if os.environ.get("ULTIMATE_DATETIME_IMPLEMENTATION") != "compiled":
+        sys.path.insert(0, str(ROOT / "python"))
+
+
 def run_python(lines, folder):
-    sys.path.insert(0, str(ROOT / "python"))
+    find_python_package()
     variables, results = {}, []
     for line in lines:
         printed = io.StringIO()
@@ -223,7 +229,7 @@ def public_names(language):
         code = read("Julia Integration", "UltimateDT.jl")
         return {name for line in re.findall(r"^export (.*)$", code, re.M) for name in re.split(r",\s*", line) if re.match(r"\w", name)}
     if language == "Python":
-        sys.path.insert(0, str(ROOT / "python"))
+        find_python_package()
         import ultimate_datetime
         names = set(ultimate_datetime.__all__)
         for name in ultimate_datetime.__all__:

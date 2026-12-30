@@ -345,6 +345,19 @@ class TestLengths(unittest.TestCase):
         self.assertAlmostEqual(b.error, 0.3)
 
 
+class TestLibraryFixes(unittest.TestCase):
+    def test_zero_times_a_fraction(self):
+        self.assertEqual(str(TAIRelDatetime(0) * 2.5), str(TAIRelDatetime(0) * 2.0))
+        self.assertEqual(str(TAIRelDatetime(0, precision=3, uncertainty=5) * 2.5), "0d \u00b1 10 days TAI")  # Was 1 second
+        self.assertEqual(str(TAIRelDatetime(0, precision=3, uncertainty=5) * -2.5), "0d \u00b1 10 days TAI")
+
+    def test_precision_much_larger_than_the_value(self):
+        """These wrote before the start of the text"""
+        for _ in range(100):
+            self.assertEqual(str(TAIRelDatetime(3, precision=15)), "0d \u00b1 500 gigadays TAI")
+            self.assertEqual(str(UTCDatetime(5, precision=15, uncertainty=3)), "0 \u00b1 30 gigayears UTC")
+
+
 class TestSaving(unittest.TestCase):
     def test_bytes_and_pickle(self):
         values = [UTCDatetime(2030, precision=3), LocalDatetime(2030, 7, 4, zone="Europe/London"), DateCoords(1776, 7, 4),

@@ -415,6 +415,13 @@ Checked with random values from the Big Bang to the year 87 billion on 6 calenda
 
 `python -m unittest discover python/tests` runs the tests. They compare recent local times with Python's `zoneinfo`, and dates with its `datetime`.
 
+`_compiled.c` is an optional extension that makes the package about 4 times faster. `pip install` builds it if there is a C compiler.
+
+- It replaces the most used functions of `_core.py`: see `_accelerate()`. Each one only handles the usual cases that succeed. For anything else it calls the Python function, which does the work again and raises any error. So the error messages are only in `_core.py`.
+- New functions need only be added to `_core.py`. Add them to `_compiled.c` too if speed matters.
+- A change to how a function in `_core.py` behaves must also be made in `_compiled.c`, if it is there. `tests/test_implementations.py` compares the two with random arguments, including wrong ones. Set `SAME_ANSWERS_COUNT` and `SAME_ANSWERS_SEED` for a longer run.
+- It takes the structures from the C headers, and does not link with the libraries: `_native.py` gives it the addresses of the functions.
+
 ### C++, C# and R
 
 All follow the design of the Python package.
@@ -428,6 +435,10 @@ All follow the design of the Python package.
 ### The manual
 
 `MANUAL.md` has the ideas in part 1, a chapter for each language in part 2, with the same sections in the same order, and a reference for each language in part 3. `assets/check_manual.py` runs the examples of all six languages, and checks that each reference lists every public function and that the links work. After changing an example, run it with `--update` to put the new output in the manual.
+
+### Memory checks
+
+The "Memory checks" job on GitHub builds the libraries and the Python extension with GCC's AddressSanitizer and UndefinedBehaviorSanitizer, then runs `python/tests/same_answers.py`. It found writes before the start of the text buffers in `asStringUTCDatetime` and `asStringTAIRelDatetime`, reads past the ends of `TZRuleVersionSets` and the precision tables, and a division of 0 by 0 in `doubleMultRelDatetime`. All are fixed.
 
 ## 7. Before changing the code
 

@@ -122,7 +122,7 @@ For a guided tour, run `julia "Julia Integration/JuliaCon 2019 Demonstration.jl"
 
 ## Using it from Python
 
-Build the library, then run `pip install ./python` in the project folder. It needs 64-bit Python 3.9 or later.
+Build the library, then run `pip install ./python` in the project folder. It needs 64-bit Python 3.9 or later, and is about 4 times faster if you have a C compiler when you install it.
 
 ```python
 from ultimate_datetime import *
