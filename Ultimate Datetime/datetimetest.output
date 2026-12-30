@@ -751,5 +751,8 @@ PASSED With a futureAdjust of 2, the ticks are preserved
 PASSED Adjusting for a leap second keeps the second occurrence of a repeated hour
 PASSED A local time that no longer exists moves later
 PASSED Adjusting an invalid LocalDatetime reports the error
+PASSED Adjusting a consistent UTCDatetime does not change it
+PASSED With a futureAdjust of 1, the calendar fields of a UTCDatetime are preserved
+PASSED With a futureAdjust of 2, the ticks of a UTCDatetime are preserved
 PASSED Offsetting a CalCoords carries into the next year
 PASSED A period jump offset cannot be applied to a CalCoords

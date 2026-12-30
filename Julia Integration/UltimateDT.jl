@@ -207,8 +207,8 @@ second earlier.  If futureAdjust is 1, the tick count will be
 recalculated to be consistent with the specified datetime on subsequent
 calls to calcTicks.  If futureAdjust is 2, the datetime elements will
 be adjusted to be consistent with the tick count on a subsequent
-call to adjustDatetime.  If on a call to
-to calcTicks or adjustDatetime, the specified datetime is no longer
+call to adjust.  If on a call to
+calcTicks or adjust, the specified datetime is no longer
 past the end of the table, futureAdjust will be set to 0,
 indicating no further adjustments are required.   To avoid making
                             this data structure mutable, create a copy in these situations. =#
@@ -709,6 +709,11 @@ end
 function -(x::UTCDatetime, y::TAIRelDatetime)
     return (ccall(Libdl.dlsym(UDTLib, :subtractRelFromUTCDatetime), UTCDatetime,
                     (UTCDatetime, TAIRelDatetime, UInt8),x,y,1))
+end
+# Adjust a UTCDatetime that was saved before leap seconds were added
+#   If futureAdjust is 0 or 1, the calendar fields are preserved.  If it is 2, the instant is preserved.
+function adjust(x::UTCDatetime)
+    return ccall(Libdl.dlsym(UDTLib, :adjustUTCDatetime), UTCDatetime, (UTCDatetime,), x)
 end
 # Define a struct for date coordinates
 struct DateCoords
@@ -2136,6 +2141,12 @@ withTicksOf(x, y) = LocalDatetime((f == :tai ? y.tai : getfield(x, f) for f in f
     @test adjust(withTicksOf(keepLocal, keepLocal + TAIRelDatetime(h=1))) === keepLocal
     @test string(adjust(withTicksOf(keepInstant, keepInstant + TAIRelDatetime(h=1)))) ==
         "04-Jul-2030 13:00 ± 5 minutes America/New_York"
+    # UTCDatetimes, simulating an additional leap second
+    utcSaved(x, y, f) = UTCDatetime((n == :tai ? y.tai : n == :futureAdjust ? f : getfield(x, n) for n in fieldnames(UTCDatetime))...)
+    utc = UTCDatetime(y=2030,m=7,d=4,p=0,u=1)
+    @test adjust(utc) === utc
+    @test adjust(utcSaved(utc, utc - TAIRelDatetime(s=1), 0x01)) === utc
+    @test string(adjust(utcSaved(utc, utc - TAIRelDatetime(s=1), 0x02))) == string(UTCDatetime(y=2030,m=7,d=3,h=23,min=59,s=59,p=0,u=1))
     # A LocalDatetime can be saved in a file
     io = IOBuffer()
     write(io, Ref(keepLocal))

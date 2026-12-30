@@ -390,8 +390,8 @@ typedef struct
 							recalculated to be consistent with the specified datetime on subsequent
 							calls to calcTicks.  If futureAdjust is 2, the datetime elements will
 							be adjusted to be consistent with the tick count on a subsequent
-							call to adjustDatetime.  If on a call to
-							to calcTicks or adjustDatetime, the specified datetime is no longer
+							call to adjustUTCDatetime.  If on a call to
+							calcTicks or adjustUTCDatetime, the specified datetime is no longer
 							past the end of the table, futureAdjust will be set to 0,
 							indicating no further adjustments are required.   */ 
 	TAITicks tai; // The tick count at the time of specification.
@@ -1203,6 +1203,10 @@ DLLExport UTCDatetime calcTicks(UTCDatetime utc, uint32_t nanosecond, uint32_t a
 // Derive UTCDatetime from ticks
 DLLExport UTCDatetime deriveUTCDatetime(TAITicks t1, int8_t precision, int8_t uncertainty,
 							uint8_t futureAdjust);
+
+// Adjust a UTCDatetime that was saved before leap seconds were added.
+//	If futureAdjust is 0 or 1, the calendar fields are preserved.  If it is 2, the ticks are preserved.
+DLLExport UTCDatetime adjustUTCDatetime(UTCDatetime utc);
 
 // Subtract UTCDatetimes
 DLLExport TAIRelDatetime diffUTCDatetimes(UTCDatetime u1, UTCDatetime u2);

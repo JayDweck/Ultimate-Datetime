@@ -24,7 +24,7 @@ static int isLocalTime(const char *timezone, int32_t year, uint8_t month, uint8_
 static void regressionChecks(FILE *ofp)
 {
 	// Checks that need more than one function call or a local datetime, so do not fit the input file format
-	UTCDatetime bad, good, r;
+	UTCDatetime bad, good, r, r2, u;
 	TAIRelDatetime hour1, badRel;
 	LocalCalCoordsDT badL, goodL, l;
 	DateCoords d;
@@ -207,6 +207,19 @@ static void regressionChecks(FILE *ofp)
 		"A local time that no longer exists moves later");
 	ldt = createLocalDatetime(0, 2018, 13, 4, 1, 30, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', ' ', 1);
 	reportCheck(ofp, adjustLocalDatetime(ldt).ldtInit == InvalidMonth, "Adjusting an invalid LocalDatetime reports the error");
+
+	// Adjust UTCDatetimes that were saved before a leap second was added.  Simulate this by changing the ticks.
+	r = createUTCDatetime(0, 2030, 7, 4, 0, 0, 0, 5, 0, 3, 2, 0, 1);
+	u = r;
+	u.tai = subtractRelTicksFromTicks(r.tai, createTAIRelDatetime(0, 0, 0, 0, 1, 0, 0, 0, 99, 0).relTicks);
+	reportCheck(ofp, isEqualTicks(adjustUTCDatetime(r).tai, r.tai) && isDate(adjustUTCDatetime(r), 2030, 7, 4), "Adjusting a consistent UTCDatetime does not change it");
+	r2 = adjustUTCDatetime(u);
+	reportCheck(ofp, isEqualTicks(r2.tai, r.tai) && isDate(r2, 2030, 7, 4) && r2.precision == 3 && r2.uncertainty == 2 && r2.futureAdjust == 1,
+		"With a futureAdjust of 1, the calendar fields of a UTCDatetime are preserved");
+	u.futureAdjust = 2;
+	r2 = adjustUTCDatetime(u);
+	reportCheck(ofp, isEqualTicks(r2.tai, u.tai) && isDate(r2, 2030, 7, 3) && r2.hour == 23 && r2.second == 59 && r2.precision == 3 &&
+		r2.futureAdjust == 2, "With a futureAdjust of 2, the ticks of a UTCDatetime are preserved");
 
 	// Offset a CalCoords
 	cc = offsetCalCoords(createCalCoords(0, 2018, 12, 31, 23, 30, 0, 0, 0, 0), createUTCOffset(0, 0, 1, 0, 0, 0, "u-s"));

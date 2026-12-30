@@ -7888,6 +7888,41 @@ TAIRelDatetime diffUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 	return deriveTAIRelDatetime(r1, pu1.precision, pu1.uncertainty);
 }
 
+UTCDatetime adjustUTCDatetime(UTCDatetime utc)
+{
+	// Adjust a UTCDatetime that was saved before leap seconds were added.  Call this for each saved value
+	//	after updating the library.
+	//
+	//	If the calendar fields and the ticks are still consistent, neither is changed.  Otherwise:
+	//	  If futureAdjust is 1, the calendar fields are preserved and the ticks are recalculated.
+	//	  If futureAdjust is 2, the ticks are preserved and the calendar fields are recalculated.
+	//	  If futureAdjust is 0, the calendar fields are preserved.  This is only required for years
+	//		beginning with 2400, where futureAdjust is always 0, but the ticks include all leap seconds.
+	//	If the result is no longer after the last leap second, futureAdjust is set to 0.
+	//	Rounding is not repeated.
+	UTCDatetime adj;
+	uint8_t futureAdjust = utc.futureAdjust;
+
+	// Leap seconds cannot be added before 1972
+	if (utc.taiInit != 0 || utc.gigayear < 0 || (utc.gigayear == 0 && utc.year < 1972)) return utc;
+	// Compute the calendar fields from the ticks
+	adj = deriveUTCDatetime(utc.tai, 99, 0, (futureAdjust == 0 ? 1 : futureAdjust));
+	if (futureAdjust != 2 && (adj.taiInit != 0 || adj.gigayear != utc.gigayear || adj.year != utc.year ||
+		adj.month != utc.month || adj.dayOfMonth != utc.dayOfMonth || adj.hour != utc.hour ||
+		adj.minute != utc.minute || adj.second != utc.second))
+	{
+		// Compute the ticks from the calendar fields
+		adj = utc;
+		adj.futureAdjust = 1;
+		adj = calcTicks(adj, getNanosecond(utc.tai), getAttosecond(utc.tai));
+	}
+	if (adj.taiInit != 0) return adj;
+	if (futureAdjust == 0) adj.futureAdjust = 0;
+	adj.precision = utc.precision;
+	adj.uncertainty = utc.uncertainty;
+	return adj;
+}
+
 UTCDatetime addRelToUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust)
 {
 	// Add a TAI relative datetime to a UTC datetime and return a UTC datetime.
