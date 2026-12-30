@@ -1021,6 +1021,12 @@ Output:
 
 To see `±` correctly in a Windows console, run `Console.OutputEncoding = System.Text.Encoding.UTF8;` first.
 
+There is also a [demonstration with windows and buttons](csharp/README.md#demonstration), for Windows only:
+
+```sh
+dotnet run --project csharp/Demo -c Release
+```
+
 ### Dates and times
 
 The order is year, month, day, hour, minute, second, nanosecond, attosecond. For a `LocalDatetime`, the time zone comes first. Name the rest:

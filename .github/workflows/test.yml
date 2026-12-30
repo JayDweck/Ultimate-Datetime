@@ -138,6 +138,17 @@ jobs:
         shell: bash
         run: dotnet run --project csharp/Tests -c Release
 
+      - name: Press every button in the C# demonstration (Windows)
+        timeout-minutes: 5
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          status=0
+          dotnet run --project csharp/Demo -c Release -- --pictures demo || status=1
+          ls demo
+          cat demo/error.txt 2> /dev/null || true
+          exit $status
+
       - name: Install R (Linux)
         timeout-minutes: 10
         if: runner.os == 'Linux'

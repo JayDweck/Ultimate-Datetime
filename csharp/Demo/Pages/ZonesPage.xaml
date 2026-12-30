@@ -1,0 +1,26 @@
+<UserControl x:Class="UltimateDatetimeDemo.Pages.ZonesPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="clr-namespace:UltimateDatetimeDemo.Controls">
+  <DockPanel>
+    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Heading}" Text="Time zones" />
+    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Intro}" Text="One instant around the world.  The rules for each zone go back to when its cities used the sun, and include every change since." />
+    <Border DockPanel.Dock="Top" Style="{StaticResource Card}">
+      <StackPanel>
+        <c:TimeEditor x:Name="Editor" />
+        <WrapPanel Margin="0,4,0,-8">
+          <Button Content="Now" Click="ShowNow" />
+          <CheckBox x:Name="Live" Content="Keep running" VerticalAlignment="Center" Margin="0,0,16,8" Click="LiveClicked" />
+          <Button Content="An hour that happened twice" Click="ShowRepeated" />
+          <Button Content="An hour that was skipped" Click="ShowSkipped" />
+          <Button Content="Before time zones" Click="ShowOld" />
+        </WrapPanel>
+      </StackPanel>
+    </Border>
+    <TextBlock x:Name="Summary" DockPanel.Dock="Top" Style="{StaticResource Result}" Margin="2,14,0,10" />
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0" LastChildFill="False">
+      <ComboBox x:Name="NewZone" Width="230" IsEditable="True" Margin="0,0,8,8" />
+      <Button Content="Add this zone" Click="AddZone" />
+    </DockPanel>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <WrapPanel x:Name="Cards" />
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

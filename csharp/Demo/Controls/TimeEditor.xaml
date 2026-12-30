@@ -1,0 +1,27 @@
+<UserControl x:Class="UltimateDatetimeDemo.Controls.TimeEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StackPanel>
+    <WrapPanel>
+      <StackPanel Margin="0,0,6,8"><TextBlock Style="{StaticResource Label}" Text="Day" /><TextBox x:Name="Day" Width="38" /></StackPanel>
+      <StackPanel Margin="0,0,6,8"><TextBlock Style="{StaticResource Label}" Text="Month" /><ComboBox x:Name="Month" Width="64" /></StackPanel>
+      <StackPanel Margin="0,0,6,8"><TextBlock Style="{StaticResource Label}" Text="Year" /><TextBox x:Name="Year" Width="96" /></StackPanel>
+      <StackPanel Margin="0,0,14,8"><TextBlock Style="{StaticResource Label}" Text="Era" /><ComboBox x:Name="Era" Width="60" /></StackPanel>
+      <StackPanel Margin="0,0,6,8"><TextBlock Style="{StaticResource Label}" Text="Hour" /><TextBox x:Name="Hour" Width="38" /></StackPanel>
+      <StackPanel Margin="0,0,6,8"><TextBlock Style="{StaticResource Label}" Text="Minute" /><TextBox x:Name="Minute" Width="38" /></StackPanel>
+      <StackPanel Margin="0,0,6,8"><TextBlock Style="{StaticResource Label}" Text="Second" /><TextBox x:Name="Second" Width="38" /></StackPanel>
+    </WrapPanel>
+    <WrapPanel>
+      <StackPanel Margin="0,0,6,8"><TextBlock Style="{StaticResource Label}" Text="Precision" /><ComboBox x:Name="PrecisionBox" Width="150" MaxDropDownHeight="420" /></StackPanel>
+      <StackPanel Margin="0,0,14,8"><TextBlock Style="{StaticResource Label}" Text="±" /><TextBox x:Name="Uncertainty" Width="38" /></StackPanel>
+      <StackPanel x:Name="ZonePanel" Margin="0,0,6,8"><TextBlock Style="{StaticResource Label}" Text="Time zone" /><ComboBox x:Name="Zone" Width="230" IsEditable="True" /></StackPanel>
+    </WrapPanel>
+    <Border x:Name="RepeatedPanel" Background="{StaticResource SecondSoft}" CornerRadius="6" Padding="10,7" Margin="0,0,0,8" Visibility="Collapsed">
+      <WrapPanel>
+        <TextBlock Text="The clocks went back, so this time happened twice.  Which one?" Margin="0,0,12,0" />
+        <RadioButton x:Name="FirstTime" Content="First" IsChecked="True" Margin="0,0,12,0" />
+        <RadioButton x:Name="SecondTime" Content="Second" />
+      </WrapPanel>
+    </Border>
+  </StackPanel>
+</UserControl>
