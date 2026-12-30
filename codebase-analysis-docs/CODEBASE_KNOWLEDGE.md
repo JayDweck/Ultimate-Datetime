@@ -200,7 +200,7 @@ Checked with 240,000 times, half close to the jumps: all were within 1 attosecon
 
 - **5.13 (fixed: declarations removed)** `isEqualUTCDatetimes`, `isGreaterUTCDatetimes` and four similar functions are still declared (`UltimateDatetime.h:1089-1094`) but now commented out, so C code that calls them will not link. Use the `...Midpoint...` versions, which do the same comparison (from reading).
 - **5.14 (fixed: `offsetCalCoords` added, `Base.abs` imported)** `UltimateDT.jl:1049` calls `offsetCalCoords`, which the DLL does not export, so `CalCoords + UTCOffset` fails (confirmed). It is the only missing function. `abs(UTCOffset)` also fails, because the module does not import `Base.abs` (confirmed).
-- **5.15 (fixed)** Julia files had hard-coded paths. `UltimateDT.jl` now looks for the libraries in its own project folder first: `x64/Debug` on Windows, `build` on Linux and macOS. The demo loads the `UltimateDT.jl` beside it, except for the "- Saved" copy. The code still depends on the `Nullables` package, and there is no `Project.toml`.
+- **5.15 (fixed)** Julia files had hard-coded paths. `UltimateDT.jl` now looks for the libraries in its own project folder first: on Windows, `x64/Release`, or `x64/Debug` if it is newer or the only one; on Linux and macOS, `build`. The demo loads the `UltimateDT.jl` beside it, except for the "- Saved" copy. The code still depends on the `Nullables` package, and there is no `Project.toml`.
 - **5.16 (fixed)** The Linux and macOS build did not compile: `__attribute__` was misspelled in an invalid declaration, and `strcpy_s` and `strnlen_s` only exist on Windows. There was also no build file for Linux.
 - **5.17 (fixed)** The Visual Studio solution maps the x64 **Release** configuration to **Debug**, so a Release build produces Debug DLLs (from reading).
 
@@ -210,7 +210,7 @@ Open `Ultimate Datetime.sln` in Visual Studio, or run:
 
     msbuild "Ultimate Datetime.sln" -p:Configuration=Debug -p:Platform=x64
 
-The projects use whichever Visual Studio compiler and Windows 10/11 SDK is installed; tested with Visual Studio 2022. Debug goes to `x64/Debug`, which is where `UltimateDT.jl` looks, and Release goes to `x64/Release`. Choosing Win32 also builds x64, as Julia needs 64-bit DLLs.
+The projects use whichever Visual Studio compiler and Windows 10/11 SDK is installed; tested with Visual Studio 2022. Debug goes to `x64/Debug` and Release to `x64/Release`. `UltimateDT.jl` uses Release, which is 4 to 9 times faster for time zones, unless Debug is newer. Choosing Win32 also builds x64, as Julia needs 64-bit DLLs.
 
 A failed check in a Debug build shows a dialog box and waits, which can look like a hang when run from a script.
 

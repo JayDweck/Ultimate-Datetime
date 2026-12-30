@@ -17,17 +17,34 @@ export asJulian, asGregorian, asCalendar
 export LDOM, NDONM, EOMError
 export showDatetime, translate, adjust, translateToUniversal, timeZoneName
 # Open the C libraries
+libraryPrefix = Sys.iswindows() ? "" : "lib"
+libraryPath(folder, name) = joinpath(folder, libraryPrefix * name * "." * Libdl.dlext)
+# Time the newest library in a folder was built, or 0 if either is missing
+function buildTime(folder)
+  paths = [libraryPath(folder, "UltimateDatetimeDLL"), libraryPath(folder, "LocalDatetimeDLL")]
+  return all(isfile, paths) ? maximum(mtime, paths) : 0.0
+end
+# On Windows, use the Release build, which is several times faster, unless the Debug build is newer
+function windowsFolder(project)
+  release = joinpath(project, "x64", "Release")
+  debug = joinpath(project, "x64", "Debug")
+  if buildTime(release) == 0.0 || buildTime(debug) > buildTime(release)
+    if buildTime(release) > 0.0
+      println("Using the Debug build, since it is newer than the Release build.  Build Release for the best speed.")
+    end
+    return debug
+  end
+  return release
+end
 # Look first in the project folder that contains this file, then in other places where the project has been kept
 libraryFolders = [
-  Sys.iswindows() ? joinpath(@__DIR__, "..", "x64", "Debug") : joinpath(@__DIR__, "..", "build"),
+  Sys.iswindows() ? windowsFolder(joinpath(@__DIR__, "..")) : joinpath(@__DIR__, "..", "build"),
   "D:\\Ultimate-Datetime\\x64\\Debug",
   "C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\Ultimate Datetime\\x64\\Debug",
   "/Volumes/Shared/Ultimate Datetime Datatype/Ultimate Datetime/Debug"]
-libraryPrefix = Sys.iswindows() ? "" : "lib"
-libraryPath(folder, name) = joinpath(folder, libraryPrefix * name * "." * Libdl.dlext)
-folderIndex = findfirst(folder -> isfile(libraryPath(folder, "UltimateDatetimeDLL")), libraryFolders)
+folderIndex = findfirst(folder -> buildTime(folder) > 0.0, libraryFolders)
 if folderIndex === nothing
-  error("The C libraries were not found.  On Windows, build the Debug x64 configuration of Ultimate Datetime.sln.  " *
+  error("The C libraries were not found.  On Windows, build the Release x64 configuration of Ultimate Datetime.sln.  " *
     "On Linux or macOS, run build.sh.")
 end
 UDTLib = Libdl.dlopen(libraryPath(libraryFolders[folderIndex], "UltimateDatetimeDLL"))

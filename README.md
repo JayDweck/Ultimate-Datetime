@@ -91,9 +91,9 @@ int main(void)
 
 ## Building
 
-**Windows:** open `Ultimate Datetime.sln` in Visual Studio 2022 and build **Debug, x64**.
+**Windows:** open `Ultimate Datetime.sln` in Visual Studio 2022 and build **Release, x64**. For debugging, build **Debug, x64**, which is several times slower.
 
-The Julia files find the libraries in the project folder, wherever you put it.
+The Julia files find the libraries in the project folder, wherever you put it. They use the Release build, unless the Debug build is newer.
 
 **Linux and macOS:** with a C compiler installed, run:
 
