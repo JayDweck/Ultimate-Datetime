@@ -1,3 +1,6 @@
+#ifndef LocalDatetime_h
+#define LocalDatetime_h
+
 #include "../UltimateDatetimeDLL/UltimateDatetime.h"
 #include "rules.h"
 #include "timezones.h"
@@ -443,44 +446,44 @@ static const uint32_t faMask =    0x00600000; // Bits 21 - 22
 static const uint32_t fracMask =  0x3F800000; // Bits 23 - 29
 
 // Time Zone field retrieval functions
-uint32_t getTimeZone(uint32_t tZField)
+static inline uint32_t getTimeZone(uint32_t tZField)
 {
 	// Permanent time zone number
 	// Lowest 9 bits
 	return (tZField & tzMask);
 }
 
-uint8_t getTZPeriod(uint32_t tZField)
+static inline uint8_t getTZPeriod(uint32_t tZField)
 {
 	// Bits 9 - 15
 	return (uint8_t)((tZField & perMask) >> 9);
 }
 
-uint8_t getFrame(uint32_t tZField)
+static inline uint8_t getFrame(uint32_t tZField)
 {
 	// Bits 16 - 17
 	return (uint8_t)((tZField & frameMask) >> 16);
 }
 
-uint8_t getAmbigS(uint32_t tZField)
+static inline uint8_t getAmbigS(uint32_t tZField)
 {
 	// Bit 18
 	return (uint8_t)((tZField & ambigSMask) >> 18);
 }
 
-uint8_t getAmbigW(uint32_t tZField)
+static inline uint8_t getAmbigW(uint32_t tZField)
 {
 	// Bit 19
 	return (uint8_t)((tZField & ambigWMask) >> 19);
 }
 
-uint8_t getBeforeFlag(uint32_t tZField)
+static inline uint8_t getBeforeFlag(uint32_t tZField)
 {
 	// Bit 20
 	return (uint8_t)((tZField & bFlagMask) >> 20);
 }
 
-uint8_t getBOrA(uint32_t tZField)
+static inline uint8_t getBOrA(uint32_t tZField)
 {
 	// Derive from frame, ambigS, ambigW and beforeFlag
 	uint8_t frame;
@@ -490,19 +493,19 @@ uint8_t getBOrA(uint32_t tZField)
 	else return (getAmbigW(tZField) == 1 ? 2 - getBeforeFlag(tZField) : 0);
 }
 
-uint8_t getFutureAdjust(uint32_t tZField)
+static inline uint8_t getFutureAdjust(uint32_t tZField)
 {
 	// Bits 21 - 22
 	return (uint8_t)((tZField & faMask) >> 21);
 }
 
-uint8_t getFracOffset(uint32_t tZField)
+static inline uint8_t getFracOffset(uint32_t tZField)
 {
 	// Bits 23 - 29
 	return (uint8_t)((tZField & fracMask) >> 23);
 }
 
-uint32_t setTimeZone(uint32_t tZField, uint32_t tZIndex)
+static inline uint32_t setTimeZone(uint32_t tZField, uint32_t tZIndex)
 {
 	// Set the time zone into the lowest 9 bits
 	//  Clear the relevant bits by &ing with the Ones complement of the mask
@@ -510,7 +513,7 @@ uint32_t setTimeZone(uint32_t tZField, uint32_t tZIndex)
 	return ((tZField & ~tzMask) | tZIndex);
 }
 
-uint32_t setTZPeriod(uint32_t tZField, uint8_t tZPeriod)
+static inline uint32_t setTZPeriod(uint32_t tZField, uint8_t tZPeriod)
 {
 	// Set the time zone period into bits 9 - 15
 	//  Clear the relevant bits by &ing with the Ones complement of the mask
@@ -518,7 +521,7 @@ uint32_t setTZPeriod(uint32_t tZField, uint8_t tZPeriod)
 	return ((tZField & ~perMask) | (((uint32_t)tZPeriod) << 9));
 }
 
-uint32_t setFrame(uint32_t tZField, uint8_t frame)
+static inline uint32_t setFrame(uint32_t tZField, uint8_t frame)
 {
 	// Set the frame of reference flag into bits 16 - 17
 	//  Clear the relevant bits by &ing with the Ones complement of the mask
@@ -526,7 +529,7 @@ uint32_t setFrame(uint32_t tZField, uint8_t frame)
 	return ((tZField & ~frameMask) | (((uint32_t)frame) << 16));
 }
 
-uint32_t setAmbigS(uint32_t tZField, uint8_t ambigS)
+static inline uint32_t setAmbigS(uint32_t tZField, uint8_t ambigS)
 {
 	// Set the standard frame of reference ambiguity flag into bit 20
 	//  Clear the relevant bits by &ing with the Ones complement of the mask
@@ -534,7 +537,7 @@ uint32_t setAmbigS(uint32_t tZField, uint8_t ambigS)
 	return ((tZField & ~ambigSMask) | (((uint32_t)ambigS) << 18));
 }
 
-uint32_t setAmbigW(uint32_t tZField, uint8_t ambigW)
+static inline uint32_t setAmbigW(uint32_t tZField, uint8_t ambigW)
 {
 	// Set the standard frame of reference ambiguity flag into bit 20
 	//  Clear the relevant bits by &ing with the Ones complement of the mask
@@ -542,7 +545,7 @@ uint32_t setAmbigW(uint32_t tZField, uint8_t ambigW)
 	return ((tZField & ~ambigWMask) | (((uint32_t)ambigW) << 19));
 }
 
-uint32_t setBeforeFlag(uint32_t tZField, uint8_t bFlag)
+static inline uint32_t setBeforeFlag(uint32_t tZField, uint8_t bFlag)
 {
 	// Set the standard frame of reference ambiguity flag into bit 20
 	//  Clear the relevant bits by &ing with the Ones complement of the mask
@@ -550,7 +553,7 @@ uint32_t setBeforeFlag(uint32_t tZField, uint8_t bFlag)
 	return ((tZField & ~bFlagMask) | (((uint32_t)bFlag) << 20));
 }
 
-uint32_t setFutureAdjust(uint32_t tZField, uint8_t futureAdjust)
+static inline uint32_t setFutureAdjust(uint32_t tZField, uint8_t futureAdjust)
 {
 	// Set the future adjust flag into bits 21 - 22
 	//  Clear the relevant bits by &ing with the Ones complement of the mask
@@ -558,7 +561,7 @@ uint32_t setFutureAdjust(uint32_t tZField, uint8_t futureAdjust)
 	return ((tZField & ~faMask) | (((uint32_t)futureAdjust) << 21));
 }
 
-uint32_t setFracOffset(uint32_t tZField, uint8_t fracOffset)
+static inline uint32_t setFracOffset(uint32_t tZField, uint8_t fracOffset)
 {
 	// Set the number of hundredths of a second of offset into bits 24 - 30
 	//  Clear the relevant bits by &ing with the Ones complement of the mask
@@ -566,7 +569,7 @@ uint32_t setFracOffset(uint32_t tZField, uint8_t fracOffset)
 	return ((tZField & ~fracMask) | (((uint32_t)fracOffset) << 23));
 }
 
-uint32_t create32BitMask(uint8_t numberOfBits, uint8_t startingBit)
+static inline uint32_t create32BitMask(uint8_t numberOfBits, uint8_t startingBit)
 {
 	//  Create a 32 bit mask of length numberOfBits, starting in bit startingBit
 	//	  Don't check values to save times
@@ -574,7 +577,7 @@ uint32_t create32BitMask(uint8_t numberOfBits, uint8_t startingBit)
 	return (mask >> (32 - numberOfBits)) << startingBit;
 }
 
-uint8_t getPacked8BitValue(uint32_t packedValue, uint8_t numberOfBits, uint8_t startingBit)
+static inline uint8_t getPacked8BitValue(uint32_t packedValue, uint8_t numberOfBits, uint8_t startingBit)
 {
 	// Retrieve an 8 bit value from a 32-bit packed field
 	//	Create the required mask
@@ -583,7 +586,7 @@ uint8_t getPacked8BitValue(uint32_t packedValue, uint8_t numberOfBits, uint8_t s
 	return (uint8_t)((packedValue & mask) >> startingBit);
 }
 
-uint32_t getPacked32BitValue(uint32_t packedValue, uint8_t numberOfBits, uint8_t startingBit)
+static inline uint32_t getPacked32BitValue(uint32_t packedValue, uint8_t numberOfBits, uint8_t startingBit)
 {
 	// Retrieve a value between 9 and 32 bits long from a 32-bit packed field
 	//	Create the required mask
@@ -592,7 +595,7 @@ uint32_t getPacked32BitValue(uint32_t packedValue, uint8_t numberOfBits, uint8_t
 	return (packedValue & mask) >> startingBit;
 }
 
-uint32_t setPacked8BitValue(uint32_t packedValue, uint8_t numberOfBits, uint8_t startingBit, uint8_t value)
+static inline uint32_t setPacked8BitValue(uint32_t packedValue, uint8_t numberOfBits, uint8_t startingBit, uint8_t value)
 {
 	// Update a 32-bit packed field with an 8-bit value
 	//	Create the required mask
@@ -603,7 +606,7 @@ uint32_t setPacked8BitValue(uint32_t packedValue, uint8_t numberOfBits, uint8_t 
 	return ((packedValue & ~mask) | (((uint32_t)value) << startingBit));
 }
 
-uint32_t setPacked32BitValue(uint32_t packedValue, uint8_t numberOfBits, uint8_t startingBit, uint32_t value)
+static inline uint32_t setPacked32BitValue(uint32_t packedValue, uint8_t numberOfBits, uint8_t startingBit, uint32_t value)
 {
 	// Update a 32-bit packed field with a value between 9 and 32-bits
 	//	Create the required mask
@@ -616,13 +619,13 @@ uint32_t setPacked32BitValue(uint32_t packedValue, uint8_t numberOfBits, uint8_t
 
 static const uint32_t noTimeZoneNumber = 511; // Maximum 9 bit value
 
-uint32_t timeZoneIndexFromNumber(uint32_t timeZoneNumber)
+static inline uint32_t timeZoneIndexFromNumber(uint32_t timeZoneNumber)
 {
 	// Return the index in the TimeZones array of a permanent time zone number, or numTimeZones if there is none
 	return (timeZoneNumber < numTimeZoneNumbers ? TimeZoneIndexFromNumber[timeZoneNumber] : numTimeZones);
 }
 
-uint32_t packTimeZoneFieldsTZNumber(uint32_t timeZoneNumber, uint8_t period, uint8_t frame, 
+static inline uint32_t packTimeZoneFieldsTZNumber(uint32_t timeZoneNumber, uint8_t period, uint8_t frame, 
 	uint8_t ambigS, uint8_t ambigW, uint8_t beforeFlag, uint8_t futureAdjust, uint8_t fracOffset)
 {
 	// Pack the time zone fields into a 32-bit unsigned int
@@ -643,7 +646,7 @@ uint32_t packTimeZoneFieldsTZNumber(uint32_t timeZoneNumber, uint8_t period, uin
 	return tzFields;
 }
 
-uint32_t packTimeZoneFields(char timezone[], uint8_t period, uint8_t frame, uint8_t ambigS,
+static inline uint32_t packTimeZoneFields(char timezone[], uint8_t period, uint8_t frame, uint8_t ambigS,
 	uint8_t ambigW, uint8_t beforeFlag, uint8_t futureAdjust, uint8_t fracOffset)
 {
 	// Pack the time zone fields into a 32-bit unsigned int given the time zone or link name
@@ -683,7 +686,7 @@ uint32_t packTimeZoneFields(char timezone[], uint8_t period, uint8_t frame, uint
 	return packTimeZoneFieldsTZNumber(timeZoneNumber, period, frame, ambigS, ambigW, beforeFlag, futureAdjust, fracOffset);
 }
 
-TimeZoneFields unpackTimeZoneFieldsTZNumber(uint32_t tzFields)
+static inline TimeZoneFields unpackTimeZoneFieldsTZNumber(uint32_t tzFields)
 {
 	// Unpack tzFields, returning the permanent time zone number
 	TimeZoneFields tzf;
@@ -703,7 +706,7 @@ TimeZoneFields unpackTimeZoneFieldsTZNumber(uint32_t tzFields)
 	return tzf;
 }
 
-TimeZoneFields unpackTimeZoneFields(uint32_t tzFields)
+static inline TimeZoneFields unpackTimeZoneFields(uint32_t tzFields)
 {
 	// Unpack tzFields, returning the permanent time zone number and the time zone name
 	TimeZoneFields tzf = unpackTimeZoneFieldsTZNumber(tzFields);
@@ -976,3 +979,4 @@ DLLExport LocalCalCoordsDT julianUntilCoords(uint32_t calendar, uint32_t timezon
 // Determine the fromCoords associated with the first Gregorian day for a specified time zone and frame of reference
 DLLExport LocalCalCoordsDT gregorianFromCoords(uint32_t calendar, uint32_t timezoneIndex, uint8_t frame);
 
+#endif

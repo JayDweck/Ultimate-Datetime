@@ -17,17 +17,22 @@ work=build/checks
 mkdir -p $work
 : > "$results"
 
+# compile NAME: compile a check, with its second file if there is one
+sources() {
+	echo "$assets/$1.c"
+	[ ! -f "$assets/$1_2.c" ] || echo "$assets/$1_2.c"
+}
 case "$(uname)" in
 MINGW*|MSYS*)
 	compile() {
-		cl -nologo -O2 -w -I. "$assets/$1.c" "-Fo$work/" "-Fe$work/$1.exe" -link x64/Release/UltimateDatetimeDLL.lib x64/Release/LocalDatetimeDLL.lib > $work/$1.log ||
+		cl -nologo -O2 -w -I. $(sources $1) "-Fo$work/" "-Fe$work/$1.exe" -link x64/Release/UltimateDatetimeDLL.lib x64/Release/LocalDatetimeDLL.lib > $work/$1.log ||
 			{ cat $work/$1.log; exit 1; }
 	}
 	cp x64/Release/UltimateDatetimeDLL.dll x64/Release/LocalDatetimeDLL.dll $work/
 	;;
 *)
 	compile() {
-		${CC:-cc} -std=gnu11 -O2 -w -I. "$assets/$1.c" -o "$work/$1" -Lbuild -lLocalDatetimeDLL -lUltimateDatetimeDLL "-Wl,-rpath,$root/build" -lm -lpthread
+		${CC:-cc} -std=gnu11 -O2 -w -I. $(sources $1) -o "$work/$1" -Lbuild -lLocalDatetimeDLL -lUltimateDatetimeDLL "-Wl,-rpath,$root/build" -lm -lpthread
 	}
 	;;
 esac
@@ -52,6 +57,8 @@ run check_country_calendars "wrong label 0, wrong via Julian 0, wrong via Gregor
 run check_far_calendars "wrong 0$" 1
 run check_calendar_changeovers "rejected 0, wrong ticks 0, +0h changed 0 | to 8 zones each: wrong 0, compare unequal 0, translate() skipped or wrong 0" 13
 run check_time_zone_threads "threads that disagree: 0 of 16" 1
+run check_threads_dates "wrong results with 8 threads: 0" 1
+run check_edge_cases "failed 0" 1
 
 # Results of the time zone functions, in 8 parts.  These are only compared between platforms.
 echo "Running compare_time_zone_versions"

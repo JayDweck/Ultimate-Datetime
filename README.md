@@ -101,7 +101,7 @@ The Julia files find the libraries in the project folder, wherever you put it. T
 sh build.sh test
 ```
 
-This builds the libraries in `build/` and runs the C tests. It has been tested on Linux x64. On macOS it compiles, but has not been run.
+This builds the libraries in `build/` and runs the C tests. It is tested automatically on Linux (x64 and ARM) and macOS (Intel and Apple silicon).
 
 ## Using it from Julia
 
@@ -135,10 +135,11 @@ For a guided tour, run `julia "Julia Integration/JuliaCon 2019 Demonstration.jl"
 - **Saved values.** After adding a leap second or updating the time zones, call `adjust` on each saved `UTCDatetime` or `LocalDatetime`. In C, use `adjustUTCDatetime` and `adjustLocalDatetime`.
 - **Before 1961** there was no official UTC. The library uses Universal Time, with the known drift from 1958 through 1960 spread evenly.
 - **Future leap seconds** are not known, so distant future times can change when they are announced.
-- The functions that format text are not thread-safe.
+- Several threads can use the library at the same time.
 
 ## More information
 
+- [MANUAL.md](MANUAL.md): the user manual, for Julia and C
 - `codebase-analysis-docs/CODEBASE_KNOWLEDGE.md`: how the code works, how it was checked, and how to update the time zones
 - `UltimateDatetimeDLL/UltimateDatetime.h`: the history of UTC and TAI, and the design
 - `Documents/`: design notes and the JuliaCon 2019 presentation

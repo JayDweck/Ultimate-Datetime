@@ -1,3 +1,6 @@
+#ifndef UltimateDatetime_h
+#define UltimateDatetime_h
+
 #define Ticks64
 
 #include <stdio.h>
@@ -15,6 +18,13 @@
 #define e18 1000000000000000000
 #define Lower16(A) ((A) & 0177777L)
 #define Upper16(A) (((A)>>16) & 0177777L)
+
+// Variables that are separate for each thread
+#ifdef _MSC_VER
+	#define THREAD_LOCAL __declspec( thread )
+#else
+	#define THREAD_LOCAL __thread
+#endif
 
 // Make portable across Windows and Linux
 #if (defined (WIN32) || defined (_WIN32) || defined (__WIN32)) && !defined (__CYGWIN__)
@@ -110,13 +120,13 @@ typedef struct
 #ifdef Ticks64
 	typedef TAITicks64 TAITicks;
 	typedef TAIRelTicks64 TAIRelTicks;
-	const TAITicks64 alignmentInstant = {436320211189032010, 0};  // 1 Jan 1972 00:00:00 UTC = 1 Jan 1972 00:00:10 TAI
-	const TAITicks64 julianEpoch =      {436320000000000000, 0};  // 1 Jan 4713 BCE 12:00:00 UTC
+	static const TAITicks64 alignmentInstant = {436320211189032010, 0};  // 1 Jan 1972 00:00:00 UTC = 1 Jan 1972 00:00:10 TAI
+	static const TAITicks64 julianEpoch =      {436320000000000000, 0};  // 1 Jan 4713 BCE 12:00:00 UTC
 #else
 	typedef TAITicks32 TAITicks;
 	typedef TAIRelTicks32 TAIRelTicks;
-	const TAITicks32 alignmentInstant = {436320211, 189032010, 0, 0}; // 1 Jan 1972 00:00:00 UTC = 1 Jan 1972 00:00:10 TAI
-	const TAITicks32 julianEpoch =      {436320000, 0, 0, 0}; // 1 Jan 4713 BCE 12:00:00 UTC
+	static const TAITicks32 alignmentInstant = {436320211, 189032010, 0, 0}; // 1 Jan 1972 00:00:00 UTC = 1 Jan 1972 00:00:10 TAI
+	static const TAITicks32 julianEpoch =      {436320000, 0, 0, 0}; // 1 Jan 4713 BCE 12:00:00 UTC
 #endif
 
 
@@ -1242,6 +1252,8 @@ DLLExport TAITicks addRelTicksAcrossJump(TAITicks t1, TAIRelTicks r1, int * befo
 //	If futureAdjust is 0 or 1, the calendar fields are preserved.  If it is 2, the ticks are preserved.
 DLLExport UTCDatetime adjustUTCDatetime(UTCDatetime utc);
 
+// Determine whether adding relative ticks gives a time before the Big Bang
+DLLExport int isSumBeforeCreation(TAITicks t1, TAIRelTicks r1);
 // Subtract UTCDatetimes
 DLLExport TAIRelDatetime diffUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
 
@@ -1348,8 +1360,8 @@ DLLExport UncertainDouble divideUncertainDoubles(UncertainDouble u1, UncertainDo
 
 // Math utilities
 // Min and max functions
-DLLExport int max ( int a, int b ) { return a > b ? a : b; };
-DLLExport int min ( int a, int b ) { return a < b ? a : b; };
+static inline int max ( int a, int b ) { return a > b ? a : b; }
+static inline int min ( int a, int b ) { return a < b ? a : b; }
 // Multiply 2 32 bit integers and produce a 64 bit integer represented as 2 32 bit integers
 DLLExport UInt32MultResult uInt32Mult (uint32_t f1, uint32_t f2);
 // Integer exponentiation
@@ -1464,3 +1476,5 @@ DLLExport UTCDatetime subtractRelCalFromUTCDatetime(UTCDatetime utc, RelCalCoord
 
 // Format a RelCalCoords as a readable string.  stringRCC must be dimensioned at least 130.
 DLLExport const char * asStringRelCalCoords(RelCalCoords rcc, char stringRCC[]);
+
+#endif
