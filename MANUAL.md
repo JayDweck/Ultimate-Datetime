@@ -58,8 +58,8 @@ The examples in part 2 are run by the project's tests, so the output shown is wh
 | [C++](#12-c) | C++17 or later | 1.0 |
 | [C#](#13-c) and other .NET languages | .NET 5 or later, or .NET Framework 4.6.1 or later | 1.2 times |
 | [Julia](#14-julia) | Julia 1.10 or later | 1.2 times |
-| [R](#16-r) | R 4.2 or later | About 3 times |
-| [Python](#15-python) | 64-bit Python 3.9 or later | About 11 times |
+| [R](#16-r) | R 4.2 or later | 2.4 times |
+| [Python](#15-python) | 64-bit Python 3.9 or later | 11 times |
 
 The times are the average of eight common operations on an Intel i7-11700. In C, creating a time takes 0.1 to 0.4 microseconds, and in Python about 6. R is measured on whole vectors.
 
