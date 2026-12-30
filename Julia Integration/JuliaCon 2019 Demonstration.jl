@@ -5,6 +5,8 @@ elseif (isdir("Z:"))
     include("Z:\\Ultimate Datetime Datatype\\Ultimate Datetime Git\\Ultimate-Datetime\\Julia Integration\\UltimateDT.jl")
 elseif (isdir("C:"))
     include("C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\Ultimate Datetime\\Julia Integration\\UltimateDT.jl")
+else
+    include(joinpath(@__DIR__, "UltimateDT.jl")) # Linux or macOS
 end
 # Create a struct to contain code fragments
 struct CodeFragment

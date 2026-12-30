@@ -35,7 +35,11 @@ BOOL APIENTRY DllMain(
 
 #else
 // Linux or OS X
-__atribute__((constructor)) createTimeZonePeriods;
+__attribute__((constructor)) static void initializeLibrary(void)
+{
+	// Called when the library is loaded
+	createTimeZonePeriods();
+}
 #endif
 
 

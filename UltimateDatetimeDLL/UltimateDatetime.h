@@ -25,6 +25,29 @@
 	#define DLLExport __attribute__ ((visibility ("default")))
 	#define sprintf_s snprintf
     #define fopen_s(pFile, filename, mode) ((*(pFile)) = fopen((filename),(mode)))==NULL
+	// The following functions are only provided by the Microsoft libraries
+	static inline int portableStrcpy(char * destination, size_t size, const char * source)
+	{
+		// Copy a string.  If it doesn't fit, return an error and an empty string.
+		size_t length = strlen(source);
+		if (length >= size)
+		{
+			if (size > 0) destination[0] = '\0';
+			return 1;
+		}
+		memmove(destination, source, length + 1);
+		return 0;
+	}
+	static inline size_t portableStrnlen(const char * string, size_t size)
+	{
+		// Length of a string, up to a maximum, or 0 if there is no string
+		size_t length = 0;
+		if (string == NULL) return 0;
+		while (length < size && string[length] != '\0') length++;
+		return length;
+	}
+	#define strcpy_s portableStrcpy
+	#define strnlen_s portableStrnlen
 #endif
 
 typedef struct

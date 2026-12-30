@@ -199,7 +199,7 @@ Checked with 240,000 times, half close to the jumps: all were within 1 attosecon
 - **5.13 (fixed: declarations removed)** `isEqualUTCDatetimes`, `isGreaterUTCDatetimes` and four similar functions are still declared (`UltimateDatetime.h:1089-1094`) but now commented out, so C code that calls them will not link. Use the `...Midpoint...` versions, which do the same comparison (from reading).
 - **5.14 (fixed: `offsetCalCoords` added, `Base.abs` imported)** `UltimateDT.jl:1049` calls `offsetCalCoords`, which the DLL does not export, so `CalCoords + UTCOffset` fails (confirmed). It is the only missing function. `abs(UTCOffset)` also fails, because the module does not import `Base.abs` (confirmed).
 - **5.15** Julia files hard-code `Z:\` and `C:\Users\jay\...` paths, and depend on the `Nullables` package. There is no `Project.toml`. `UltimateDT.jl` in the working copy was changed on 2026-12-29 to load DLLs from `D:\Ultimate-Datetime\x64\Debug` first. The two JuliaCon demo scripts were changed the same way. The two `JuliaDemo*.bat` files now find Julia on the path and the demo in their own folder. The DLLs on `Z:` are dated 25 July 2019, a day before the fractional leap-second fix was committed.
-- **5.16** `LocalDatetime.c:38` misspells `__attribute__` in the non-Windows branch (from reading).
+- **5.16 (fixed)** The Linux and macOS build did not compile: `__attribute__` was misspelled in an invalid declaration, and `strcpy_s` and `strnlen_s` only exist on Windows. There was also no build file for Linux.
 - **5.17 (fixed)** The Visual Studio solution maps the x64 **Release** configuration to **Debug**, so a Release build produces Debug DLLs (from reading).
 
 ## 6. Building and testing
@@ -234,6 +234,17 @@ Run with Julia 1.13.6 on a scratch copy whose DLL paths pointed at freshly built
 | JuliaCon 2019 demo | Runs, two wrong outputs | Runs, both correct |
 
 The inline tests also passed in 5 runs with both patches together. A failing test set stops the rest of the script, so these runs used a small runner that continues.
+
+### Linux and macOS
+
+`sh build.sh` builds the libraries and the test program in `build/`, and `sh build.sh test` also runs the C tests. It needs only a C compiler. The Julia scripts then find the libraries there.
+
+| Platform | Checked |
+|---|---|
+| Linux x64 (Debian 12, gcc 12.2, in an emulator) | Built with `build.sh`; 777 of 777 C tests pass, with output identical to Windows; all 351 Julia tests pass and the JuliaCon demo runs (Julia 1.10.4) |
+| Linux ARM, macOS Intel and Apple silicon | Compile and link, using Zig from Windows. **Not run** |
+
+The Xcode projects were not changed or tried. They use the same source files, so the compile errors above are fixed for them too.
 
 ### Notes on the C checks
 
@@ -352,7 +363,7 @@ Checked with random values from the Big Bang to the year 87 billion on 6 calenda
 
 ## 9. Limits
 
-The 32-bit tick build and macOS/Linux builds were not tried. Formatting, uncertain-number arithmetic and the zone-table builder were only skimmed. Zone results were compared with a separate implementation, not with IANA's own compiler.
+The 32-bit tick build was not tried, and nothing was run on macOS. Formatting, uncertain-number arithmetic and the zone-table builder were only skimmed. Zone results were compared with a separate implementation, not with IANA's own compiler.
 
 ## Assets
 

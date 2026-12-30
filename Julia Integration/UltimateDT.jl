@@ -28,16 +28,22 @@ elseif isdir("Z:")
 elseif isdir("C:")
   UDTLib = Libdl.dlopen("C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\Ultimate Datetime\\x64\\Debug\\UltimateDatetimeDLL")
   LocLib = Libdl.dlopen("C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\Ultimate Datetime\\x64\\Debug\\LocalDatetimeDLL")
+# Libraries built by build.sh on Linux or macOS
+elseif isfile(joinpath(@__DIR__, "..", "build", "libUltimateDatetimeDLL." * Libdl.dlext))
+  UDTLib = Libdl.dlopen(joinpath(@__DIR__, "..", "build", "libUltimateDatetimeDLL"))
+  LocLib = Libdl.dlopen(joinpath(@__DIR__, "..", "build", "libLocalDatetimeDLL"))
 # Check for OS / X
 elseif isdir("/Volumes")
   UDTLib = Libdl.dlopen("/Volumes/Shared/Ultimate Datetime Datatype/Ultimate Datetime/Debug/libUltimateDatetimeDLL")
   LocLib = Libdl.dlopen("/Volumes/Shared/Ultimate Datetime Datatype/Ultimate Datetime/Debug/libLocalDatetimeDLL")
+else
+  error("The C libraries were not found.  On Linux or macOS, run build.sh first.")
 end
 # Define datatypes
 # Tick count from epoch either uses 2 @ 64-bit unsigned integers or 4 @ 32-bit unsigned integers
 #   based on how UltimateDatetimeDLL was built
-numTickBits = ccall(Libdl.dlsym(UDTLib,:getTickBits), Int, ())
-maxTZNameLength = ccall(Libdl.dlsym(LocLib,:getMaxTZNameLength), Int, ())
+numTickBits = Int(ccall(Libdl.dlsym(UDTLib,:getTickBits), Cint, ()))
+maxTZNameLength = Int(ccall(Libdl.dlsym(LocLib,:getMaxTZNameLength), Cint, ()))
 if(numTickBits == 64)
     struct TAITicks
         seconds::UInt64

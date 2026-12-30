@@ -1598,9 +1598,9 @@ const char * asStringTAITicks64 (TAITicks64 t1)
 	memset(buffer, ' ', sizeof(buffer) - 1);
 	memset(tempbuf, ' ', sizeof(tempbuf) - 1);
 	// Format the left side of the decimal point and fill the right side with zeroes
-	n = sprintf_s (buffer, 40, "%llu.000000000000000000", t1.seconds);
+	n = sprintf_s (buffer, 40, "%llu.000000000000000000", (unsigned long long)t1.seconds);
 	// Format the right side of the decimal point
-	m = sprintf_s (tempbuf, 19, "%llu", t1.attoseconds);
+	m = sprintf_s (tempbuf, 19, "%llu", (unsigned long long)t1.attoseconds);
 	// Copy the right side into the buffer
 	ibuf = n - m;
 	memcpy (buffer + ibuf, tempbuf, m);
