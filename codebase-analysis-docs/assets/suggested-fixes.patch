@@ -1,0 +1,88 @@
+diff --git a/UltimateDatetimeDLL/UltimateDatetime.c b/UltimateDatetimeDLL/UltimateDatetime.c
+index b7070a3..ea07509 100644
+--- a/UltimateDatetimeDLL/UltimateDatetime.c
++++ b/UltimateDatetimeDLL/UltimateDatetime.c
+@@ -5959,7 +5959,7 @@ PrecisionUncertainty adjustPrecisionUncertainty(int8_t precision, int uncertaint
+ 	}
+ 	// Report the uncertainty based on the precision
+ 	//	If the uncertainty <= maxUnc[1], report as negative in the current units
+-	if (unc <= maxUnc[1]) uncertainty = -unc;
++	if (unc <= maxUnc[1]) unc = -unc;
+ 	//  Otherwise convert to the next lower precision
+ 	//	If prec == minPrec, need to avoid overflow of int8_t
+ 	else unc = min((unc + (maxUnc[1] + 1) / 2) / (maxUnc[1] + 1),127);
+@@ -8537,8 +8537,10 @@ UTCDatetime deriveUTCDatetime(TAITicks t1, int8_t precision, int8_t uncertainty,
+ 		// Time remaining < 4 years.  4th year is a leap year.
+ 		days = remSeconds / secondsPerDay;
+ 		remSeconds -= days*secondsPerDay;
+-		utc.year += days/365;
+-		md = dayOfYearToMonthDay((days % 365) + 1, days >= 3*365); 
++		// Day 1460 of a 4 year cycle is the last day of the leap year, so limit to 3 full years
++		uint32_t fullYears = days / 365 > 3 ? 3 : days / 365;
++		utc.year += fullYears;
++		md = dayOfYearToMonthDay(days - fullYears * 365 + 1, fullYears == 3);
+ 		utc.month = (uint8_t)md[0];
+ 		utc.dayOfMonth = (uint8_t)md[1];
+ 
+@@ -9084,6 +9086,12 @@ UTCDatetime deriveUTCDatetime(TAITicks t1, int8_t precision, int8_t uncertainty,
+ 
+ 		remSeconds = 10 * (rem10seconds - days * (secondsPerDay / 10)) + getSeconds(r1);
+ 		days += remSeconds / secondsPerDay;
++		// The seconds left over from the gigasecond calculation can complete another 400 year cycle
++		while (days >= daysIn4GregorianCenturies)
++		{
++			days -= daysIn4GregorianCenturies;
++			years += 400;
++		}
+ 
+ 		// Determine the century
+ 		if (days < daysInLeapCentury)
+@@ -10508,7 +10516,6 @@ DateCoords julianToUTCGregorian(DateCoords dateJulian)
+ 			gGiga--;
+ 			numDays -= 7500000;
+ 		}
+-		if (jMonth == 12 && jDay == 31) nFullYears++;
+ 		//
+ 		//	As there are more than uint32_t days in e9 years, cannot just
+ 		//	calculate in terms of days.  First, consider million year
+@@ -10586,10 +10593,13 @@ DateCoords julianToUTCGregorian(DateCoords dateJulian)
+ 		nFullYears = 0;
+ 		//	First year of a 4 year period is a leap year, unless it is the
+ 		//	first year of a non leapa century
+-		if ((nCenturies == 0 || n4Years > 0) && numDays >= 366)
++		if (nCenturies == 0 || n4Years > 0)
+ 		{
+-			nFullYears = 1;
+-			numDays -= 366;
++			if (numDays >= 366)
++			{
++				nFullYears = 1;
++				numDays -= 366;
++			}
+ 		}
+ 		else if (numDays >= 365)
+ 		{
+@@ -10597,7 +10607,8 @@ DateCoords julianToUTCGregorian(DateCoords dateJulian)
+ 			numDays -= 365;
+ 		}
+ 		//	All remaining years have 365 days
+-		nFullYears += numDays / 365;
++		//	Day 365 of a leap year is not yet a full year
++		if (nFullYears > 0) nFullYears += numDays / 365;
+ 		if (nFullYears > 0) numDays -= (nFullYears - 1)  * 365;
+ 		gYear += nFullYears;
+ 		//
+@@ -10676,9 +10687,11 @@ DateCoords uTCGregorianToJulian(DateCoords dateUTCGreg)
+ 	else if (isLessOrEqualDateCoords_NC(dateUTCGreg, dateEnd16thCentury))
+ 	{
+ 		//  There is a 10 day difference.  Subtract 10 days on the Julian calendar
+-		dateJulian.dayOfMonth -= 10;
+-		if (dateJulian.dayOfMonth <= 0)
++		//	dayOfMonth is unsigned, so test before subtracting
++		if (dateJulian.dayOfMonth > 10) dateJulian.dayOfMonth -= 10;
++		else
+ 		{
++			dateJulian.dayOfMonth -= 10; // Wraps, and is corrected when daysInMonth is added
+ 			dateJulian.month--;
+ 			if (dateJulian.month == 0)
+ 			{

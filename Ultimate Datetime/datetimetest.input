@@ -486,11 +486,11 @@
 0  1582  10  4  0  0  0  0  0  -1  1  0  UTC  0  0  0  4712 1  1  0  0  0  0  1000000000 -1  1 0 UTC 0 0 diffUTCDatetimes 2,299,160d_0h_0m_0.0s_+/-_200_milliseconds_TAI 0 0 0 0 NA
 0  1958  1  1  0  0   0  0  0  -8  1  0  UTC  0  2   0  1957  12  31  23  59  59  0  0  -8  1  0  UTC  0  0  diffUTCDatetimes  1.00000000s_+/-_20_nanoseconds_TAI 0  0  0  0 Transition_to_Early_Atomic_Period
 0  1958  1  1  0  0   1  0  0  -8  1  0  UTC  0  2   0  1958  1  1  0  0  0  0  0  -8  1  0  UTC  0  0  diffUTCDatetimes  1.00000002s_+/-_20_nanoseconds_TAI 0  0  0  0 First_second_of_Early_Atomic_Period
-0  1961  1  1  0  0   0  0  0  -9  1  0  UTC  0  2   0  1960  12  31  23  59  59  0  0  -9  1  0  UTC  0  0  diffUTCDatetimes  1.002402015s_+/-_2_nanoseconds_TAI 0  0  0  0 Transition_to_Early_UTC_Period
-0  1961  1  1  0  0   1  0  0  -9  1  0  UTC  0  2   0  1961  1  1  0  0  0  0  0  -9  1  0  UTC  0  0  diffUTCDatetimes  1.000000024s_+/-_2_nanoseconds_TAI 0  0  0  0 First_second_of_Early_UTC_Period
-0  1968  1  1  0  0   0  0  0  -9  1  0  UTC  0  2   0  1967  12  31  23  59  59  0  0  -9  1  0  UTC  0  0  diffUTCDatetimes  1.013542424s_+/-_2_nanoseconds_TAI 0  0  0  0 Transition_to_Early_UTC2_Period
-0  1968  1  1  0  0   1  0  0  -9  1  0  UTC  0  2   0  1968  1  1  0  0  0  0  0  -9  1  0  UTC  0  0  diffUTCDatetimes  1.000000025s_+/-_2_nanoseconds_TAI 0  0  0  0 First_second_of_Early_UTC2_Period
-0  1972  1  1  0  0   0  0  0  -9  1  0  UTC  0  2   0  1971  12  31  23  59  59  0  0  -9  1  0  UTC  0  0  diffUTCDatetimes  1.107758025s_+/-_2_nanoseconds_TAI 0  0  0  0 Transition_to_Leap_Second_Period
+0  1961  1  1  0  0   0  0  0  -9  1  0  UTC  0  2   0  1960  12  31  23  59  59  0  0  -9  1  0  UTC  0  0  diffUTCDatetimes  1.000000015s_+/-_2_nanoseconds_TAI 0  0  0  0 Transition_to_Early_UTC_Period
+0  1961  1  1  0  0   1  0  0  -9  1  0  UTC  0  2   0  1961  1  1  0  0  0  0  0  -9  1  0  UTC  0  0  diffUTCDatetimes  1.000000015s_+/-_2_nanoseconds_TAI 0  0  0  0 First_second_of_Early_UTC_Period
+0  1968  1  1  0  0   0  0  0  -9  1  0  UTC  0  2   0  1967  12  31  23  59  59  0  0  -9  1  0  UTC  0  0  diffUTCDatetimes  1.000000030s_+/-_2_nanoseconds_TAI 0  0  0  0 No_jump_on_1_Jan_1968
+0  1968  1  1  0  0   1  0  0  -9  1  0  UTC  0  2   0  1968  1  1  0  0  0  0  0  -9  1  0  UTC  0  0  diffUTCDatetimes  1.000000030s_+/-_2_nanoseconds_TAI 0  0  0  0 First_second_of_1968
+0  1972  1  1  0  0   0  0  0  -9  1  0  UTC  0  2   0  1971  12  31  23  59  59  0  0  -9  1  0  UTC  0  0  diffUTCDatetimes  1.107758030s_+/-_2_nanoseconds_TAI 0  0  0  0 Transition_to_Leap_Second_Period
 0  1972  1  1  0  0   1  0  0  -9  1  0  UTC  0  2   0  1972  1  1  0  0  0  0  0  -9  1  0  UTC  0  0  diffUTCDatetimes  1.000000000s_+/-_2_nanoseconds_TAI 0  0  0  0 First_second_of_Leap_Second_Period
 0  1960  3  3  0  0   0  0  0  -1  1  0  UTC  0  2   0  1958  3  3  0  0  0  0  0  -1  1  0  UTC  0  0  diffUTCDatetimes  731d_0h_0m_0.9s_+/-_200_milliseconds_TAI 0  0  0  0 NA
 0  2012  6  30  23  59  60  0  0  -1  1  0  UTC  0  2   0  2012  7  1  0  0  0  0  0  -1  1  0  UTC  0  0  diffUTCDatetimes  -1.0s_+/-_200_milliseconds_TAI 0  0  0  0 NA
@@ -665,7 +665,7 @@
 0  1900  3  1  12  0  0  0  0  -5  0  1  UTC  0  0  0  0  0  0  0  0  0  0  0  0  0  0  UTC  0  0  calcTicks  NA  2415093  0  0  0 NA
 0  1904  1  1  12  0  0  0  0  -5  0  1  UTC  0  0  0  0  0  0  0  0  0  0  0  0  0  0  UTC  0  0  calcTicks  NA  2416494  0  0  0 NA
 0  1904  3  1  12  0  0  0  0  -5  0  1  UTC  0  0  0  0  0  0  0  0  0  0  0  0  0  0  UTC  0  0  calcTicks  NA  2416554  0  0  0 NA
-0  1957  12  31  12  0  0  0  0  -5  0  1  UTC  0  0  0  0  0  0  0  0  0  0  0  0  0  0  UTC  0  0  calcTicks  Fail  2436204  0  0  0 NA
+0  1957  12  31  12  0  0  0  0  -5  0  1  UTC  0  0  0  0  0  0  0  0  0  0  0  0  0  0  UTC  0  0  calcTicks  NA  2436217  0  0  0 NA
 0  2016 6  1 1 5 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 dayOfMonthFromWeekdayRule NA 3 0 0 0 Recent_date_with_no_offset
 0  2016 6  3 1 5 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 dayOfMonthFromWeekdayRule NA 3 0 0 0 Recent_date_with_offset
 0  2016 6  1 6 5 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 dayOfMonthFromWeekdayRule NA 24 0 0 0 Recent_date_with_Last_specifier
@@ -689,3 +689,7 @@
 19000228 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 firstGregorianDate NA 19000313 0 0 0 Just_before_increase_to_13_days
 19000229 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 firstGregorianDate NA 19000314 0 0 0 Day_when_transition_to_13_days_takes_place
 19000301 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 firstGregorianDate NA 19000315 0 0 0 Day_after_transition_to_13_days_takes_place
+0  2010  12  5  12  0  0  0  0  -5  0  12345  UTC  0  0  0  0  0  0  0  0  0  0  0  0  0  0  UTC  0  0  calcTicks  Fail  0  0  0  0 Invalid_calendar
+0  2010  12  5  0  0  0  0  0  3  29  0  UTC  0  0  0  0  0  0  0  0  0  0  0  0  0  0  UTC  0  0  asStringUTCDatetime  05-Dec-2010_+/-_29_days_UTC  0  0  0  0 Largest_uncertainty_in_days
+0  2010  12  1  0  0  0  0  0  4  11  0  UTC  0  0  0  0  0  0  0  0  0  0  0  0  0  0  UTC  0  0  asStringUTCDatetime  Dec-2010_+/-_11_months_UTC  0  0  0  0 Largest_uncertainty_in_months
+0  2010  12  5  0  0  0  0  0  3  30  0  UTC  0  0  0  0  0  0  0  0  0  0  0  0  0  0  UTC  0  0  asStringUTCDatetime  Fail  0  0  0  0 Uncertainty_in_days_too_large

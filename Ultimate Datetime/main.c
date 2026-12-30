@@ -2,6 +2,341 @@
 #include "../LocalDatetimeDLL/LocalDatetime.h"
 #include "private.h"
 #include <time.h>
+static void reportCheck(FILE *ofp, int passed, const char *description)
+{
+	fprintf(ofp, "\n%s %s", (passed ? "PASSED" : "FAILED"), description);
+}
+
+static int isDate(UTCDatetime u, int32_t year, uint8_t month, uint8_t dayOfMonth)
+{
+	return u.taiInit == 0 && u.year == year && u.month == month && u.dayOfMonth == dayOfMonth;
+}
+
+static int isLocalTime(const char *timezone, int32_t year, uint8_t month, uint8_t day, uint8_t hour, uint8_t minute,
+	uint8_t localDay, uint8_t localHour, uint8_t localMinute)
+{
+	// Check the wall time that corresponds to a UTC time
+	LocalCalCoordsDT l = createLocalCalCoordsDTFromUTCDatetime(createUTCDatetime(0, year, month, day, hour, minute, 0, 0, 0,
+		99, 0, 0, 1), timezone, 2, 0, 1);
+	return l.lccInit == 0 && l.cc.date.dayOfMonth == localDay && l.cc.time.hour == localHour && l.cc.time.minute == localMinute;
+}
+
+static void regressionChecks(FILE *ofp)
+{
+	// Checks that need more than one function call or a local datetime, so do not fit the input file format
+	UTCDatetime bad, good, r, r2, u;
+	RelCalCoords month1, rcc;
+	TAIRelDatetime hour1, badRel;
+	LocalCalCoordsDT badL, goodL, l;
+	DateCoords d;
+	CalCoords cc;
+	LocalDatetime ldt, ldt2;
+	char string[130], string2[130];
+
+	// Dates derived from ticks
+	r = createUTCDatetime(0, 1500, 12, 31, 12, 0, 0, 0, 0, 99, 0, 0, 1);
+	reportCheck(ofp, isDate(deriveUTCDatetime(r.tai, 99, 0, 1), 1500, 12, 31), "31 Dec of a leap year before 1582 is derived from ticks");
+	r = createUTCDatetime(0, 2800, 1, 1, 0, 0, 0, 0, 0, 99, 0, 0, 1);
+	reportCheck(ofp, isDate(deriveUTCDatetime(r.tai, 99, 0, 1), 2800, 1, 1), "1 Jan 2800 is derived from ticks");
+
+	// Calendar conversions
+	r = createUTCDatetime(0, 1916, 12, 31, 12, 0, 0, 0, 0, 99, 0, 1, 1);
+	reportCheck(ofp, isDate(r, 1917, 1, 13), "Julian 31 Dec 1916 is Gregorian 13 Jan 1917");
+	r = createUTCDatetime(0, 1600, 12, 20, 12, 0, 0, 0, 0, 99, 0, 1, 1);
+	reportCheck(ofp, isDate(r, 1600, 12, 30), "Julian 20 Dec 1600 is Gregorian 30 Dec 1600");
+	d = convertToJulian(createDateCoords(0, 1590, 3, 5, 0));
+	reportCheck(ofp, d.year == 1590 && d.month == 2 && d.dayOfMonth == 23, "Gregorian 5 Mar 1590 is Julian 23 Feb 1590");
+
+	d = convertToJulian(createDateCoords(0, 1752, 9, 14, 17520902));
+	reportCheck(ofp, d.dateInit == 0 && d.year == 1752 && d.month == 9 && d.dayOfMonth == 3 && d.calendar == 1, "The first British Gregorian date, 14 Sep 1752, is Julian 3 Sep 1752");
+	d = convertToCalendar(createDateCoords(0, 1752, 9, 13, 0), 17520902);
+	reportCheck(ofp, d.dateInit == 0 && d.year == 1752 && d.month == 9 && d.dayOfMonth == 2 && d.calendar == 17520902, "Gregorian 13 Sep 1752 is 2 Sep 1752 on the British calendar");
+
+	d = convertToCalendar(createDateCoords(0, 5000, 1, 1, 1), 17520902);
+	reportCheck(ofp, d.dateInit == 0 && d.year == 5000 && d.month == 2 && d.dayOfMonth == 5 && d.calendar == 17520902, "Julian 1 Jan 5000 is 5 Feb 5000 on the British calendar");
+	d = convertToJulian(createDateCoords(0, 5000, 2, 5, 17520902));
+	reportCheck(ofp, d.dateInit == 0 && d.year == 5000 && d.month == 1 && d.dayOfMonth == 1 && d.calendar == 1, "5 Feb 5000 on the British calendar is Julian 1 Jan 5000");
+	d = convertToJulian(createDateCoords(0, 4100, 3, 29, 41000228));
+	reportCheck(ofp, d.dateInit == 0 && d.year == 4100 && d.month == 2 && d.dayOfMonth == 29, "The first Gregorian date of the last calendar allowed, 29 Mar 4100, is Julian 29 Feb 4100");
+
+	l = translateLocalCalCoordsDT(createLocalCalCoordsDT(0, 2024, 2, 28, 21, 0, 0, 0, 0, 20240228, "America/New_York", 'w', ' ', 1), "America/Juneau", 2);
+	reportCheck(ofp, l.lccInit == 0 && l.cc.date.month == 2 && l.cc.date.dayOfMonth == 28 && l.cc.time.hour == 17, "Translate between time zones at a calendar changeover during daylight savings time");
+
+	l = translateLocalCalCoordsDT(createLocalCalCoordsDT(0, 1867, 10, 6, 12, 0, 0, 0, 0, 18671006, "America/Juneau", 'u', ' ', 1), "America/Juneau", 2);
+	reportCheck(ofp, l.lccInit == 0 && l.cc.date.dayOfMonth == 19 && l.cc.time.hour == 3 && l.bOrA == 1, "A repeated time at the calendar changeover in Alaska in October 1867");
+
+	// Invalid UTCDatetimes cannot be compared or used in arithmetic
+	hour1 = createTAIRelDatetime(0, 0, 1, 0, 0, 0, 0, 0, 99, 0);
+	badRel = createTAIRelDatetime(0, 0, 99, 0, 0, 0, 0, 0, 99, 0);
+	good = createUTCDatetime(0, 2019, 1, 1, 0, 0, 0, 0, 0, 99, 0, 0, 1);
+	bad = createUTCDatetime(0, 2019, 13, 1, 0, 0, 0, 0, 0, 99, 0, 0, 1);
+	reportCheck(ofp, !mustBeLessUTCDatetimes(bad, good) && !canBeLessUTCDatetimes(bad, good) && !isLessMidpointUTCDatetimes(bad, good) &&
+		!mustBeGreaterUTCDatetimes(good, bad) && !canBeGreaterUTCDatetimes(good, bad) && !isGreaterMidpointUTCDatetimes(good, bad) &&
+		!mayBeLessOrEqualUTCDatetimes(bad, good) && !mayBeGreaterOrEqualUTCDatetimes(good, bad), "An invalid UTCDatetime is not ordered");
+	reportCheck(ofp, !mustEqualUTCDatetimes(bad, bad) && !canEqualUTCDatetimes(bad, bad) && !isEqualMidpointUTCDatetimes(bad, bad) &&
+		mayNotEqualUTCDatetimes(bad, bad) && cannotEqualUTCDatetimes(bad, bad) && isNotEqualMidpointUTCDatetimes(bad, bad), "An invalid UTCDatetime is not equal to itself");
+	reportCheck(ofp, mustEqualUTCDatetimes(good, good) && canEqualUTCDatetimes(good, good) && !cannotEqualUTCDatetimes(good, good), "A valid, exact UTCDatetime is equal to itself");
+	reportCheck(ofp, addRelToUTCDatetime(bad, hour1, 1).taiInit != 0 && subtractRelFromUTCDatetime(good, badRel, 1).taiInit != 0 &&
+		diffUTCDatetimes(good, bad).relInit != 0, "UTCDatetime arithmetic reports invalid input");
+
+	// Local datetimes with a rejected time zone
+	goodL = createLocalCalCoordsDT(0, 2018, 11, 4, 0, 30, 0, 0, 0, 0, "America/New_York", 'w', ' ', 1);
+	badL = createLocalCalCoordsDT(0, 2018, 11, 4, 0, 30, 0, 0, 0, 0, "Not/A_Zone", 'w', ' ', 1);
+	reportCheck(ofp, addRelToLocalCalCoordsDT(badL, hour1, 1).lccInit == InvalidTimeZone &&
+		subtractRelFromLocalCalCoordsDT(badL, hour1, 1).lccInit == InvalidTimeZone, "Adding to a local datetime with an invalid time zone reports the error");
+	reportCheck(ofp, addRelToLocalCalCoordsDT(goodL, badRel, 1).lccInit != 0, "Adding an invalid relative datetime to a local datetime reports an error");
+	reportCheck(ofp, diffLocalCalCoordsDTs(badL, goodL).relInit != 0 && diffLocalCalCoordsDTs(goodL, badL).relInit != 0, "Subtracting local datetimes reports invalid input");
+	reportCheck(ofp, createUTCDatetimeFromLocalCalCoordsDT(badL, 99, 0).taiInit == InvalidTimeZone &&
+		createLocalDatetimeFromLocalCalCoordsDT(badL, 99, 0).ldtInit == InvalidTimeZone &&
+		translateToUniversal(badL).lccInit == InvalidTimeZone && translateFrame(badL, 0).lccInit == InvalidTimeZone, "Converting a local datetime with an invalid time zone reports the error");
+	reportCheck(ofp, !isLessLocalCalCoordsDT(badL, goodL) && !isGreaterOrEqualLocalCalCoordsDT(badL, goodL) &&
+		!isEqualLocalCalCoordsDT(badL, goodL) && isNotEqualLocalCalCoordsDT(badL, goodL), "An invalid local datetime is not ordered or equal");
+	l = addRelToLocalCalCoordsDT(goodL, hour1, 1);
+	reportCheck(ofp, l.lccInit == 0 && l.cc.time.hour == 1 && l.bOrA == 1, "00:30 plus 1 hour is the first 01:30 when clocks go back");
+
+	// Compare local datetimes in different time zones and in a repeated hour
+	goodL = createLocalCalCoordsDT(0, 2018, 7, 4, 12, 0, 0, 0, 0, 0, "America/New_York", 'w', ' ', 1);
+	l = createLocalCalCoordsDT(0, 2018, 7, 4, 17, 0, 0, 0, 0, 0, "Europe/London", 'w', ' ', 1);
+	reportCheck(ofp, isEqualLocalCalCoordsDT(goodL, l) && isEqualLocalCalCoordsDT(l, goodL), "New York 12:00 equals London 17:00 in either order");
+	l = createLocalCalCoordsDT(0, 2018, 7, 5, 1, 0, 0, 0, 0, 0, "Asia/Tokyo", 'w', ' ', 1);
+	reportCheck(ofp, isEqualLocalCalCoordsDT(goodL, l) && isEqualLocalCalCoordsDT(l, goodL), "New York 12:00 equals Tokyo 01:00 the next day in either order");
+	goodL = createLocalCalCoordsDT(0, 2018, 11, 4, 1, 30, 0, 0, 0, 0, "America/New_York", 'w', 'b', 1);
+	l = createLocalCalCoordsDT(0, 2018, 11, 4, 1, 30, 0, 0, 0, 0, "America/New_York", 'w', 'a', 1);
+	reportCheck(ofp, isLessLocalCalCoordsDT(goodL, l) && isGreaterLocalCalCoordsDT(l, goodL), "The first 01:30 is before the second 01:30 when clocks go back");
+
+	// Calendar changeover, where the universal date can fall on a skipped day
+	goodL = createLocalCalCoordsDT(0, 1582, 10, 4, 23, 30, 0, 0, 0, 0, "America/New_York", 'w', ' ', 1);
+	r = createUTCDatetimeFromLocalCalCoordsDT(goodL, 99, 0);
+	l = addRelToLocalCalCoordsDT(goodL, hour1, 1);
+	reportCheck(ofp, isDate(r, 1582, 10, 15) && r.hour == 4 && l.lccInit == 0 && l.cc.date.dayOfMonth == 15 && l.cc.time.hour == 0,
+		"New York 23:30 on the last Julian day converts to UTC, and 1 hour later is the first Gregorian day");
+	goodL = createLocalCalCoordsDT(0, 1582, 10, 15, 0, 30, 0, 0, 0, 0, "Asia/Tokyo", 'w', ' ', 1);
+	r = createUTCDatetimeFromLocalCalCoordsDT(goodL, 99, 0);
+	l = subtractRelFromLocalCalCoordsDT(goodL, hour1, 1);
+	reportCheck(ofp, isDate(r, 1582, 10, 4) && l.lccInit == 0 && l.cc.date.dayOfMonth == 4 && l.cc.time.hour == 23,
+		"Tokyo 00:30 on the first Gregorian day converts to UTC, and 1 hour earlier is the last Julian day");
+
+	goodL = createLocalCalCoordsDT(0, 1752, 9, 2, 23, 30, 0, 0, 0, 17520902, "America/New_York", 'w', ' ', 1);
+	l = translateLocalCalCoordsDT(goodL, "Europe/London", 2);
+	reportCheck(ofp, l.lccInit == 0 && l.cc.date.month == 9 && l.cc.date.dayOfMonth == 14 && l.cc.date.calendar == 17520902 &&
+		isEqualLocalCalCoordsDT(goodL, l) && isEqualLocalCalCoordsDT(l, goodL), "New York on the last British Julian day translates to the first Gregorian day in London");
+	d = convertToCalendar(createDateCoords(0, 1753, 3, 1, 0), 2);
+	reportCheck(ofp, d.year == 1753 && d.month == 3 && d.dayOfMonth == 1 && d.calendar == 2, "The first Swedish Gregorian date is 1 Mar 1753");
+
+	// Uncertainties that round past the maximum for their precision
+	r = addRelToUTCDatetime(createUTCDatetime(0, 2010, 6, 15, 12, 30, 30, 0, 0, -5, 9, 0, 1), createTAIRelDatetime(0, 1, 0, 0, 0, 0, 0, 0, -5, 0), 1);
+	reportCheck(ofp, r.taiInit == 0 && r.precision == -4 && r.uncertainty == 1, "An uncertainty that rounds to 10 moves to the next precision");
+	r = addRelToUTCDatetime(createUTCDatetime(0, 2010, 6, 15, 12, 30, 0, 0, 0, 1, -59, 0, 1), createTAIRelDatetime(0, 1, 0, 0, 0, 0, 0, 0, -1, 6), 1);
+	reportCheck(ofp, r.taiInit == 0 && r.precision == 1 && r.uncertainty == 1, "An uncertainty that rounds to 60 seconds becomes 1 minute");
+
+	// Time zone data
+	reportCheck(ofp, isLocalTime("Europe/Paris", 2013, 3, 31, 0, 30, 31, 1, 30) && isLocalTime("Europe/Paris", 2013, 3, 31, 1, 30, 31, 3, 30) &&
+		isLocalTime("Europe/Paris", 2013, 10, 27, 0, 30, 27, 2, 30) && isLocalTime("Europe/Paris", 2013, 10, 27, 1, 30, 27, 2, 30),
+		"Rules in universal time - Paris changes at 01:00 UTC");
+	l = createLocalCalCoordsDT(0, 2013, 3, 31, 2, 30, 0, 0, 0, 0, "Europe/Paris", 'w', ' ', 1);
+	reportCheck(ofp, l.lccInit == InvalidDatetime, "Paris 02:30 is skipped when clocks go forward");
+	reportCheck(ofp, isLocalTime("Europe/Istanbul", 2018, 1, 4, 9, 0, 4, 12, 0), "Istanbul is 3 hours ahead of UTC in January, 2018");
+	reportCheck(ofp, isLocalTime("Australia/Sydney", 1971, 1, 5, 0, 0, 5, 10, 0), "Sydney is on standard time before its first daylight savings rule in 1971");
+	reportCheck(ofp, isLocalTime("America/Santiago", 2015, 7, 1, 12, 0, 1, 9, 0), "Daylight savings time continues through a year without rules - Santiago in 2015");
+	reportCheck(ofp, isLocalTime("America/Port-au-Prince", 2025, 7, 1, 12, 0, 1, 8, 0), "A perpetual rule can start after a gap - Haiti since 2017");
+	reportCheck(ofp, isLocalTime("Asia/Jerusalem", 2011, 3, 31, 23, 30, 1, 2, 30) == 0 && isLocalTime("Asia/Jerusalem", 2011, 4, 1, 0, 30, 1, 3, 30),
+		"A rule for a Friday on or before the 1st - Jerusalem in 2011");
+	reportCheck(ofp, isLocalTime("Europe/Samara", 2010, 3, 27, 22, 30, 28, 2, 30), "A simultaneous change of GMT offset and rule - Samara in 2010");
+	goodL = createLocalCalCoordsDT(0, 2018, 7, 4, 12, 0, 0, 0, 0, 0, "US/Eastern", 'w', ' ', 1);
+	l = translateLocalCalCoordsDT(goodL, "Asia/Istanbul", 2);
+	reportCheck(ofp, goodL.lccInit == 0 && l.lccInit == 0 && l.cc.time.hour == 19, "Links can be used to create a local datetime and as a translation target");
+
+	// LocalDatetime
+	ldt = createLocalDatetime(0, 2018, 7, 4, 12, 30, 15, 250000000, 0, -2, 5, 0, "America/New_York", 'w', ' ', 1);
+	reportCheck(ofp, strcmp(asStringLocalDatetime(ldt, string), "04-Jul-2018 12:30:15.25 +/- 50 milliseconds America/New_York") == 0,
+		"A LocalDatetime keeps its time zone, precision and uncertainty");
+	ldt2 = translateLocalDatetime(ldt, "Asia/Tokyo", 2);
+	reportCheck(ofp, strcmp(asStringLocalDatetime(ldt2, string), "05-Jul-2018 01:30:15.25 +/- 50 milliseconds Asia/Tokyo") == 0 &&
+		isEqualTicks(ldt.tai, ldt2.tai), "Translate a LocalDatetime to a different time zone");
+	r = createUTCDatetimeFromLocalDatetime(ldt);
+	reportCheck(ofp, isDate(r, 2018, 7, 4) && r.hour == 16 && r.precision == -2 && r.uncertainty == 5, "Create a UTCDatetime from a LocalDatetime");
+	l = createLocalCalCoordsDTFromLocalDatetime(ldt);
+	reportCheck(ofp, l.lccInit == 0 && l.cc.time.hour == 12 && l.cc.time.nanosecond == 250000000 && l.frame == 2 &&
+		strcmp(l.timezone, "America/New_York") == 0, "Create a LocalCalCoordsDT from a LocalDatetime");
+	ldt = createLocalDatetime(0, 2018, 7, 4, 12, 0, 0, 0, 0, 3, 1, 0, "Asia/Tokyo", 'w', ' ', 1);
+	r = deriveUTCDatetime(ldt.tai, 99, 0, 1);
+	reportCheck(ofp, isDate(r, 2018, 7, 3) && r.hour == 15 && r.minute == 0, "A local day begins at midnight local time");
+	ldt = createLocalDatetime(0, 2017, 10, 15, 12, 0, 0, 0, 0, 3, 1, 0, "America/Sao_Paulo", 'w', ' ', 1);
+	reportCheck(ofp, ldt.ldtInit == 0 && ldt.dayOfMonth == 15 && ldt.hour == 1 && ldt.minute == 0, "A local day without a midnight begins when the clocks change");
+	ldt = createLocalDatetime(0, 2018, 11, 4, 1, 30, 0, 0, 0, 0, 1, 0, "America/New_York", 'w', 'a', 1);
+	l = createLocalCalCoordsDTFromLocalDatetime(ldt);
+	reportCheck(ofp, l.lccInit == 0 && l.bOrA == 2 && l.cc.time.hour == 1, "A LocalDatetime identifies the second occurrence of a repeated hour");
+	ldt = createLocalDatetime(0, 1900, 1, 1, 12, 0, 0, 0, 0, 99, 0, 0, "Asia/Phnom_Penh", 'w', ' ', 1);
+	reportCheck(ofp, ldt.ldtInit == 0 && getLDTNanoSecond(ldt) == 0 && ldt.second == 0, "An offset with a fraction of a second does not affect the local time");
+	ldt = createLocalDatetime(0, 2018, 7, 4, 12, 0, 0, 0, 0, 99, 0, 0, "Not/A_Zone", 'w', ' ', 1);
+	reportCheck(ofp, ldt.ldtInit == InvalidTimeZone && createUTCDatetimeFromLocalDatetime(ldt).taiInit == InvalidTimeZone &&
+		translateLocalDatetime(ldt, "Asia/Tokyo", 2).ldtInit == InvalidTimeZone && getLDTTimeZoneName(ldt)[0] == '\0',
+		"An invalid LocalDatetime reports the error");
+	reportCheck(ofp, strcmp(unpackTimeZoneFields(packTimeZoneFields("America/New_York", 0, 2, 0, 0, 0, 0, 0)).timezone, "America/New_York") == 0 &&
+		strcmp(unpackTimeZoneFields(255).timezone, TimeZones[TimeZoneIndexFromNumber[255]][0]) == 0, "Permanent time zone numbers identify the time zone");
+
+	// Uncertainty ranges are not adjusted for the precision
+	reportCheck(ofp, canEqualUTCDatetimes(createUTCDatetime(0, 2018, 5, 1, 0, 0, 0, 0, 0, 4, 1, 0, 1),
+		createUTCDatetime(0, 2018, 5, 20, 0, 0, 0, 0, 0, 3, 1, 0, 1)), "May 2018 +/- 1 month can equal 20 May 2018 +/- 1 day");
+
+	// LocalDatetime comparisons and arithmetic
+	ldt = createLocalDatetime(0, 2018, 7, 4, 12, 0, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', ' ', 1);
+	ldt2 = createLocalDatetime(0, 2018, 7, 5, 1, 0, 0, 0, 0, 99, 0, 0, "Asia/Tokyo", 'w', ' ', 1);
+	reportCheck(ofp, mustEqualLocalDatetimes(ldt, ldt2) && !mustBeLessLocalDatetimes(ldt, ldt2), "LocalDatetimes in different time zones can be equal");
+	ldt2 = createLocalDatetime(0, 2018, 7, 4, 0, 0, 0, 0, 0, 3, 1, 0, "America/New_York", 'w', ' ', 1);
+	reportCheck(ofp, canEqualLocalDatetimes(ldt, ldt2) && canBeLessLocalDatetimes(ldt2, ldt) && !mustBeLessLocalDatetimes(ldt2, ldt), "A LocalDatetime with a precision of days can equal a time on that day");
+	ldt = createLocalDatetime(0, 2018, 11, 3, 12, 0, 0, 0, 0, 1, 5, 0, "America/New_York", 'w', ' ', 1);
+	ldt2 = addRelToLocalDatetime(ldt, createTAIRelDatetime(0, 1, 0, 0, 0, 0, 0, 0, 99, 0), 1);
+	reportCheck(ofp, ldt2.ldtInit == 0 && ldt2.dayOfMonth == 4 && ldt2.hour == 11 && ldt2.precision == 1 && ldt2.uncertainty == 5, "Noon plus 24 hours is 11:00 when clocks go back");
+	reportCheck(ofp, isEqualMidpointLocalDatetimes(subtractRelFromLocalDatetime(ldt2, createTAIRelDatetime(0, 1, 0, 0, 0, 0, 0, 0, 99, 0), 1), ldt), "Subtract the 24 hours");
+	badRel = diffLocalDatetimes(createLocalDatetime(0, 2018, 11, 4, 1, 30, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', 'a', 1),
+		createLocalDatetime(0, 2018, 11, 4, 1, 30, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', 'b', 1));
+	reportCheck(ofp, badRel.relInit == 0 && isEqualRelTicks(badRel.relTicks, hour1.relTicks), "The occurrences of a repeated hour are 1 hour apart");
+	ldt2 = createLocalDatetime(0, 2018, 13, 4, 1, 30, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', ' ', 1);
+	reportCheck(ofp, addRelToLocalDatetime(ldt2, hour1, 1).ldtInit == InvalidMonth && diffLocalDatetimes(ldt, ldt2).relInit != 0 &&
+		!canEqualLocalDatetimes(ldt2, ldt2) && !canBeLessLocalDatetimes(ldt2, ldt), "An invalid LocalDatetime cannot be used in arithmetic or comparisons");
+
+	// Adjust LocalDatetimes that were saved before a change to the time zones or leap seconds.
+	//	Simulate this by changing the ticks without changing the local time.
+	ldt = createLocalDatetime(0, 2030, 7, 4, 12, 0, 0, 5, 0, 1, 5, 0, "America/New_York", 'w', ' ', 1);
+	ldt2 = adjustLocalDatetime(ldt);
+	reportCheck(ofp, isEqualTicks(ldt2.tai, ldt.tai) && ldt2.hour == 12 && ldt2.tzFields == ldt.tzFields, "Adjusting a consistent LocalDatetime does not change it");
+	ldt2 = ldt;
+	ldt2.tai = addRelTicksToTicks(ldt.tai, hour1.relTicks);
+	ldt2 = adjustLocalDatetime(ldt2);
+	reportCheck(ofp, isEqualTicks(ldt2.tai, ldt.tai) && ldt2.hour == 12 && ldt2.precision == 1 && ldt2.uncertainty == 5, "With a futureAdjust of 1, the local time is preserved");
+	ldt = createLocalDatetime(0, 2030, 7, 4, 12, 0, 0, 5, 0, 1, 5, 0, "America/New_York", 'w', ' ', 2);
+	ldt2 = ldt;
+	ldt2.tai = addRelTicksToTicks(ldt.tai, hour1.relTicks);
+	ldt2 = adjustLocalDatetime(ldt2);
+	reportCheck(ofp, !isEqualTicks(ldt2.tai, ldt.tai) && ldt2.hour == 13 && ldt2.precision == 1 && ldt2.uncertainty == 5, "With a futureAdjust of 2, the ticks are preserved");
+	ldt = createLocalDatetime(0, 2018, 11, 4, 1, 30, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', 'a', 1);
+	ldt2 = ldt;
+	ldt2.tai = subtractRelTicksFromTicks(ldt.tai, createTAIRelDatetime(0, 0, 0, 0, 1, 0, 0, 0, 99, 0).relTicks);
+	reportCheck(ofp, isEqualTicks(adjustLocalDatetime(ldt2).tai, ldt.tai), "Adjusting for a leap second keeps the second occurrence of a repeated hour");
+	ldt = createLocalDatetime(0, 2018, 3, 11, 1, 30, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', ' ', 1);
+	ldt.hour = 2;
+	ldt2 = adjustLocalDatetime(ldt);
+	reportCheck(ofp, ldt2.ldtInit == 0 && ldt2.hour == 3 && ldt2.minute == 30 && isEqualTicks(ldt2.tai, addRelTicksToTicks(ldt.tai, hour1.relTicks)),
+		"A local time that no longer exists moves later");
+	ldt = createLocalDatetime(0, 2018, 13, 4, 1, 30, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', ' ', 1);
+	reportCheck(ofp, adjustLocalDatetime(ldt).ldtInit == InvalidMonth, "Adjusting an invalid LocalDatetime reports the error");
+
+	// Adjust UTCDatetimes that were saved before a leap second was added.  Simulate this by changing the ticks.
+	r = createUTCDatetime(0, 2030, 7, 4, 0, 0, 0, 5, 0, 3, 2, 0, 1);
+	u = r;
+	u.tai = subtractRelTicksFromTicks(r.tai, createTAIRelDatetime(0, 0, 0, 0, 1, 0, 0, 0, 99, 0).relTicks);
+	reportCheck(ofp, isEqualTicks(adjustUTCDatetime(r).tai, r.tai) && isDate(adjustUTCDatetime(r), 2030, 7, 4), "Adjusting a consistent UTCDatetime does not change it");
+	r2 = adjustUTCDatetime(u);
+	reportCheck(ofp, isEqualTicks(r2.tai, r.tai) && isDate(r2, 2030, 7, 4) && r2.precision == 3 && r2.uncertainty == 2 && r2.futureAdjust == 1,
+		"With a futureAdjust of 1, the calendar fields of a UTCDatetime are preserved");
+	u.futureAdjust = 2;
+	r2 = adjustUTCDatetime(u);
+	reportCheck(ofp, isEqualTicks(r2.tai, u.tai) && isDate(r2, 2030, 7, 3) && r2.hour == 23 && r2.second == 59 && r2.precision == 3 &&
+		r2.futureAdjust == 2, "With a futureAdjust of 2, the ticks of a UTCDatetime are preserved");
+
+	// RelCalCoords arithmetic
+	month1 = createRelCalCoords(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 99, 0, 0);
+	rcc = createRelCalCoords(0, 1, 14, 3, 25, 61, 61, 500000000, 0, 1, 1, 5, 0);
+	reportCheck(ofp, strcmp(asStringRelCalCoords(rcc, string), "-2 years 2 months 4 days 2h 2m 1.5s +/- 5 minutes") == 0, "Create and format a RelCalCoords");
+	reportCheck(ofp, createRelCalCoords(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 4, 40, 0).rccInit == InvalidRelPrecision &&
+		createRelCalCoords(114, 0, 0, 0, 0, 0, 0, 0, 0, 0, 99, 0, 0).rccInit == RelTimeGtMax, "An invalid RelCalCoords reports the error");
+	cc = addRelCalToCalCoords(createCalCoords(0, 2019, 12, 15, 10, 30, 0, 0, 0, 0), month1);
+	reportCheck(ofp, cc.ccInit == 0 && strcmp(asStringCalCoords(cc, string), asStringCalCoords(createCalCoords(0, 2020, 1, 15, 10, 30, 0, 0, 0, 0), string2)) == 0,
+		"15 Dec 2019 plus 1 month is 15 Jan 2020");
+	cc = addRelCalToCalCoords(createCalCoords(0, 2019, 1, 31, 0, 0, 0, 0, 0, 0), month1);
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.month == 2 && cc.date.dayOfMonth == 28, "31 Jan 2019 plus 1 month is 28 Feb 2019 with LDOM");
+	cc = addRelCalToCalCoords(createCalCoords(0, 2020, 1, 31, 0, 0, 0, 0, 0, 0), month1);
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.month == 2 && cc.date.dayOfMonth == 29, "31 Jan 2020 plus 1 month is 29 Feb 2020 with LDOM");
+	month1.endOfMonth = NDONM;
+	cc = addRelCalToCalCoords(createCalCoords(0, 2019, 1, 31, 0, 0, 0, 0, 0, 0), month1);
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.month == 3 && cc.date.dayOfMonth == 3, "31 Jan 2019 plus 1 month is 3 Mar 2019 with NDONM");
+	cc = addRelCalToCalCoords(createCalCoords(0, 2020, 1, 31, 0, 0, 0, 0, 0, 0), month1);
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.month == 3 && cc.date.dayOfMonth == 2, "31 Jan 2020 plus 1 month is 2 Mar 2020 with NDONM");
+	cc = subtractRelCalFromCalCoords(createCalCoords(0, 2019, 5, 31, 0, 0, 0, 0, 0, 0), month1);
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.month == 5 && cc.date.dayOfMonth == 1, "31 May 2019 minus 1 month is 1 May 2019 with NDONM");
+	reportCheck(ofp, strcmp(asStringRelCalCoords(month1, string), "1 month NDONM") == 0, "Format the end of month convention");
+	month1.endOfMonth = EOMError;
+	reportCheck(ofp, addRelCalToCalCoords(createCalCoords(0, 2019, 1, 31, 0, 0, 0, 0, 0, 0), month1).ccInit == InvalidDayOfMonth, "31 Jan 2019 plus 1 month does not exist with EOMError");
+	month1.endOfMonth = LDOM;
+	reportCheck(ofp, createRelCalCoords(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 99, 0, 3).rccInit == InvalidEndOfMonth, "An invalid end of month convention reports the error");
+	cc = addRelCalToCalCoords(createCalCoords(0, 1752, 8, 5, 0, 0, 0, 0, 0, 17520902), month1);
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.month == 9 && cc.date.dayOfMonth == 2, "5 Aug 1752 plus 1 month is 2 Sep 1752 on the British calendar");
+	month1.endOfMonth = NDONM;
+	cc = addRelCalToCalCoords(createCalCoords(0, 1752, 8, 5, 0, 0, 0, 0, 0, 17520902), month1);
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.month == 9 && cc.date.dayOfMonth == 16, "5 Aug 1752 plus 1 month is 16 Sep 1752 on the British calendar with NDONM");
+	month1.endOfMonth = LDOM;
+	cc = addRelCalToCalCoords(createCalCoords(0, 1964, 2, 29, 0, 0, 0, 0, 0, 0), createRelCalCoords(0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 99, 0, 0));
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.year == 1965 && cc.date.month == 3 && cc.date.dayOfMonth == 29, "29 Feb 1964 plus 1 year and 1 month is 29 Mar 1965");
+	cc = addRelCalToCalCoords(createCalCoords(0, 1752, 9, 2, 0, 0, 0, 0, 0, 17520902), createRelCalCoords(0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 99, 0, 0));
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.month == 9 && cc.date.dayOfMonth == 14, "2 Sep 1752 plus 1 day is 14 Sep 1752 on the British calendar");
+	rcc = diffCalCoords(createCalCoords(0, 2019, 7, 23, 9, 0, 0, 0, 0, 0), createCalCoords(0, 1776, 7, 4, 12, 0, 0, 0, 0, 0));
+	reportCheck(ofp, strcmp(asStringRelCalCoords(rcc, string), "243 years 18 days 21h") == 0, "Subtract CalCoords");
+	rcc = diffCalCoords(createCalCoords(0, 1776, 7, 4, 12, 0, 0, 0, 0, 0), createCalCoords(0, 2019, 7, 23, 9, 0, 0, 0, 0, 0));
+	reportCheck(ofp, strcmp(asStringRelCalCoords(rcc, string), "-243 years 18 days 21h") == 0, "Subtract CalCoords in the opposite order");
+	r = addRelCalToUTCDatetime(createUTCDatetime(0, 2016, 12, 31, 12, 0, 0, 0, 0, 1, 5, 0, 1), createRelCalCoords(0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 99, 0, 0), 1);
+	reportCheck(ofp, isDate(r, 2017, 1, 1) && r.hour == 12 && r.minute == 0 && r.second == 0 && r.precision == 1 && r.uncertainty == 5, "1 calendar day includes a leap second");
+	ldt = createLocalDatetime(0, 2018, 10, 4, 12, 0, 0, 0, 0, 1, 5, 0, "America/New_York", 'w', ' ', 1);
+	ldt2 = addRelCalToLocalDatetime(ldt, month1, 1);
+	reportCheck(ofp, strcmp(asStringLocalDatetime(ldt2, string), "04-Nov-2018 12:00 +/- 5 minutes America/New_York") == 0, "Adding 1 month keeps the local time when clocks go back");
+	reportCheck(ofp, isEqualTicks(subtractRelCalFromLocalDatetime(ldt2, month1, 1).tai, ldt.tai), "Subtract the 1 month");
+	ldt = createLocalDatetime(0, 2018, 2, 11, 2, 30, 0, 0, 0, 99, 0, 0, "America/New_York", 'w', ' ', 1);
+	reportCheck(ofp, addRelCalToLocalDatetime(ldt, month1, 1).ldtInit == InvalidDatetime, "Adding 1 month to a time that does not exist a month later");
+
+	// UTC from 1961 through 1971.  TAI - UTC is from the US Naval Observatory.
+	{
+		static const int utcDate[8][3] = { {1961, 1, 1}, {1961, 8, 1}, {1962, 1, 1}, {1964, 1, 1}, {1965, 7, 1}, {1966, 1, 1}, {1968, 2, 1}, {1972, 1, 1} };
+		static const uint32_t offset[8][2] = { {1, 422818000}, {1, 647570000}, {1, 845858000}, {2, 765794000}, {3, 974706000}, {4, 313170000}, {6, 185682000}, {10, 0} };
+		TAITicks unadjusted = createUTCDatetime(0, 1957, 1, 1, 0, 0, 0, 0, 0, 99, 0, 0, 1).tai;
+		int i, days, numCorrect = 0;
+		for (i = 0; i < 8; i++)
+		{
+			days = (utcDate[i][0] - 1957) * 365 + (utcDate[i][0] - 1957) / 4 + (int)dayOfYearFromDate(createDateCoords(0, utcDate[i][0], (uint8_t)utcDate[i][1], (uint8_t)utcDate[i][2], 0)) - 1;
+			numCorrect += isEqualTicks(createUTCDatetime(0, utcDate[i][0], (uint8_t)utcDate[i][1], (uint8_t)utcDate[i][2], 0, 0, 0, 0, 0, 99, 0, 0, 1).tai,
+				addRelTicksToTicks(unadjusted, createRelTicks(0, (uint32_t)days * 86400 + offset[i][0], offset[i][1], 0, 0)));
+		}
+		reportCheck(ofp, numCorrect == 8, "TAI - UTC agrees with the US Naval Observatory from 1961 to 1972");
+	}
+	badRel = diffUTCDatetimes(createUTCDatetime(0, 1961, 1, 1, 0, 0, 0, 0, 0, 99, 0, 0, 1), createUTCDatetime(0, 1960, 12, 31, 23, 59, 59, 999999999, 999999999, 99, 0, 0, 1));
+	reportCheck(ofp, getSeconds(badRel.relTicks) == 0 && getNanoseconds(badRel.relTicks) == 0 && getAttoseconds(badRel.relTicks) <= 3, "There is no jump at the end of 1960");
+	// The cases in Negative Jump Detailed Cases.xlsx, to the nearest microsecond, as UTC seconds are 1.000000015 seconds
+	{
+		static const uint32_t before[8] = { 930000000, 970000000, 970000000, 940000000, 960000000, 949000000, 990000000, 950000000 };
+		static const uint32_t after[8] = { 30000000, 30000000, 80000000, 60000000, 40000000, 50000000, 100000000, 50000000 };
+		static const uint32_t difference[8] = { 100000, 60000, 110000, 70000, 80000, 51000, 110000, 100000 };
+		int i, numCorrect = 0;
+		for (i = 0; i < 8; i++)
+		{
+			r = createUTCDatetime(0, 1961, 7, 31, 23, 59, 59, before[i], 0, 99, 0, 0, 1);
+			r2 = createUTCDatetime(0, 1961, 8, 1, 0, 0, 0, after[i], 0, 99, 0, 0, 1);
+			badRel = diffUTCDatetimes(r2, r);
+			numCorrect += (!isNegativeRelTicks(badRel.relTicks) && (getNanoseconds(badRel.relTicks) + 500) / 1000 == difference[i] &&
+				isEqualRelTicks(diffUTCDatetimes(r, r2).relTicks, negateRelTicks(badRel.relTicks)) && mustBeLessUTCDatetimes(r, r2));
+		}
+		reportCheck(ofp, numCorrect == 8, "Subtract UTCDatetimes across the backward jump on 1 Aug 1961");
+	}
+	r = createUTCDatetime(0, 1961, 7, 31, 23, 59, 59, 970000000, 0, 99, 0, 0, 1);
+	r2 = createUTCDatetime(0, 1961, 8, 1, 0, 0, 0, 20000000, 0, 99, 0, 0, 1);
+	reportCheck(ofp, getUTCNanosecond(r) == 970000000 && getUTCNanosecond(r2) == 20000000 && !isEqualMidpointUTCDatetimes(r, r2),
+		"Times before and after a backward jump are different");
+	r = addRelToUTCDatetime(r, createTAIRelDatetime(0, 0, 0, 0, 0, 100000000, 0, 0, 99, 0), 1);
+	reportCheck(ofp, isDate(r, 1961, 8, 1) && r.second == 0 && (getUTCNanosecond(r) + 500) / 1000 == 70000, "Add 0.1 second across the backward jump");
+	r = createUTCDatetime(0, 1964, 3, 31, 23, 59, 59, 0, 0, 99, 0, 0, 1);
+	r2 = addRelToUTCDatetime(r, createTAIRelDatetime(0, 0, 0, 0, 1, 50000000, 0, 0, 99, 0), 1);
+	reportCheck(ofp, isDate(r2, 1964, 4, 1) && r2.second == 0 && getUTCNanosecond(r2) == 0, "A time within the forward jump on 1 Apr 1964 is midnight");
+	ldt = createLocalDatetimeFromUTCDatetime(createUTCDatetime(0, 1968, 1, 31, 23, 59, 59, 950000000, 0, 99, 0, 0, 1), "America/New_York", 2, 0, 1);
+	ldt2 = createLocalDatetimeFromUTCDatetime(createUTCDatetime(0, 1968, 2, 1, 0, 0, 0, 50000000, 0, 99, 0, 0, 1), "Asia/Tokyo", 2, 0, 1);
+	reportCheck(ofp, getLDTNanoSecond(ldt) == 950000000 && createUTCDatetimeFromLocalDatetime(translateLocalDatetime(ldt, "Asia/Tokyo", 2)).second == 59 &&
+		mustBeLessLocalDatetimes(ldt, ldt2), "A LocalDatetime before the backward jump on 1 Feb 1968");
+
+	// Offset a CalCoords
+	cc = offsetCalCoords(createCalCoords(0, 2018, 12, 31, 23, 30, 0, 0, 0, 0), createUTCOffset(0, 0, 1, 0, 0, 0, "u-s"));
+	reportCheck(ofp, cc.ccInit == 0 && cc.date.year == 2019 && cc.date.month == 1 && cc.date.dayOfMonth == 1 &&
+		cc.time.hour == 0 && cc.time.minute == 30, "Offsetting a CalCoords carries into the next year");
+	cc = offsetCalCoords(createCalCoords(0, 2018, 12, 31, 23, 30, 0, 0, 0, 0), createUTCOffset(0, 0, 1, 0, 0, 0, "sp1"));
+	reportCheck(ofp, cc.ccInit != 0, "A period jump offset cannot be applied to a CalCoords");
+}
+
 int main(void)
 {
 	// Test suite
@@ -126,10 +461,10 @@ int main(void)
 	frame = getPacked8BitValue(tzfields, 2, 20);
 	hund = getPacked8BitValue(tzfields, 7, 22); 
 
-	TimeZoneFields tzf1 = unpackTimeZoneFieldsTZIndex(tzfields);
+	TimeZoneFields tzf1 = unpackTimeZoneFieldsTZNumber(tzfields);
 	TimeZoneFields tzf2 = unpackTimeZoneFields(tzfields); 
 
-	tzfields1 = packTimeZoneFieldsTZIndex(tzf1.timeZoneIndex, tzf1.period, tzf1.frame,
+	tzfields1 = packTimeZoneFieldsTZNumber(tzf1.timeZoneNumber, tzf1.period, tzf1.frame,
 		tzf1.ambigS, tzf1.ambigW, tzf1.beforeFlag, tzf1.futureAdjust, tzf1.fracOffset);
 	tzfields2 = packTimeZoneFields(tzf2.timezone, tzf1.period, tzf1.frame,
 		tzf1.ambigS, tzf1.ambigW, tzf1.beforeFlag, tzf1.futureAdjust, tzf1.fracOffset);
@@ -1526,6 +1861,8 @@ int main(void)
 			fprintf(ofp, "Function %s not found!", functionName);
 		}
 	}
+
+	regressionChecks(ofp);
 
 	// Close the files
 	fclose(ifp);

@@ -3,8 +3,8 @@
 #include "timezones.h"
 
 // The following were computed from a call to createTimeZonePeriods 
-#define maxTimeZonePeriods 54 // The maximum number of periods for a time zone
-#define maxTimeZoneVersionPeriods 52 // The maximum number of periods for a time zone verson
+#define maxTimeZonePeriods 127 // The maximum number of periods for a time zone.  Limited by the 7 bits used in LocalDatetime.
+#define maxTimeZoneVersionPeriods 127 // The maximum number of periods for a time zone verson
 
 #define e7 10000000
 
@@ -214,8 +214,9 @@ typedef struct
 					   to standard or universal time that take place on the last
 					   Julian date and result in a time on the next day */
 	uint32_t tzFields; /* Packed representation of time zone and related fields 
-					    Bits 0 - 8 - timezone Index    Both of these fields need to be recomputed 
-						Bits 9 - 15 - period Index      if the IANA time zone files are changed.
+					    Bits 0 - 8 - permanent time zone number, which is not affected by changes to the
+						              IANA time zone files.  511 indicates no time zone.
+						Bits 9 - 15 - period Index.  Needs to be recomputed if the IANA time zone files are changed.
 						Bits 16 - 17 - frame
 						Bit 18 - ambigS
 						Bit 19 - ambigW
@@ -261,13 +262,16 @@ typedef struct
 						  have changed.  
 						Bits 23 - 29 - fracOffset - If this is a standard or wall time and the offset from universal
 							  time contains a fractional second component, this is the number
-							  of hundredths of a second in that offset.  This is required to
+							  of hundredths of a second to add to universal time, ignoring whole seconds.
+							  E.g., for an offset of -8:12:13.25, this is 75.  This is required to
 							  make the getNano accessor more efficient.  getNano uses the ticks,
 							  which are based on UTC.  If the offset has fractional seconds,
 							  they need to be added to the getNano result.  If this value were
 							  not stored, it would have to be computed from data in the time
 							  zone period.
-						Bits 30 - 31 - reserved */
+						Bit 30 - set if the time is just before one of the backward jumps of UTC, on 1 Aug 1961 and 1 Feb 1968,
+							  so has the same ticks as a time after the jump
+						Bit 31 - reserved */
 	uint8_t sToWMinutes; /* The DST (aka S-W) offset based on the time zone and DSTR in minutes.
 						 All DST offsets are in even number of minutes, with the largest
 						 in the IANA files being 2 hours.  Could have stored sToWOffset, but
@@ -285,7 +289,7 @@ typedef struct
 	// The unpacked representation of time zone fields
 	//	This is the strcuture produced when the the tzFields element of a LocalDatetime is unpacked
 	char timezone[maxTZNameLength];
-	uint32_t timeZoneIndex; // Index of the timezone in the TimeZones array
+	uint32_t timeZoneNumber; // Permanent number of the time zone
 	uint8_t period;
 	uint8_t frame;
 	uint8_t bOrA;
@@ -432,6 +436,7 @@ static const uint32_t tzMask =    0x000001FF; // Lowest 9 bits
 static const uint32_t perMask =   0x0000FE00; // Bits 9 - 15
 static const uint32_t frameMask = 0x00030000; // Bits 16 - 17
 static const uint32_t ambigSMask = 0x00040000; // Bit 18
+static const uint32_t beforeJumpMask = 0x40000000; // Bit 30
 static const uint32_t ambigWMask = 0x00080000; // Bit 19
 static const uint32_t bFlagMask = 0x00100000; // Bit 20
 static const uint32_t faMask =    0x00600000; // Bits 21 - 22
@@ -440,6 +445,7 @@ static const uint32_t fracMask =  0x3F800000; // Bits 23 - 29
 // Time Zone field retrieval functions
 uint32_t getTimeZone(uint32_t tZField)
 {
+	// Permanent time zone number
 	// Lowest 9 bits
 	return (tZField & tzMask);
 }
@@ -608,7 +614,15 @@ uint32_t setPacked32BitValue(uint32_t packedValue, uint8_t numberOfBits, uint8_t
 	return ((packedValue & ~mask) | (value << startingBit));
 }
 
-uint32_t packTimeZoneFieldsTZIndex(uint32_t timeZoneIndex, uint8_t period, uint8_t frame, 
+static const uint32_t noTimeZoneNumber = 511; // Maximum 9 bit value
+
+uint32_t timeZoneIndexFromNumber(uint32_t timeZoneNumber)
+{
+	// Return the index in the TimeZones array of a permanent time zone number, or numTimeZones if there is none
+	return (timeZoneNumber < numTimeZoneNumbers ? TimeZoneIndexFromNumber[timeZoneNumber] : numTimeZones);
+}
+
+uint32_t packTimeZoneFieldsTZNumber(uint32_t timeZoneNumber, uint8_t period, uint8_t frame, 
 	uint8_t ambigS, uint8_t ambigW, uint8_t beforeFlag, uint8_t futureAdjust, uint8_t fracOffset)
 {
 	// Pack the time zone fields into a 32-bit unsigned int
@@ -617,7 +631,7 @@ uint32_t packTimeZoneFieldsTZIndex(uint32_t timeZoneIndex, uint8_t period, uint8
 	uint32_t tzFields = 0;
 
 	// Pack the values
-	tzFields = setPacked32BitValue(tzFields, 9, 0, timeZoneIndex);
+	tzFields = setPacked32BitValue(tzFields, 9, 0, timeZoneNumber);
 	tzFields = setPacked8BitValue(tzFields, 7, 9, period);
 	tzFields = setPacked8BitValue(tzFields, 2, 16, frame);
 	tzFields = setPacked8BitValue(tzFields, 1, 18, ambigS);
@@ -633,7 +647,7 @@ uint32_t packTimeZoneFields(char timezone[], uint8_t period, uint8_t frame, uint
 	uint8_t ambigW, uint8_t beforeFlag, uint8_t futureAdjust, uint8_t fracOffset)
 {
 	// Pack the time zone fields into a 32-bit unsigned int given the time zone or link name
-	uint32_t timeZoneIndex, tzFields = 0, i, j;
+	uint32_t timeZoneNumber, i, j;
 	//
 	// Check the validity of the time zone
 	//	Allow a blank time zone
@@ -641,7 +655,7 @@ uint32_t packTimeZoneFields(char timezone[], uint8_t period, uint8_t frame, uint
 		(strnlen_s(timezone, maxTZNameLength) == 1 && timezone[0] == ' '))
 	{
 		// Blank time zone
-		timeZoneIndex = 511; // Set to maximum 9 bit value
+		timeZoneNumber = noTimeZoneNumber;
 	}
 	else
 	{
@@ -652,8 +666,8 @@ uint32_t packTimeZoneFields(char timezone[], uint8_t period, uint8_t frame, uint
 				if (strncmp(timezone, TimeZones[i][j], maxTZNameLength) == 0)
 				{
 					// Time zone is valid
-					// Save the time zone name index
-					timeZoneIndex = i;
+					// Save the permanent time zone number
+					timeZoneNumber = TimeZoneNumbers[i];
 					goto end;
 				}
 			}
@@ -663,19 +677,19 @@ uint32_t packTimeZoneFields(char timezone[], uint8_t period, uint8_t frame, uint
 		if (i == numTimeZones)
 		{
 			// No match found
-			timeZoneIndex = 511; // Set to maximum 9 bit value
+			timeZoneNumber = noTimeZoneNumber;
 		}
 	}
-	return packTimeZoneFieldsTZIndex(timeZoneIndex, period, frame, ambigS, ambigW, beforeFlag, futureAdjust, fracOffset);
+	return packTimeZoneFieldsTZNumber(timeZoneNumber, period, frame, ambigS, ambigW, beforeFlag, futureAdjust, fracOffset);
 }
 
-TimeZoneFields unpackTimeZoneFieldsTZIndex(uint32_t tzFields)
+TimeZoneFields unpackTimeZoneFieldsTZNumber(uint32_t tzFields)
 {
-	// Unpack tzFields, returning the time zone index
+	// Unpack tzFields, returning the permanent time zone number
 	TimeZoneFields tzf;
 
 	// Unpack the values
-	tzf.timeZoneIndex = getPacked32BitValue(tzFields, 9, 0);
+	tzf.timeZoneNumber = getPacked32BitValue(tzFields, 9, 0);
 	tzf.period = getPacked8BitValue(tzFields, 7, 9);
 	tzf.frame = getPacked8BitValue(tzFields, 2, 16);
 	tzf.bOrA = getBOrA(tzFields);  // Derived from frame, ambigS, ambigW and beforeFlag
@@ -691,11 +705,12 @@ TimeZoneFields unpackTimeZoneFieldsTZIndex(uint32_t tzFields)
 
 TimeZoneFields unpackTimeZoneFields(uint32_t tzFields)
 {
-	// Unpack tzFields, returning the time zone index and the time zone name
-	TimeZoneFields tzf = unpackTimeZoneFieldsTZIndex(tzFields);
+	// Unpack tzFields, returning the permanent time zone number and the time zone name
+	TimeZoneFields tzf = unpackTimeZoneFieldsTZNumber(tzFields);
+	uint32_t timeZoneIndex = timeZoneIndexFromNumber(tzf.timeZoneNumber);
 
-	// Copy the time zone name from the TimeZones array
-	strcpy_s(tzf.timezone, sizeof(tzf.timezone), TimeZones[tzf.timeZoneIndex][0]);
+	// Copy the time zone name from the TimeZones array.  Leave it blank if there is no time zone.
+	if (timeZoneIndex != numTimeZones) strcpy_s(tzf.timezone, sizeof(tzf.timezone), TimeZones[timeZoneIndex][0]);
 	return tzf;
 }
 
@@ -758,6 +773,9 @@ DLLExport const char * asStringLocalCalCoords(LocalCalCoords lcc, char stringCal
 // Apply UTCOffset to LocalCalCoords
 DLLExport LocalCalCoords offsetLocalCalCoords_old(LocalCalCoords lcc, UTCOffset off);
 DLLExport LocalCalCoords offsetLocalCalCoords(LocalCalCoords lcc, UTCOffset off);
+
+// Offset a CalCoords by a UTCOffset
+DLLExport CalCoords offsetCalCoords(CalCoords cc, UTCOffset off);
 
 // Create LocalCalCoordsDT
 DLLExport LocalCalCoordsDT createLocalCalCoordsDT(int8_t gigayear, int32_t year, uint8_t month,
@@ -875,6 +893,78 @@ DLLExport LocalCalCoordsDT translateLocalCalCoordsDT(LocalCalCoordsDT lcc, const
 // Create a LocalDatetime from a LocalCalCoordsDT
 DLLExport LocalDatetime createLocalDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT cc, int8_t precision,
 	int8_t uncertainty);
+
+// Create a LocalDatetime from its elements
+DLLExport LocalDatetime createLocalDatetime(int8_t gigayear, int32_t year, uint8_t month, uint8_t dayOfMonth,
+	uint8_t hour, uint8_t minute, uint8_t second, uint32_t nanosecond, uint32_t attosecond,
+	int8_t precision, int8_t uncertainty, uint32_t calendar, const char timezone[], uint8_t frame,
+	uint8_t bOrA, uint8_t futureAdjust);
+
+// Create a LocalDatetime from a UTCDatetime
+DLLExport LocalDatetime createLocalDatetimeFromUTCDatetime(UTCDatetime utc, const char timezone[],
+	uint8_t frame, uint32_t calendar, uint8_t futureAdjust);
+
+// Create a LocalCalCoordsDT from a LocalDatetime
+DLLExport LocalCalCoordsDT createLocalCalCoordsDTFromLocalDatetime(LocalDatetime ldt);
+
+// Create a UTCDatetime from a LocalDatetime
+DLLExport UTCDatetime createUTCDatetimeFromLocalDatetime(LocalDatetime ldt);
+
+// Translate a LocalDatetime to a specified time zone and frame of reference
+DLLExport LocalDatetime translateLocalDatetime(LocalDatetime ldt, const char timezone[], uint8_t frame);
+
+// Adjust a LocalDatetime that was saved before leap seconds were added or the time zones were changed.
+//	If futureAdjust is 0 or 1, the local time is preserved.  If it is 2, the ticks are preserved.
+DLLExport LocalDatetime adjustLocalDatetime(LocalDatetime ldt);
+
+// LocalDatetime comparison functions, which consider uncertainty and have the same meanings as those for UTCDatetimes
+//	The time zones can be different
+DLLExport int mustEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int mayNotEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int isEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int isNotEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int canEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int cannotEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int isEqualRangeLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int isNotEqualRangeLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int mustBeGreaterLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int mayBeLessOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int isGreaterMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int isLessOrEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int canBeGreaterLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int mustBeLessOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int mustBeLessLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int mayBeGreaterOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int isLessMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int isGreaterOrEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int canBeLessLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport int mustBeGreaterOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+
+// Subtract LocalDatetimes
+DLLExport TAIRelDatetime diffLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+
+// Add TAIRelDatetime to LocalDatetime
+DLLExport LocalDatetime addRelToLocalDatetime(LocalDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust);
+
+// Subtract TAIRelDatetime from LocalDatetime
+DLLExport LocalDatetime subtractRelFromLocalDatetime(LocalDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust);
+
+// Add relative calendar coordinates, e.g., 1 month, to a local datetime, or subtract them
+//	The time of day is kept when the clocks change.  If the clocks skip the resulting time, an error is returned.
+//	If the result is repeated, it is the same occurrence as the original, or the first if that was not repeated.
+DLLExport LocalCalCoordsDT addRelCalToLocalCalCoordsDT(LocalCalCoordsDT lcc, RelCalCoords rcc, uint8_t futureAdjust);
+DLLExport LocalCalCoordsDT subtractRelCalFromLocalCalCoordsDT(LocalCalCoordsDT lcc, RelCalCoords rcc, uint8_t futureAdjust);
+DLLExport LocalDatetime addRelCalToLocalDatetime(LocalDatetime ldt, RelCalCoords rcc, uint8_t futureAdjust);
+DLLExport LocalDatetime subtractRelCalFromLocalDatetime(LocalDatetime ldt, RelCalCoords rcc, uint8_t futureAdjust);
+
+// Format a LocalDatetime.  stringLDT must be dimensioned at least 130.
+DLLExport const char * asStringLocalDatetime(LocalDatetime ldt, char stringLDT[]);
+
+// Compute attosecond field of a LocalDatetime
+DLLExport uint32_t getLDTAttosecond(LocalDatetime ldt);
+
+// Return the name of the time zone of a LocalDatetime.  Blank if there is none.
+DLLExport const char * getLDTTimeZoneName(LocalDatetime ldt);
 
 // Create a UTCDatetime from a LocalCalCoordsDT
 DLLExport UTCDatetime createUTCDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT cc, int8_t precision,

@@ -35,7 +35,11 @@ BOOL APIENTRY DllMain(
 
 #else
 // Linux or OS X
-__atribute__((constructor)) createTimeZonePeriods;
+__attribute__((constructor)) static void initializeLibrary(void)
+{
+	// Called when the library is loaded
+	createTimeZonePeriods();
+}
 #endif
 
 
@@ -607,17 +611,49 @@ LocalCalCoordsDT createLocalCalCoordsDTFromCalCoords(CalCoords cc, const char ti
 	return lcc;
 }
 
+static int isSkippedCalCoords(CalCoords cc)
+{
+	// Determine whether a date was skipped in the transition from the Julian to the Gregorian calendar
+	return cc.date.gigayear == 0 && isSkipped(cc.date.year, cc.date.month, cc.date.dayOfMonth, cc.date.calendar);
+}
+
+static CalCoords skippedOrValidToJulian(CalCoords cc)
+{
+	// Convert to the Julian calendar, allowing for a skipped date
+	//	The calendar changes at midnight wall time, so translating a valid local time can result in
+	//	  the day after the last Julian date, which is a Julian date, or the day before the first
+	//	  Gregorian date, which is a Gregorian date.
+	CalCoords ccJ = cc;
+	if (isSkippedCalCoords(cc))
+	{
+		ccJ.date.calendar = 1;
+		if (isEqualDateCoords_NC(convertToUTCGregorian(ccJ.date), firstGregorianDate(cc.date.calendar))) return ccJ;
+		ccJ.date.calendar = 0;
+	}
+	return convertCalToJulian(ccJ);
+}
+
+static LocalCalCoordsDT translateToUniversalNoSkip(LocalCalCoordsDT lcc)
+{
+	// Translate to universal, ensuring that the result is not a skipped date
+	//	The Julian calendar has no skipped dates, so use it if necessary
+	LocalCalCoordsDT lccU = translateToUniversal(lcc);
+	if (lccU.lccInit != 0 || !isSkippedCalCoords(lccU.cc)) return lccU;
+	lcc.cc = skippedOrValidToJulian(lcc.cc);
+	return translateToUniversal(lcc);
+}
+
 LocalCalCoordsDT createLocalCalCoordsDTFromUTCDatetime(UTCDatetime utc, const char timezone[],
 	uint8_t frame, uint32_t calendar, uint8_t futureAdjust)
 {
 	// Create a LocalCalCoordsDT from a UTCDatetime, time zone elements and calendar
-	LocalCalCoordsDT lcc;
+	LocalCalCoordsDT lcc = { 0 }, lccU;
 	uint32_t i, j;
 	uint8_t frameInt;
 
 	//  Load the cc portion, but do not assume it was initialized correctly
 	lcc.cc = createCalCoords(utc.gigayear, utc.year, utc.month, utc.dayOfMonth, utc.hour, utc.minute,
-		utc.second, getNanosecond(utc.tai), getAttosecond(utc.tai), 0);
+		utc.second, getUTCNanosecond(utc), getUTCAttosecond(utc), 0);
 	lcc.bOrA = 0; // Initial value consistent with creation from UTCDatetime
 	lcc.frame = 0; // Initial value consistent with creation from UTCDatetime
 	lcc.lccInit = utc.taiInit;
@@ -688,10 +724,22 @@ LocalCalCoordsDT createLocalCalCoordsDTFromUTCDatetime(UTCDatetime utc, const ch
 			lcc.cc.date.dayOfMonth) || lcc.cc.time.hour != 23 || lcc.cc.time.minute != 59)
 			lcc.lccInit |= NotALeapSecond;
 	}
+	// The remaining steps require a valid time zone and date
+	if (lcc.lccInit != 0) return lcc;
 	// Do a calendar conversion, if necessary
 	if (calendar != 0) lcc.cc = convertCalToCalendar(lcc.cc, calendar);
 	// Next translate the frame of reference
-	return translateFromUniversal(lcc, timezone, frameInt);
+	lccU = lcc;
+	lcc = translateFromUniversal(lccU, timezone, frameInt);
+	if (lcc.lccInit == 0 && isSkippedCalCoords(lcc.cc))
+	{
+		// The translation landed on a date skipped by the calendar.  The Julian calendar has no
+		//	skipped dates, so translate on that calendar, then convert to the requested calendar.
+		lccU.cc = convertCalToJulian(lccU.cc);
+		lcc = translateFromUniversal(lccU, timezone, frameInt);
+		if (lcc.lccInit == 0) lcc.cc = convertCalToCalendar(lcc.cc, calendar);
+	}
+	return lcc;
 }
 
 LocalCalCoordsDT createLocalCalCoordsDTFromDayOfYear(int8_t gigayear, int32_t year, uint32_t dayOfYear,
@@ -1871,6 +1919,41 @@ LocalCalCoords offsetLocalCalCoords(LocalCalCoords lcc, UTCOffset off)
 	return lcc1;
 }
 
+CalCoords offsetCalCoords(CalCoords cc, UTCOffset off)
+{
+	// Apply a UTCOffset to a CalCoords.
+	//	A CalCoords does not have a frame of reference, so use the one the offset starts from.
+	//	Offsets that jump between time zone periods do not apply to a CalCoords.
+	LocalCalCoords lcc = { 0 };
+
+	if (cc.ccInit != 0) return cc;
+	if (off.uOffInit != 0)
+	{
+		cc.ccInit |= InvalidTimeFrame;
+		return cc;
+	}
+	switch (off.offsetType)
+	{
+	case 0: // u-s
+	case 2: // u-w
+		lcc.frame = 0;
+		break;
+	case 1: // s-w
+	case 6: // s-u
+		lcc.frame = 1;
+		break;
+	case 7: // w-s
+	case 8: // w-u
+		lcc.frame = 2;
+		break;
+	default:
+		cc.ccInit |= InvalidTimeFrame;
+		return cc;
+	}
+	lcc.cc = cc;
+	return offsetLocalCalCoords(lcc, off).cc;
+}
+
 int compareLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 {
 	/* Compare the elements of 2 local datetime coordinates.
@@ -1881,6 +1964,7 @@ int compareLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 	to eliminate extra assignments. */
 
 	UTCOffset GMTOffset1, GMTOffset2, SToWOffset1, SToWOffset2;
+	LocalCalCoordsDT lccIn1 = lcc1, lccIn2 = lcc2;
 
 	// Check whether time zones are different while at least one of the
 	//	frames of reference is not universal or the frames of reference
@@ -1918,7 +2002,7 @@ int compareLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 				GMTOffset1 = PeriodTimeZones[lcc1.timezoneIndex].periods[lcc1.periodIndex].gMTOffset;
 				lcc1 = offsetLocalCalCoordsDT(lcc1, negateUTCOffset(GMTOffset1));
 			}
-			if (lcc2.frame == 2)
+			if (lcc2.frame == 1)
 			{
 				// Translate to universal frame of reference
 				GMTOffset2 = PeriodTimeZones[lcc2.timezoneIndex].periods[lcc2.periodIndex].gMTOffset;
@@ -1962,31 +2046,45 @@ int compareLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 			GMTOffset1 = PeriodTimeZones[lcc1.timezoneIndex].periods[lcc1.periodIndex].gMTOffset;
 			lcc1 = offsetLocalCalCoordsDT(lcc1, negateUTCOffset(GMTOffset1));
 		}
-		if (lcc2.frame == 2)
+		if (lcc2.frame == 1)
 		{
 			// Translate to universal frame of reference
 			GMTOffset2 = PeriodTimeZones[lcc2.timezoneIndex].periods[lcc2.periodIndex].gMTOffset;
 			lcc2 = offsetLocalCalCoordsDT(lcc2, negateUTCOffset(GMTOffset2));
 		}
 	}
+	//  Translation can result in a date that is skipped by the calendar, which cannot be compared.
+	//	 The Julian calendar has no skipped dates, so use it in this case.
+	if (isSkippedCalCoords(lcc1.cc) || isSkippedCalCoords(lcc2.cc))
+	{
+		lccIn1.cc = skippedOrValidToJulian(lccIn1.cc);
+		lccIn2.cc = skippedOrValidToJulian(lccIn2.cc);
+		return compareLocalCalCoordsDT(lccIn1, lccIn2);
+	}
 	//  Use the CalCoords comparison function
 	return compareCalCoords(lcc1.cc, lcc2.cc);
 }
 
+static int bothValidLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
+{
+	// An invalid value cannot be compared.  Treat it like a floating point NaN - it is
+	//	not equal to anything and every ordering is false.
+	return lcc1.lccInit == 0 && lcc2.lccInit == 0;
+}
 int isEqualLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 {
 	// Use compare function to perform equality check
-	return (compareLocalCalCoordsDT(lcc1, lcc2) == -1);
+	return bothValidLocalCalCoordsDT(lcc1, lcc2) && (compareLocalCalCoordsDT(lcc1, lcc2) == -1);
 }
 int isGreaterLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 {
 	// Use compare function to perform greater than check
-	return (compareLocalCalCoordsDT(lcc1, lcc2) == 1);
+	return bothValidLocalCalCoordsDT(lcc1, lcc2) && (compareLocalCalCoordsDT(lcc1, lcc2) == 1);
 }
 int isLessLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 {
 	// Use compare function to perform less than check
-	return (compareLocalCalCoordsDT(lcc1, lcc2) == 0);
+	return bothValidLocalCalCoordsDT(lcc1, lcc2) && (compareLocalCalCoordsDT(lcc1, lcc2) == 0);
 }
 int isNotEqualLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 {
@@ -1996,13 +2094,13 @@ int isNotEqualLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 int isGreaterOrEqualLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 {
 	// Use less than function
-	return !isLessLocalCalCoordsDT(lcc1, lcc2);
+	return bothValidLocalCalCoordsDT(lcc1, lcc2) && !isLessLocalCalCoordsDT(lcc1, lcc2);
 }
 int isLessOrEqualLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
 
 {
 	// Use greater than function
-	return !isGreaterLocalCalCoordsDT(lcc1, lcc2);
+	return bothValidLocalCalCoordsDT(lcc1, lcc2) && !isGreaterLocalCalCoordsDT(lcc1, lcc2);
 }
 
 // Subtract LocalCalCoordsDTs
@@ -2016,11 +2114,8 @@ TAIRelDatetime diffLocalCalCoordsDTs(LocalCalCoordsDT u1, LocalCalCoordsDT u2)
 	utc1 = createUTCDatetimeFromLocalCalCoordsDT(u1, 99, 0);
 	utc2 = createUTCDatetimeFromLocalCalCoordsDT(u2, 99, 0);
 
-	// Subtract the ticks 
-	TAIRelTicks r1 = diffTicks(utc1.tai, utc2.tai);
-
-	// Derive the TAIRelDatetime from the reltick value
-	return deriveTAIRelDatetime(r1, 99, 0);
+	// Subtract the UTCDatetimes, which returns an error if either is invalid
+	return diffUTCDatetimes(utc1, utc2);
 }
 
 LocalCalCoordsDT addRelToLocalCalCoordsDT(LocalCalCoordsDT u1, TAIRelDatetime re1, uint8_t futureAdjust)
@@ -2035,13 +2130,21 @@ LocalCalCoordsDT addRelToLocalCalCoordsDT(LocalCalCoordsDT u1, TAIRelDatetime re
 	// LocalCalCoords do not have precision and uncertainty.
 	utc1 = createUTCDatetimeFromLocalCalCoordsDT(u1, 99, 0);
 
+	// The tick values are not meaningful if either input is invalid, so return an error
+	if (utc1.taiInit != 0 || re1.relInit != 0)
+	{
+		u1.lccInit |= (utc1.taiInit != 0 ? utc1.taiInit : InvalidDatetime);
+		return u1;
+	}
+
 	// Add the tick values
-	TAITicks t1 = addRelTicksToTicks(utc1.tai, re1.relTicks);
+	int beforeJump = isBeforeBackwardJump(utc1);
+	TAITicks t1 = addRelTicksAcrossJump(utc1.tai, re1.relTicks, &beforeJump);
 
 	// Derive a UTCDatetime from the tick value
 	//  If there was an overflow, t1 will be set to EndOfTimePlus, triggering an error
 	//		in deriveLocalCalCoordsDT
-	utc2 = deriveUTCDatetime(t1, 99, 0, futureAdjust);
+	utc2 = deriveUTCDatetimeNearJump(t1, 99, 0, futureAdjust, beforeJump);
 
 	// Create a LocalCalCoordsDT from utc2
 	return createLocalCalCoordsDTFromUTCDatetime(utc2, u1.timezone, u1.frame, u1.cc.date.calendar, futureAdjust);
@@ -2059,13 +2162,21 @@ LocalCalCoordsDT subtractRelFromLocalCalCoordsDT(LocalCalCoordsDT u1, TAIRelDate
 	// LocalCalCoords do not have precision and uncertainty.
 	utc1 = createUTCDatetimeFromLocalCalCoordsDT(u1, 99, 0);
 
+	// The tick values are not meaningful if either input is invalid, so return an error
+	if (utc1.taiInit != 0 || re1.relInit != 0)
+	{
+		u1.lccInit |= (utc1.taiInit != 0 ? utc1.taiInit : InvalidDatetime);
+		return u1;
+	}
+
 	// Add the tick values
-	TAITicks t1 = subtractRelTicksFromTicks(utc1.tai, re1.relTicks);
+	int beforeJump = isBeforeBackwardJump(utc1);
+	TAITicks t1 = addRelTicksAcrossJump(utc1.tai, negateRelTicks(re1.relTicks), &beforeJump);
 
 	// Derive a UTCDatetime from the tick value
 	//  If there was an overflow, t1 will be set to EndOfTimePlus, triggering an error
 	//		in deriveLocalCalCoordsDT
-	utc2 = deriveUTCDatetime(t1, 99, 0, futureAdjust);
+	utc2 = deriveUTCDatetimeNearJump(t1, 99, 0, futureAdjust, beforeJump);
 
 	// Create a LocalCalCoordsDT from utc2
 	return createLocalCalCoordsDTFromUTCDatetime(utc2, u1.timezone, u1.frame, u1.cc.date.calendar, futureAdjust);
@@ -2896,8 +3007,9 @@ int createTimeZonePeriods(void)
 			numNames++;
 		}
 		PeriodTimeZones[i].numNames = numNames;
-		// Establish the names array
-		strcpy_s(PeriodTimeZones[i].names[0], sizeof(TimeZones[i]), TimeZones[i][0]);
+		// Establish the names array, including the links
+		for (j = 0; j < numNames; j++)
+			strcpy_s(PeriodTimeZones[i].names[j], sizeof(PeriodTimeZones[i].names[j]), TimeZones[i][j]);
 		// Create the time zone periods
 		//
 		// Loop through the time zone versions
@@ -3649,6 +3761,8 @@ int createTimeZonePeriods(void)
 							p.beginJump = addUTCOffsets(
 								subtractUTCOffsets(p.gMTOffset, p.gMTOffset),
 								subtractUTCOffsets(p.beginSaved, stow));
+							//  Apply the beginning jump to compute fromCoords
+							p.fromCoords = offsetLocalCalCoords(p.fromCoords, p.beginJump);
 							goto nextPeriod;
 						}
 						else
@@ -4173,14 +4287,24 @@ LocalCalCoords createAtLocalCalCoords(TZRule rule, char timezone[], uint32_t yea
 	//
 	LocalCalCoords lccAt;
 	UTCOffset wtos, stou;
+	// An hour of 24 or more is on the next day, e.g., last Thursday at 24:00
+	uint8_t hour = rule.hourOfTransition % 24, isNextDay = rule.hourOfTransition >= 24;
 	// Create a LocalCalCoords using the frame of reference of the rule
 	//  Check whether a weekday rule or specified day of month is being used
 	if (rule.weekNumber == 0)	lccAt = createLocalCalCoords(0, year, rule.transMonth, rule.afterDayOfMonth, 
-		rule.hourOfTransition, rule.minuteOfTransition, rule.secondOfTransition, 
+		hour, rule.minuteOfTransition, rule.secondOfTransition, 
 		rule.hundredthOfTransition * e7, 0, 0, timezone, rule.frameOfTransition);
 	else lccAt = createLocalCalCoordsFromWeekdayRule(0, year, rule.transMonth, rule.afterDayOfMonth,
-		rule.weekNumber, rule.dayOfWeek, rule.hourOfTransition, rule.minuteOfTransition, rule.secondOfTransition,
+		rule.weekNumber, rule.dayOfWeek, hour, rule.minuteOfTransition, rule.secondOfTransition,
 		rule.hundredthOfTransition * e7, 0, 0, timezone, rule.frameOfTransition);
+	if (isNextDay)
+	{
+		// Move to the next day.  Use the offset function to consider the end of the month and year.
+		//	The offset is applied in standard frame, as it is not a translation.
+		lccAt.frame = 1;
+		lccAt = offsetLocalCalCoords(lccAt, createUTCOffset(0, 1, 0, 0, 0, 0, "sp1"));
+		lccAt.frame = rule.frameOfTransition;
+	}
 	//
 	// Translate frame of reference, if necessary
 	if (rule.frameOfTransition == requiredFrame)
@@ -4238,7 +4362,20 @@ LocalCalCoords createAtLocalCalCoords(TZRule rule, char timezone[], uint32_t yea
 	}
 }
 
+static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc);
+
 LocalCalCoordsDT computeTZFields(LocalCalCoordsDT lcc)
+{
+	// Compute the time zone related fields.  Use the Gregorian calendar, since adding an offset on another calendar
+	//	could result in a skipped day, then restore the original date.
+	CalCoords cc = lcc.cc;
+	if (lcc.cc.date.calendar != 0) lcc.cc = convertCalToUTCGregorian(lcc.cc);
+	lcc = computeTZFieldsGregorian(lcc);
+	lcc.cc = cc;
+	return lcc;
+}
+
+static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 {
 	// Compute the time zone related fields for a LocalCalCoordsDT
 	//	Called after initial input validation has been performed
@@ -4494,7 +4631,8 @@ LocalCalCoordsDT computeTZFields(LocalCalCoordsDT lcc)
 	//
 	//  Create the bracketing period segments for the year of lcc
 	//
-	brackSeg = createBracketingSegments(PeriodTimeZones[pTZInd].periods[perInd], lcc.cc.date.year);
+	brackSeg = createBracketingSegments(PeriodTimeZones[pTZInd].periods[perInd],
+			max(lcc.cc.date.year, PeriodTimeZones[pTZInd].periods[perInd].fromCoords.cc.date.year));
 	brackSegU = brackSeg;
 	//  Translate the segments into the appropriate frame of reference
 	gMTOff = PeriodTimeZones[pTZInd].periods[perInd].gMTOffset;
@@ -4904,6 +5042,10 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 	uint32_t i, pTZInd;
 	int32_t j, pMin, pMax, pMid, perInd, segInd;
 	//
+	//  An invalid input may not have a usable time zone, so return it with its error code
+	//
+	if (lcc.lccInit != 0) return lcc;
+	//
 	//  Save the input value of lcc
 	//
 	lccInput = lcc;
@@ -5069,7 +5211,8 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 		//	This is a wall time.
 		//  Create the bracketing period segments for the year of lcc
 		//
-		brackSeg = createBracketingSegments(PeriodTimeZones[pTZInd].periods[perInd], lcc.cc.date.year);
+		brackSeg = createBracketingSegments(PeriodTimeZones[pTZInd].periods[perInd],
+			max(lcc.cc.date.year, PeriodTimeZones[pTZInd].periods[perInd].fromCoords.cc.date.year));
 		//  Locate the segment into which this LocalCalCoords falls
 		//     Need to consider 2 cases, based on bOrA value
 		//
@@ -5171,6 +5314,8 @@ LocalCalCoordsDT translateFrame(LocalCalCoordsDT lcc, uint8_t frame)
 	// Translate a LocalCalCoordsDT between frames of reference within the same time zone
 	//
 	UTCOffset off;
+	//  An invalid input may not have a usable time zone, so return it with its error code
+	if (lcc.lccInit != 0) return lcc;
 	//  Check for a no-op
 	if (frame == lcc.frame) return lcc;
 	else
@@ -5412,7 +5557,8 @@ LocalCalCoordsDT translateFromUniversal(LocalCalCoordsDT lcc, const char timezon
 		//	This is a wall time.
 		//  Create the bracketing period segments for the year of lcc
 		//
-		brackSeg = createBracketingSegments(PeriodTimeZones[pTZInd].periods[perInd], lcc.cc.date.year);
+		brackSeg = createBracketingSegments(PeriodTimeZones[pTZInd].periods[perInd],
+			max(lcc.cc.date.year, PeriodTimeZones[pTZInd].periods[perInd].fromCoords.cc.date.year));
 		brackSegU = brackSeg;
 		//  Translate the segments into universal frame of reference
 		gMTOff = PeriodTimeZones[pTZInd].periods[perInd].gMTOffset;
@@ -5512,80 +5658,528 @@ LocalCalCoordsDT translateFromUniversal(LocalCalCoordsDT lcc, const char timezon
 
 LocalCalCoordsDT translateLocalCalCoordsDT(LocalCalCoordsDT lcc, const char timezone[], uint8_t frame)
 {
+	LocalCalCoordsDT lccInput = lcc;
+	uint32_t calendar = lcc.cc.date.calendar;
+	int skipped;
 	// Translate a LocalCalCoordsDT to a specified time zone and frame of reference
 	//	 Translate to universal frame of reference
 	lcc = translateFrame(lcc, 0);
+	skipped = (lcc.lccInit == 0 && isSkippedCalCoords(lcc.cc));
 	//	 Translate to required time zone and frame of reference
-	return translateFromUniversal(lcc, timezone, frame);
+	lcc = translateFromUniversal(lcc, timezone, frame);
+	if (lcc.lccInit == 0 && lcc.frame != 0 && (skipped || isSkippedCalCoords(lcc.cc)))
+	{
+		// The local or universal date is skipped by the calendar, so daylight savings time could be determined
+		//	for the wrong time of the year.  The Julian calendar has no skipped dates,
+		//	so translate on that calendar, then convert back to the original calendar.
+		lccInput.cc = skippedOrValidToJulian(lccInput.cc);
+		lcc = translateFromUniversal(translateFrame(lccInput, 0), timezone, frame);
+		if (lcc.lccInit == 0) lcc.cc = convertCalToCalendar(lcc.cc, calendar);
+	}
+	return lcc;
+}
+
+static CalCoords setSecondOfDay(CalCoords cc, int second)
+{
+	// Change the time of a CalCoords to a number of seconds after midnight
+	cc.time.hour = (uint8_t)(second / 3600);
+	cc.time.minute = (uint8_t)(second / 60 % 60);
+	cc.time.second = (uint8_t)(second % 60);
+	return cc;
+}
+
+static LocalCalCoordsDT createFirstLocalCalCoordsDT(CalCoords cc, LocalCalCoordsDT lcc)
+{
+	// Create a LocalCalCoordsDT from a CalCoords and the time zone and frame of a LocalCalCoordsDT
+	//	If the time is repeated, use the first occurrence.
+	LocalCalCoordsDT first = createLocalCalCoordsDTFromCalCoords(cc, lcc.timezone, lcc.frame, 0, lcc.futureAdjust);
+	if (first.lccInit == MissingBOrA)
+		first = createLocalCalCoordsDTFromCalCoords(cc, lcc.timezone, lcc.frame, 1, lcc.futureAdjust);
+	return first;
+}
+
+static LocalCalCoordsDT adjustLocalCalCoordsDT(LocalCalCoordsDT lcc, int8_t precision)
+{
+	// Adjust a LocalCalCoordsDT to be consistent with a precision, e.g., to midnight for a precision of days.
+	//	The time zone fields are recomputed, as they can be different at the adjusted time.
+	LocalCalCoordsDT adj;
+	CalCoords cc = adjustCalCoords(lcc.cc, precision);
+	int low, high, mid;
+
+	if (compareCalCoords(cc, lcc.cc) == -1) return lcc;
+	if (isSkippedCalCoords(cc))
+	{
+		// The month or year begins with skipped days, so use the first day that exists
+		uint32_t calendar = cc.date.calendar;
+		cc.date = firstGregorianDate(calendar);
+		cc.date.calendar = calendar;
+	}
+	if (precision <= 2)
+	{
+		// Within an hour, so the time is on the same side of a jump
+		adj = createLocalCalCoordsDTFromCalCoords(cc, lcc.timezone, lcc.frame, lcc.bOrA, lcc.futureAdjust);
+		if (adj.lccInit == 0) return adj;
+	}
+	// The adjusted time could be repeated, in which case use the first occurrence
+	adj = createFirstLocalCalCoordsDT(cc, lcc);
+	if (adj.lccInit != InvalidDatetime) return adj;
+	// The adjusted time might not exist, e.g., where clocks go forward at midnight.
+	//	Search for the first second that exists, up to the original time or the end of the day.
+	low = cc.time.hour * 3600 + cc.time.minute * 60 + cc.time.second; // Does not exist
+	high = (compareDateCoords(cc.date, lcc.cc.date) == -1 ?
+		lcc.cc.time.hour * 3600 + lcc.cc.time.minute * 60 + min(lcc.cc.time.second, 59) : 86399);
+	if (createFirstLocalCalCoordsDT(setSecondOfDay(cc, high), lcc).lccInit != 0) return lcc;
+	while (high - low > 1)
+	{
+		mid = (low + high) / 2;
+		if (createFirstLocalCalCoordsDT(setSecondOfDay(cc, mid), lcc).lccInit == 0) high = mid;
+		else low = mid;
+	}
+	return createFirstLocalCalCoordsDT(setSecondOfDay(cc, high), lcc);
+}
+
+static LocalDatetime packLocalDatetime(LocalCalCoordsDT lcc, UTCDatetime utc, int8_t precision, int8_t uncertainty)
+{
+	// Create a LocalDatetime from a valid LocalCalCoordsDT and the equivalent UTCDatetime
+	LocalDatetime ldt = { 0 };
+	UTCOffset gMTOffset;
+	uint8_t fracOffset = 0;
+
+	ldt.calendar = lcc.cc.date.calendar;
+	ldt.gigayear = lcc.cc.date.gigayear;
+	ldt.year = lcc.cc.date.year;
+	ldt.month = lcc.cc.date.month;
+	ldt.dayOfMonth = lcc.cc.date.dayOfMonth;
+	ldt.hour = lcc.cc.time.hour;
+	ldt.minute = lcc.cc.time.minute;
+	ldt.second = lcc.cc.time.second;
+	ldt.tai = utc.tai;
+	ldt.precision = precision;
+	ldt.uncertainty = uncertainty;
+	if (lcc.frame != 0)
+	{
+		// Find the fractional second to add to universal time, in hundredths of a second
+		gMTOffset = PeriodTimeZones[lcc.timezoneIndex].periods[lcc.periodIndex].gMTOffset;
+		fracOffset = (gMTOffset.isNegative ? (100 - gMTOffset.hundredths) % 100 : gMTOffset.hundredths);
+	}
+	// Keep futureAdjust as specified, even if this is before the last leap second and the last period of
+	//	the time zone, since it could be needed after a translation to a different time zone
+	ldt.tzFields = packTimeZoneFieldsTZNumber(TimeZoneNumbers[lcc.timezoneIndex], lcc.periodIndex, lcc.frame,
+		lcc.ambigS == 1, lcc.ambigW == 1, lcc.beforeFlag == 1, lcc.futureAdjust, fracOffset);
+	if (isBeforeBackwardJump(utc)) ldt.tzFields |= beforeJumpMask;
+	ldt.sToWMinutes = lcc.sToWMinutes;
+	return ldt;
+}
+
+static LocalDatetime invalidLocalDatetime(uint16_t ldtInit)
+{
+	// Create a LocalDatetime with an error code and no time zone
+	LocalDatetime ldt = { 0 };
+	ldt.tzFields = packTimeZoneFieldsTZNumber(noTimeZoneNumber, 0, 0, 0, 0, 0, 0, 0);
+	ldt.ldtInit = ldtInit;
+	return ldt;
 }
 
 LocalDatetime createLocalDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT lcc, int8_t precision,
 	int8_t uncertainty)
 {
-	// Create a Local Datetime from a LocalCalCoords
-	//	Assume LocalCalCoords is valid
-	LocalDatetime ldt;
+	// Create a LocalDatetime from a LocalCalCoordsDT
+	//	If LocalCalCoordsDT is invalid, return a LocalDatetime with the same error code
 	UTCDatetime utc;
-	CalCoords ccSave;
-	uint8_t periodIndex, fracOffset;
-	uint32_t timezoneIndex;
+
+	if (precision > 99 || precision < maxPrecision || (precision < 99 && precision > minUTCPrecision) ||
+		!isValidUncertainty(uncertainty, precision, 0)) lcc.lccInit |= InvalidPrecision;
+	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
 	//
-	//   Adjust the CalCoords to be consistent with the precision
+	//   Adjust to be consistent with the precision
 	//
-	lcc.cc = adjustCalCoords(lcc.cc, precision);
+	lcc = adjustLocalCalCoordsDT(lcc, precision);
+	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
 	//
-	//	 Save the value of CalCoords, before translating to universal
+	//	 Compute the ticks.  Do not specify the precision, as this would adjust the universal time.
+	//	  E.g., midnight in New York would be adjusted to midnight in universal time.
 	//
-	ccSave = lcc.cc;
-	//
-	//   Translate the frame of reference to universal levering the PeriodTimeZones array
-	//
-	periodIndex = 0;
-	timezoneIndex = numTimeZones;
-	lcc = translateToUniversal(lcc);
-	//
-	//  Create a UTCDatetime if other inputs are valid.  	
-	if (lcc.lccInit != 0)
+	utc = createUTCDatetimeFromLocalCalCoordsDT(lcc, 99, 0);
+	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
+	return packLocalDatetime(lcc, utc, precision, uncertainty);
+}
+
+LocalDatetime createLocalDatetime(int8_t gigayear, int32_t year, uint8_t month, uint8_t dayOfMonth,
+	uint8_t hour, uint8_t minute, uint8_t second, uint32_t nanosecond, uint32_t attosecond,
+	int8_t precision, int8_t uncertainty, uint32_t calendar, const char timezone[], uint8_t frame,
+	uint8_t bOrA, uint8_t futureAdjust)
+{
+	// Create a LocalDatetime from its elements
+	return createLocalDatetimeFromLocalCalCoordsDT(createLocalCalCoordsDT(gigayear, year, month, dayOfMonth,
+		hour, minute, second, nanosecond, attosecond, calendar, timezone, frame, bOrA, futureAdjust),
+		precision, uncertainty);
+}
+
+LocalDatetime createLocalDatetimeFromUTCDatetime(UTCDatetime utc, const char timezone[],
+	uint8_t frame, uint32_t calendar, uint8_t futureAdjust)
+{
+	// Create a LocalDatetime from a UTCDatetime
+	//	Allow for a futureAdjust value different than the UTCDatetime, since it also applies to changes
+	//	  to the time zone.
+	//	The instant in time is unchanged, so the local time is not adjusted for the precision.
+	//	  E.g., midnight UTC with a precision of days is 19:00 in New York on the previous day.
+	LocalCalCoordsDT lcc;
+
+	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
+	if (!(calendar <= 2 || (calendar >= MinCalendar && calendar <= MaxCalendar)))
+		return invalidLocalDatetime(InvalidCalendar);
+	lcc = createLocalCalCoordsDTFromUTCDatetime(utc, timezone, frame, calendar, futureAdjust);
+	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
+	return packLocalDatetime(lcc, utc, utc.precision, utc.uncertainty);
+}
+
+UTCDatetime createUTCDatetimeFromLocalDatetime(LocalDatetime ldt)
+{
+	// Create a UTCDatetime from a LocalDatetime
+	//	The instant in time is unchanged, so the universal time is not adjusted for the precision.
+	UTCDatetime utc = { 0 };
+	if (ldt.ldtInit != 0)
 	{
-		ldt.ldtInit = lcc.lccInit;
-		return ldt;
+		utc.taiInit = ldt.ldtInit;
+		return utc;
 	}
-	utc = createUTCDatetimeFromCalCoords(lcc.cc, precision, uncertainty, lcc.futureAdjust);
-	//
-	// Assign values to the ldt parameters.  Values may have changed when creating UTCDatetime due
-	//   to precision and uncertainty specifications
-	//
-	if (utc.taiInit != 0)
+	utc = deriveUTCDatetimeNearJump(ldt.tai, 99, 0, getFutureAdjust(ldt.tzFields),
+		(ldt.tzFields & beforeJumpMask) != 0);
+	utc.precision = ldt.precision;
+	utc.uncertainty = ldt.uncertainty;
+	return utc;
+}
+
+LocalCalCoordsDT createLocalCalCoordsDTFromLocalDatetime(LocalDatetime ldt)
+{
+	// Create a LocalCalCoordsDT from a LocalDatetime
+	//	Computed from the ticks, since they identify the instant in time during a repeated hour.
+	LocalCalCoordsDT lcc = { 0 };
+	const char * timezone = getLDTTimeZoneName(ldt);
+	if (ldt.ldtInit == 0 && timezone[0] == '\0') ldt.ldtInit = InvalidTimeZone;
+	if (ldt.ldtInit != 0)
 	{
-		ldt.ldtInit = utc.taiInit;
-		return ldt;
+		lcc.timezoneIndex = numTimeZones;
+		lcc.lccInit = ldt.ldtInit;
+		return lcc;
 	}
-	ldt.calendar = ccSave.date.calendar;
-	ldt.gigayear = ccSave.date.gigayear;
-	ldt.year = ccSave.date.year;
-	ldt.month = ccSave.date.month;
-	ldt.dayOfMonth = ccSave.date.dayOfMonth;
-	ldt.hour = ccSave.time.hour;
-	ldt.minute = ccSave.time.minute;
-	ldt.second = ccSave.time.second;
-	ldt.tai = utc.tai;
-	ldt.precision = utc.precision;
-	ldt.uncertainty = utc.uncertainty;
-	// Find the fractional second value of the GMT Offset in hundredths of a second
-	fracOffset = PeriodTimeZones[timezoneIndex].periods[periodIndex].gMTOffset.hundredths;
-	ldt.tzFields = packTimeZoneFields(lcc.timezone, periodIndex, lcc.frame, lcc.ambigS,
-		lcc.ambigW, lcc.beforeFlag, lcc.futureAdjust, fracOffset);
-	ldt.sToWMinutes = lcc.sToWMinutes;
-	ldt.ldtInit = 0;
-	return ldt;
+	return createLocalCalCoordsDTFromUTCDatetime(createUTCDatetimeFromLocalDatetime(ldt), timezone,
+		getFrame(ldt.tzFields), ldt.calendar, getFutureAdjust(ldt.tzFields));
+}
+
+LocalDatetime translateLocalDatetime(LocalDatetime ldt, const char timezone[], uint8_t frame)
+{
+	// Translate a LocalDatetime to a specified time zone and frame of reference, on the same calendar
+	return createLocalDatetimeFromUTCDatetime(createUTCDatetimeFromLocalDatetime(ldt), timezone, frame, ldt.calendar,
+		getFutureAdjust(ldt.tzFields));
+}
+
+static TAITicks localTicks(TAITicks tai, LocalDatetime ldt, uint16_t * init)
+{
+	// Compute the local time at an instant, in the time zone, frame and calendar of a LocalDatetime,
+	//	as the ticks of a universal time with the same calendar fields, so local times can be subtracted
+	UTCDatetime utc = deriveUTCDatetime(tai, 99, 0, 1);
+	LocalCalCoordsDT lcc = createLocalCalCoordsDTFromUTCDatetime(utc, getLDTTimeZoneName(ldt),
+		getFrame(ldt.tzFields), ldt.calendar, 1);
+	*init |= lcc.lccInit;
+	if (lcc.lccInit != 0) return tai;
+	utc = createUTCDatetimeFromCalCoords(lcc.cc, 99, 0, 1);
+	*init |= utc.taiInit;
+	return utc.tai;
+}
+
+static LocalDatetime createLocalDatetimeAfterSkip(CalCoords cc, LocalDatetime ldt)
+{
+	// Create a LocalDatetime for a local time that no longer exists, because the clocks now go forward.
+	//	Use the offset before the change, so the time moves later by the amount the clocks go forward.
+	//	  E.g., 02:30 becomes 03:30.
+	uint16_t init = 0;
+	int low = 0, high = 4 * 86400, mid;
+	TAITicks start, midTicks;
+	UTCDatetime utc = createUTCDatetimeFromCalCoords(cc, 99, 0, 1);
+	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
+	// The offset from universal time is less than 2 days.  Search for the last second before the change.
+	start = subtractRelTicksFromTicks(utc.tai, createTAIRelDatetime(0, 2, 0, 0, 0, 0, 0, 0, 99, 0).relTicks);
+	while (high - low > 1)
+	{
+		mid = (low + high) / 2;
+		midTicks = addRelTicksToTicks(start, createTAIRelDatetime(0, mid / 86400, (uint8_t)(mid / 3600 % 24),
+			(uint8_t)(mid / 60 % 60), (uint8_t)(mid % 60), 0, 0, 0, 99, 0).relTicks);
+		if (isLessTicks(localTicks(midTicks, ldt, &init), utc.tai)) low = mid;
+		else high = mid;
+		if (init != 0) return invalidLocalDatetime(init);
+	}
+	midTicks = addRelTicksToTicks(start, createTAIRelDatetime(0, low / 86400, (uint8_t)(low / 3600 % 24),
+		(uint8_t)(low / 60 % 60), (uint8_t)(low % 60), 0, 0, 0, 99, 0).relTicks);
+	midTicks = addRelTicksToTicks(midTicks, diffTicks(utc.tai, localTicks(midTicks, ldt, &init)));
+	if (init != 0) return invalidLocalDatetime(init);
+	utc = deriveUTCDatetime(midTicks, 99, 0, getFutureAdjust(ldt.tzFields));
+	utc.precision = ldt.precision;
+	utc.uncertainty = ldt.uncertainty;
+	return createLocalDatetimeFromUTCDatetime(utc, getLDTTimeZoneName(ldt), getFrame(ldt.tzFields), ldt.calendar,
+		getFutureAdjust(ldt.tzFields));
+}
+
+LocalDatetime adjustLocalDatetime(LocalDatetime ldt)
+{
+	// Adjust a LocalDatetime that was saved before leap seconds were added or the IANA time zone files were
+	//	changed.  Call this for each saved value after updating the library.
+	//
+	//	If the local time and the ticks are still consistent, neither is changed.  Otherwise:
+	//	  If futureAdjust is 1, the local time is preserved and the ticks are recalculated.
+	//		E.g., a meeting at 10:00 is still at 10:00.
+	//	  If futureAdjust is 2, the ticks are preserved and the local time is recalculated.
+	//		E.g., an eclipse still occurs at the same instant.
+	//	  If futureAdjust is 0, no change was expected, but time zone history can be corrected.  The local
+	//		time is preserved.
+	//	The period index and the other fields derived from the time zone are always updated.
+	//
+	//	futureAdjust is unchanged, so this can be called again after the next update.  Rounding is not repeated.
+	UTCDatetime utc;
+	LocalCalCoordsDT lcc;
+	LocalDatetime adj;
+	CalCoords cc = { 0 };
+	const char * timezone = getLDTTimeZoneName(ldt);
+	uint8_t frame = getFrame(ldt.tzFields), bOrA = getBOrA(ldt.tzFields), futureAdjust = getFutureAdjust(ldt.tzFields);
+
+	if (ldt.ldtInit != 0) return ldt;
+	if (timezone[0] == '\0') return invalidLocalDatetime(InvalidTimeZone);
+	// Compute the local time from the ticks
+	adj = createLocalDatetimeFromUTCDatetime(createUTCDatetimeFromLocalDatetime(ldt), timezone, frame,
+		ldt.calendar, futureAdjust);
+	if (futureAdjust == 2 || (adj.ldtInit == 0 && adj.gigayear == ldt.gigayear && adj.year == ldt.year &&
+		adj.month == ldt.month && adj.dayOfMonth == ldt.dayOfMonth && adj.hour == ldt.hour &&
+		adj.minute == ldt.minute && adj.second == ldt.second && getLDTNanoSecond(adj) == getLDTNanoSecond(ldt) &&
+		getLDTAttosecond(adj) == getLDTAttosecond(ldt))) return adj;
+	// Compute the ticks from the local time
+	cc.date.gigayear = ldt.gigayear;
+	cc.date.year = ldt.year;
+	cc.date.month = ldt.month;
+	cc.date.dayOfMonth = ldt.dayOfMonth;
+	cc.date.calendar = ldt.calendar;
+	cc.time.hour = ldt.hour;
+	cc.time.minute = ldt.minute;
+	cc.time.second = ldt.second;
+	cc.time.nanosecond = getLDTNanoSecond(ldt);
+	cc.time.attosecond = getLDTAttosecond(ldt);
+	// If the time is repeated, use the same occurrence as before, or the first if it was not repeated before
+	lcc = createLocalCalCoordsDTFromCalCoords(cc, timezone, frame, 0, futureAdjust);
+	if (lcc.lccInit == MissingBOrA)
+		lcc = createLocalCalCoordsDTFromCalCoords(cc, timezone, frame, (bOrA == 2 ? 2 : 1), futureAdjust);
+	if (lcc.lccInit == InvalidDatetime) return createLocalDatetimeAfterSkip(cc, ldt);
+	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
+	utc = createUTCDatetimeFromLocalCalCoordsDT(lcc, 99, 0);
+	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
+	return packLocalDatetime(lcc, utc, ldt.precision, ldt.uncertainty);
+}
+
+static UTCDatetime comparableUTCDatetime(LocalDatetime ldt)
+{
+	// Create a UTCDatetime with only the fields required by the comparison and subtraction functions,
+	//	since it is not necessary to compute the calendar fields
+	UTCDatetime utc = { 0 };
+	utc.tai = ldt.tai;
+	utc.second = ((ldt.tzFields & beforeJumpMask) != 0 ? 59 : 0); // Identifies the side of a backward jump
+	utc.precision = ldt.precision;
+	utc.uncertainty = ldt.uncertainty;
+	utc.taiInit = ldt.ldtInit;
+	return utc;
+}
+
+// LocalDatetime comparison functions
+//	These compare instants in time, so the time zones, frames and calendars can be different.
+//	See the UTCDatetime functions for the definitions.
+int mustEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return mustEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int mayNotEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return mayNotEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int isEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return isEqualMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int isNotEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return isNotEqualMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int canEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return canEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int cannotEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return cannotEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int isEqualRangeLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return isEqualRangeUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int isNotEqualRangeLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return isNotEqualRangeUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int mustBeGreaterLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return mustBeGreaterUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int mayBeLessOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return mayBeLessOrEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int isGreaterMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return isGreaterMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int isLessOrEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return isLessOrEqualMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int canBeGreaterLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return canBeGreaterUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int mustBeLessOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return mustBeLessOrEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int mustBeLessLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return mustBeLessUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int mayBeGreaterOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return mayBeGreaterOrEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int isLessMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return isLessMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int isGreaterOrEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return isGreaterOrEqualMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int canBeLessLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return canBeLessUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+int mustBeGreaterOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return mustBeGreaterOrEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+
+TAIRelDatetime diffLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	// Subtract LocalDatetimes and return a TAIRelDatetime
+	return diffUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+}
+
+static LocalDatetime createLocalDatetimeFromSum(LocalDatetime u1, TAIRelTicks relTicks, TAIRelDatetime re1, uint8_t futureAdjust)
+{
+	// Create the result of adding or subtracting a relative datetime
+	//	The time zone, frame and calendar are unchanged.  The result is not adjusted for the precision,
+	//	  since a period of time, such as 1 day, does not always end at the same local time it began.
+	int beforeJump = ((u1.tzFields & beforeJumpMask) != 0);
+	TAITicks tai = addRelTicksAcrossJump(u1.tai, relTicks, &beforeJump);
+	UTCDatetime utc = deriveUTCDatetimeNearJump(tai, 99, 0, futureAdjust, beforeJump);
+	PrecisionUncertainty pu = addPrecisionUncertainty(u1.precision, u1.uncertainty, 0,
+		re1.precision, re1.uncertainty, 1);
+	utc.precision = pu.precision;
+	utc.uncertainty = pu.uncertainty;
+	return createLocalDatetimeFromUTCDatetime(utc, getLDTTimeZoneName(u1), getFrame(u1.tzFields), u1.calendar,
+		futureAdjust);
+}
+
+LocalDatetime addRelToLocalDatetime(LocalDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust)
+{
+	// Add a TAI relative datetime to a LocalDatetime and return a LocalDatetime
+	if (u1.ldtInit != 0) return u1;
+	if (re1.relInit != 0) return invalidLocalDatetime(InvalidDatetime);
+	return createLocalDatetimeFromSum(u1, re1.relTicks, re1, futureAdjust);
+}
+
+LocalDatetime subtractRelFromLocalDatetime(LocalDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust)
+{
+	// Subtract a TAI relative datetime from a LocalDatetime and return a LocalDatetime
+	if (u1.ldtInit != 0) return u1;
+	if (re1.relInit != 0) return invalidLocalDatetime(InvalidDatetime);
+	return createLocalDatetimeFromSum(u1, negateRelTicks(re1.relTicks), re1, futureAdjust);
+}
+
+LocalCalCoordsDT addRelCalToLocalCalCoordsDT(LocalCalCoordsDT lcc, RelCalCoords rcc, uint8_t futureAdjust)
+{
+	// Add a RelCalCoords to a LocalCalCoordsDT, in the same time zone and frame and on the same calendar
+	//	The time of day is kept when the clocks change, e.g., noon plus 1 day is always noon.
+	LocalCalCoordsDT sum;
+	CalCoords cc;
+	if (lcc.lccInit != 0) return lcc;
+	cc = addRelCalToCalCoords(lcc.cc, rcc);
+	if (cc.ccInit != 0)
+	{
+		lcc.lccInit = cc.ccInit;
+		return lcc;
+	}
+	sum = createLocalCalCoordsDTFromCalCoords(cc, lcc.timezone, lcc.frame, 0, futureAdjust);
+	// If the time is repeated, use the same occurrence as the original, or the first
+	if (sum.lccInit == MissingBOrA)
+		sum = createLocalCalCoordsDTFromCalCoords(cc, lcc.timezone, lcc.frame, (lcc.bOrA == 2 ? 2 : 1), futureAdjust);
+	return sum;
+}
+
+LocalCalCoordsDT subtractRelCalFromLocalCalCoordsDT(LocalCalCoordsDT lcc, RelCalCoords rcc, uint8_t futureAdjust)
+{
+	// Subtract a RelCalCoords from a LocalCalCoordsDT
+	return addRelCalToLocalCalCoordsDT(lcc, negateRelCalCoords(rcc), futureAdjust);
+}
+
+LocalDatetime addRelCalToLocalDatetime(LocalDatetime ldt, RelCalCoords rcc, uint8_t futureAdjust)
+{
+	// Add a RelCalCoords to a LocalDatetime
+	//	The result is not adjusted for the precision, as for addRelToLocalDatetime.
+	LocalCalCoordsDT lcc;
+	UTCDatetime utc;
+	PrecisionUncertainty pu;
+	if (ldt.ldtInit != 0) return ldt;
+	lcc = addRelCalToLocalCalCoordsDT(createLocalCalCoordsDTFromLocalDatetime(ldt), rcc, futureAdjust);
+	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
+	utc = createUTCDatetimeFromLocalCalCoordsDT(lcc, 99, 0);
+	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
+	pu = addPrecisionUncertainty(ldt.precision, ldt.uncertainty, 0, rcc.precision, rcc.uncertainty, 0);
+	return packLocalDatetime(lcc, utc, pu.precision, pu.uncertainty);
+}
+
+LocalDatetime subtractRelCalFromLocalDatetime(LocalDatetime ldt, RelCalCoords rcc, uint8_t futureAdjust)
+{
+	// Subtract a RelCalCoords from a LocalDatetime
+	return addRelCalToLocalDatetime(ldt, negateRelCalCoords(rcc), futureAdjust);
+}
+
+const char * asStringLocalDatetime(LocalDatetime ldt, char stringLDT[])
+{
+	// Format a LocalDatetime as a readable string
+	//
+	// * stringLDT must be dimensioned at least 130 
+	//
+	char timezone[maxTZNameLength];
+	strcpy_s(timezone, sizeof(timezone), getLDTTimeZoneName(ldt));
+	return asStringDatetime(ldt.gigayear, ldt.year, ldt.month, ldt.dayOfMonth, ldt.hour, ldt.minute, ldt.second,
+		getLDTNanoSecond(ldt), getLDTAttosecond(ldt), ldt.calendar, getFrame(ldt.tzFields), ldt.precision,
+		ldt.uncertainty, timezone, getBOrA(ldt.tzFields), stringLDT);
 }
 
 UTCDatetime createUTCDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT lcc, int8_t precision,
 	int8_t uncertainty)
 {
 	// Create a UTCDatetime from a LocalCalCoords
-	//	Assume LocalCalCoords is valid
-	UTCDatetime utc;
+	//	If LocalCalCoords is invalid, return a UTCDatetime with the same error code
+	UTCDatetime utc = { 0 };
+	if (lcc.lccInit != 0)
+	{
+		utc.taiInit = lcc.lccInit;
+		return utc;
+	}
 	//
 	//   Adjust the CalCoords to be consistent with the precision
 	//
@@ -5593,7 +6187,7 @@ UTCDatetime createUTCDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT lcc, int8_t p
 	//
 	//   Translate the frame of reference to universal levering the PeriodTimeZones array
 	//
-	lcc = translateToUniversal(lcc);
+	lcc = translateToUniversalNoSkip(lcc);
 	//
 	//  Create a UTCDatetime if other inputs are valid.  	
 	if (lcc.lccInit != 0)
@@ -5618,7 +6212,7 @@ TZPeriod pBegNoPeriodTZArray(LocalCalCoords lccPrevTZVerUntil, TimeZone tzver, u
 	//
 	//	Only should be used by createTimeZonePeriods
 	//
-	uint32_t prevRuleVersionIndex, ruleVersionIndex, year;
+	uint32_t prevRuleSetIndex, ruleVersionIndex, year;
 	uint8_t j;
 	LocalCalCoords lccBegin, lccNextRuleEffective;
 	TZRule ruleVer;
@@ -5626,7 +6220,7 @@ TZPeriod pBegNoPeriodTZArray(LocalCalCoords lccPrevTZVerUntil, TimeZone tzver, u
 
 	// Compute GMTOffset in the current time zone verson
 	gMTOffset = createUTCOffset(tzver.isNegativeGMTOffset, 0, tzver.hoursOfGMTOffset, tzver.minutesOfGMTOffset,
-		tzver.secondsOfGMTOffset, tzver.hoursOfGMTOffset, "u-s");
+		tzver.secondsOfGMTOffset, tzver.hundredthsOfGMTOffset, "u-s");
 	// Compute the standard time jump
 	sp1 = subtractUTCOffsets(gMTOffset, prevGMTOffset);
 	// Compute the LocalCalCoords at the beginning of the period in standard time
@@ -5636,15 +6230,20 @@ TZPeriod pBegNoPeriodTZArray(LocalCalCoords lccPrevTZVerUntil, TimeZone tzver, u
 	year = lccBegin.cc.date.year;
 
 	//	The effective rule could be the rule that was effective at the end
-	//	of the previous year, which, in this case, could not be from a different rule set.
-	//  This is due to the fact that this function is called already knowing the rule set is
-	//	applicable in the previous year.
-	// Select the last rule in the rule set, as they are ordered by effective month
-	prevRuleVersionIndex = TZRuleVersionSets[ruleSetIndex].
-		ruleVersionIndices[TZRuleVersionSets[ruleSetIndex].numRuleVers - 1];
+	//	of the previous year, which could be from a different rule set, if this is the first year
+	//	the rule set is applicable.  If there is no applicable rule set in the previous year,
+	//	standard time was in effect.
+	prevRuleSetIndex = (year > TZRuleVersionSets[ruleSetIndex].fromYear ? ruleSetIndex :
+		findRuleSetIndex(tzver.daylightSavingsTimeRule, year - 1));
 	//  Need to calculate s-w offset in effect at the At time
-	ruleVer = TZRuleVersions[prevRuleVersionIndex];
-	stowBefore = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved, 0, 0, "s-w");
+	if (prevRuleSetIndex == numRuleVersionSets) stowBefore = createUTCOffset(0, 0, 0, 0, 0, 0, "s-w");
+	else
+	{
+		// Select the last rule in the rule set, as they are ordered by effective date
+		ruleVer = TZRuleVersions[TZRuleVersionSets[prevRuleSetIndex].
+			ruleVersionIndices[TZRuleVersionSets[prevRuleSetIndex].numRuleVers - 1]];
+		stowBefore = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved, 0, 0, "s-w");
+	}
 
 
 	// Loop through the rule versions to find the latest effective datetime before
@@ -5658,20 +6257,35 @@ TZPeriod pBegNoPeriodTZArray(LocalCalCoords lccPrevTZVerUntil, TimeZone tzver, u
 		if (isGreaterLocalCalCoords(lccNextRuleEffective, lccBegin))
 		{
 			// The At datetime is beyond the until datetime, so 
-			//	the rule version before this is the applicable one
-			break;
+			//	the rule version before this is the applicable one.
+			//	The exception is when the GMT offset changes at the same wall time that a rule becomes
+			//	  effective, e.g., Europe/Samara on 28 Mar 2010.  These are intended to be a single
+			//	  change, so the rule version is effective at the start of the period.  This is
+			//	  consistent with the IANA software.
+			lccNextRuleEffective = createAtLocalCalCoords(
+				TZRuleVersions[ruleVersionIndex],
+				tzver.name, year, 2, gMTOffset, stowBefore);
+			if (isGreaterLocalCalCoords(lccNextRuleEffective, lccPrevTZVerUntil)) break;
 		}
-		prevRuleVersionIndex = ruleVersionIndex;
-		ruleVer = TZRuleVersions[prevRuleVersionIndex];
+		ruleVer = TZRuleVersions[ruleVersionIndex];
 		stowBefore = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved, 0, 0, "s-w");
 	}
-	//  The next statement works even if we reached the end of the rule set
-	ruleVer = TZRuleVersions[prevRuleVersionIndex];
-	p.begRule = (j > 0 ? j - 1 : TZRuleVersionSets[ruleSetIndex].numRuleVers - 1);
+	//  If no rule in this rule set is effective, the rule is from a previous rule set, or there is none.
+	//	Indicate this by setting begRule to the number of rule versions.
+	p.begRule = (j > 0 ? j - 1 : (prevRuleSetIndex == ruleSetIndex ? TZRuleVersionSets[ruleSetIndex].numRuleVers - 1 :
+		TZRuleVersionSets[ruleSetIndex].numRuleVers));
 	// Calculate the s-w offset
-	p.beginSaved = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved,
-		0, 0, "s-w");
+	p.beginSaved = stowBefore;
+	if (p.begRule == TZRuleVersionSets[ruleSetIndex].numRuleVers) p.tZSaved = stowBefore;
 	return p;
+}
+
+static int isRuleApplicable(TZRule rule, uint32_t year)
+{
+	// Determine whether a rule version is applicable in a year
+	//	A period extends into the year after the last applicable year of its rule set, until the first
+	//	  rule of the next rule set becomes effective.  The rules do not become effective again in that year.
+	return year >= rule.fromYear && year <= rule.toYear;
 }
 
 BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
@@ -5793,8 +6407,11 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 		brackSeg.segments[0] = perSeg;
 		return brackSeg;
 	}
-	else if (period.nRuleVersions == 1)
+	else if (period.nRuleVersions == 1 &&
+		!(period.begRule == period.nRuleVersions && year == period.fromCoords.cc.date.year))
 	{
+		// The exception is the from year of a period that begins with a rule from a previous rule set
+		//	in effect, e.g., Asia/Manila in 1945, which has a second segment when the rule becomes effective.
 		// There is only one rule verison, so there is only 1 segment.
 		//	 The rule is effective for the entire year in all years after the from year.
 		//   In the from year, if the rule is not effective at the beginning of the year,
@@ -5835,7 +6452,8 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 			perSeg.fromCoords = period.fromCoords;
 			perSeg.sToW = period.beginSaved;
 			begRuleIndex = period.begRule + 1;
-			if (begRuleIndex == period.nRuleVersions) begRuleIndex = 0;
+			// If begRule is the last rule version, or from a previous rule set, start with the first one
+			if (begRuleIndex >= period.nRuleVersions) begRuleIndex = 0;
 			sToWPrev = period.beginSaved;
 		}
 		else if (year - 1 == period.fromCoords.cc.date.year &&
@@ -5855,7 +6473,7 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 			ruleEffective = createAtLocalCalCoords(ruleVer, timezone,
 				year - 1, 2, period.gMTOffset, sToWPrev);
 			// Check whether the rule version becomes effective after fromCoords
-			if (isGreaterLocalCalCoords(ruleEffective, period.fromCoords))
+			if (isRuleApplicable(ruleVer, year - 1) && isGreaterLocalCalCoords(ruleEffective, period.fromCoords))
 			{
 				// The last rule becomes effective after fromCoords
 				//   Find the stow offset associated with the last rule version.
@@ -5900,7 +6518,7 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 				year - 1, 2, period.gMTOffset, sToWPrev);
 			//   If this is after 12/31 0:00, the next to last rule version is effective, otherwise
 			//	  the last rule version is effective.
-			if (isGreaterLocalCalCoords(ruleEffective, begDec31Before))
+			if (isRuleApplicable(ruleVer, year - 1) && isGreaterLocalCalCoords(ruleEffective, begDec31Before))
 			{
 				// The next to last rule version is effective
 				// Create a segment beginning at midnight on 12/31, which will end when the
@@ -6121,8 +6739,12 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 		{
 			// Determine the effective date of rule version i
 			ruleVer = TZRuleVersions[period.ruleVersions[i]];
+			if (!isRuleApplicable(ruleVer, year)) continue;
 			ruleEffective = createAtLocalCalCoords(ruleVer, timezone,
 				year, 2, period.gMTOffset, sToWPrev);
+			// In the from year, ignore rules that became effective before the period started
+			if (year == period.fromCoords.cc.date.year &&
+				isLessOrEqualLocalCalCoords(ruleEffective, period.fromCoords)) continue;
 			// Check whether untilCoords has been reached
 			if (isGreaterOrEqualLocalCalCoords(ruleEffective, period.untilCoords))
 			{
@@ -6139,7 +6761,6 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 			//
 			//  Create another segment
 			//
-			if (i != begRuleIndex) sToWPrev = stow;
 			//   Find the stow offset associated with this rule version.
 			stow = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved, 0, 0, "s-w");
 			//	 Find the jump associated with the transition to this rule version.
@@ -6194,7 +6815,7 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 		//
 		//   Check whether the rule version becomes effective before the end of the day on 1/1
 		//
-		if (isLessLocalCalCoords(ruleEffective, endJan1Before))
+		if (isRuleApplicable(ruleVer, year + 1) && isLessLocalCalCoords(ruleEffective, endJan1Before))
 		{
 			// Rule version becomes effective before the end of Jan 1 of next year
 			//	Determine whether untilCoords is before 
@@ -6214,7 +6835,7 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 				// Store this segment
 				brackSeg.segments[numSeg - 1] = perSeg;
 				// Create another segment
-				sToWPrev = stow;
+				sToWPrev = perSeg.sToW;
 				//   Find the stow offset associated with this rule version.
 				stow = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved, 0, 0, "s-w");
 				//	 Find the jump associated with the transition to this rule version.
@@ -6315,9 +6936,22 @@ uint32_t getLDTNanoSecond(LocalDatetime ldt)
 	//	 nanosecond and attosecond fields are not affected.  However, the GMT offset
 	//	 can have hundredths of a second.  
 	//  To compute nanosecond, need to add the fractional second part of the GMT offset,
-	//	which is stored in the tzFields field.
+	//	which is stored in the tzFields field in hundredths of a second.
 	//
-	return (getNanosecond(ldt.tai) + (uint32_t)getFracOffset(ldt.tzFields)) % e9;
+	return (getUTCNanosecond(comparableUTCDatetime(ldt)) + (uint32_t)getFracOffset(ldt.tzFields) * e7) % e9;
+}
+
+uint32_t getLDTAttosecond(LocalDatetime ldt)
+{
+	// Compute the attosecond field for a LocalDatetime, which is not affected by the time zone
+	return getUTCAttosecond(comparableUTCDatetime(ldt));
+}
+
+const char * getLDTTimeZoneName(LocalDatetime ldt)
+{
+	// Return the name of the time zone of a LocalDatetime, or a blank string if there is none
+	uint32_t timeZoneIndex = timeZoneIndexFromNumber(getTimeZone(ldt.tzFields));
+	return (timeZoneIndex == numTimeZones ? "" : TimeZones[timeZoneIndex][0]);
 }
 
 int getMaxTZNameLength(void)

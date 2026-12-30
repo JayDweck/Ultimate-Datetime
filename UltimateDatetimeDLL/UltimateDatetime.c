@@ -300,35 +300,292 @@ uint32_t getNanosecond32 (TAITicks32 t1)
 	return t1.nanoseconds;
 }
 
+// Early atomic period, from 1 Jan 1958 through 31 Dec 1960
+//
+//	There was no official UTC, so the 1.422818 seconds that TAI gained is spread evenly over the 94,694,400 seconds,
+//	  which is exactly 15,025,365,808 1208/3699 attoseconds per second.  There is no jump at the end.
+#define earlyAtomicRate 15025365808LL // Whole attoseconds to add to each second
+#define earlyAtomicRateNumerator 1208
+#define earlyAtomicRateDenominator 3699
+
+static int isEarlyAtomic(TAITicks t1)
+{
+	return isGreaterOrEqualTicks(t1, EarlyAtomic) && isLessTicks(t1, EarlyUTCAdj);
+}
+
+static int64_t earlyAtomicDrift(int64_t seconds)
+{
+	// Drift after a number of whole seconds, in attoseconds.  The maximum is 1.422818 seconds.
+	return seconds * earlyAtomicRate + seconds * earlyAtomicRateNumerator / earlyAtomicRateDenominator;
+}
+
+static int64_t earlyAtomicFractionDrift(int64_t fraction)
+{
+	// Drift during a fraction of a second.  Both are in attoseconds.
+	return (int64_t)(((uint64_t)fraction / e9 * earlyAtomicRate + (uint64_t)fraction % e9 * earlyAtomicRate / e9) / e9);
+}
+
+static TAITicks earlyAtomicToTicks(TAITicks unadjusted)
+{
+	// Convert unadjusted ticks, i.e., with 86,400 seconds per day, to ticks between 1958 and 1960
+	TAIRelTicks r1 = diffTicks(unadjusted, EarlyAtomic);
+	int64_t fraction = (int64_t)getNanoseconds(r1) * e9 + getAttoseconds(r1);
+	int64_t drift = earlyAtomicDrift(getSeconds(r1)) + earlyAtomicFractionDrift(fraction);
+	return addRelTicksToTicks(unadjusted, createRelTicks(0, (uint32_t)(drift / e9 / e9), (uint32_t)(drift / e9 % e9),
+		(uint32_t)(drift % e9), 0));
+}
+
+static TAIRelTicks earlyAtomicFromTicks(TAITicks t1)
+{
+	// Convert ticks between 1958 and 1960 to the UTC seconds since 1 Jan 1958, without drift.  This is the inverse of
+	//	earlyAtomicToTicks.
+	TAIRelTicks r1 = diffTicks(t1, EarlyAtomic);
+	int64_t seconds = getSeconds(r1), fraction = (int64_t)getNanoseconds(r1) * e9 + getAttoseconds(r1), remainder;
+	// Find the last second that is not after the ticks
+	remainder = fraction - earlyAtomicDrift(seconds);
+	while (remainder < 0)
+	{
+		seconds--;
+		fraction += e18;
+		remainder = fraction - earlyAtomicDrift(seconds);
+	}
+	// Find the largest fraction of a second that is not after the ticks
+	fraction = remainder - earlyAtomicFractionDrift(remainder - earlyAtomicFractionDrift(remainder));
+	while (fraction + earlyAtomicFractionDrift(fraction) > remainder) fraction--;
+	while (fraction + 1 + earlyAtomicFractionDrift(fraction + 1) <= remainder) fraction++;
+	if (fraction >= e18) fraction = e18 - 1;
+	return createRelTicks(0, (uint32_t)seconds, (uint32_t)(fraction / e9), (uint32_t)(fraction % e9), 0);
+}
+
+// Early UTC, from 1 Jan 1961 through 31 Dec 1971
+//
+//	UTC was kept close to the rotation of the earth by using seconds slightly longer than an SI second, and by
+//	  jumps, most of 0.1 second.  These are the values published by the US Naval Observatory.
+//	  Each period begins at midnight UTC.  TAI - UTC at any time is the offset + the rate * elapsed UTC seconds.
+#define numEarlyUTCPeriods 13
+typedef struct
+{
+	uint32_t startDay; // Days after 1 Jan 1961
+	int64_t offset; // TAI - UTC at the start, in nanoseconds
+	uint32_t rate; // Nanoseconds to add to each second
+} EarlyUTCPeriod;
+static const EarlyUTCPeriod EarlyUTCPeriods[numEarlyUTCPeriods + 1] =
+{
+	{ 0, 1422818000, 15 },		// 1 Jan 1961
+	{ 212, 1647570000, 15 },	// 1 Aug 1961 - backward jump of 0.05 second
+	{ 365, 1845858000, 13 },	// 1 Jan 1962
+	{ 1034, 2697278800, 13 },	// 1 Nov 1963 - jump of 0.1 second
+	{ 1095, 2765794000, 15 },	// 1 Jan 1964
+	{ 1186, 2983730000, 15 },	// 1 Apr 1964 - jump of 0.1 second
+	{ 1339, 3282018000, 15 },	// 1 Sep 1964 - jump of 0.1 second
+	{ 1461, 3540130000, 15 },	// 1 Jan 1965 - jump of 0.1 second
+	{ 1520, 3716594000, 15 },	// 1 Mar 1965 - jump of 0.1 second
+	{ 1642, 3974706000, 15 },	// 1 Jul 1965 - jump of 0.1 second
+	{ 1704, 4155058000, 15 },	// 1 Sep 1965 - jump of 0.1 second
+	{ 1826, 4313170000, 30 },	// 1 Jan 1966
+	{ 2587, 6185682000, 30 },	// 1 Feb 1968 - backward jump of 0.1 second
+	{ 4017, 10000000000, 0 }	// 1 Jan 1972 - jump of 0.107758 second, then the leap second period
+};
+
+// Backward jumps
+//	For a short time before and after each of these, 2 different UTC times have the same TAI time.  E.g.,
+//	  31 Jul 1961 23:59:59.95 and 1 Aug 1961 00:00:00 are both 1 Aug 1961 00:00:01.64757 TAI.  The times with the
+//	  same TAI time are the ambiguous region of the jump.
+//	The seconds of a UTCDatetime identify the side of the jump: 59 is before and 0 is after.
+//	The rules for arithmetic are from Negative Jump Algorithm.docx and Negative Jump Detailed Cases.xlsx.
+#define numBackwardJumps 2
+static const int backwardJumpPeriod[numBackwardJumps] = { 1, 12 }; // The period that begins with the jump
+static const int64_t backwardJumpSize[numBackwardJumps] = { 50000000, 100000000 }; // Nanoseconds
+
+static int64_t earlyUTCNanoseconds(TAITicks t1)
+{
+	// Number of nanoseconds since EarlyUTC, for ticks between 1961 and 1971
+	TAIRelTicks r1 = diffTicks(t1, EarlyUTC);
+	return (int64_t)getSeconds(r1) * e9 + getNanoseconds(r1);
+}
+
+static int isEarlyUTC(TAITicks t1)
+{
+	return isGreaterOrEqualTicks(t1, EarlyUTCAdj) && isLessTicks(t1, LeapSecond);
+}
+
+static int64_t earlyUTCPeriodStart(int period)
+{
+	// TAI time at the start of a period, in nanoseconds since EarlyUTC
+	return (int64_t)EarlyUTCPeriods[period].startDay * secondsPerDay * e9 + EarlyUTCPeriods[period].offset;
+}
+
+static int ambiguousRegion(TAITicks t1)
+{
+	// Return the number of the backward jump, 1 or 2, if ticks are within its ambiguous region, otherwise 0
+	int64_t nanoseconds, start;
+	int i;
+	if (!isEarlyUTC(t1)) return 0;
+	nanoseconds = earlyUTCNanoseconds(t1);
+	for (i = 0; i < numBackwardJumps; i++)
+	{
+		start = earlyUTCPeriodStart(backwardJumpPeriod[i]);
+		if (nanoseconds >= start && nanoseconds < start + backwardJumpSize[i]) return i + 1;
+	}
+	return 0;
+}
+
+int isBeforeBackwardJump(UTCDatetime utc)
+{
+	// Determine whether a UTCDatetime is in an ambiguous region, before the jump
+	return utc.second == 59 && ambiguousRegion(utc.tai) != 0;
+}
+
+static int64_t addDriftToFraction(int64_t fraction, uint32_t rate)
+{
+	// Add the drift during a fraction of a second, in attoseconds
+	return fraction + (fraction / e9) * rate + (fraction % e9) * rate / e9;
+}
+
+static TAITicks earlyUTCToTicks(TAITicks unadjusted)
+{
+	// Convert unadjusted ticks, i.e., with a constant 86,400 seconds per day, to ticks between 1961 and 1971
+	TAIRelTicks r1 = diffTicks(unadjusted, EarlyUTC);
+	uint32_t seconds = getSeconds(r1);
+	int64_t nanoseconds, fraction;
+	int i = numEarlyUTCPeriods - 1;
+	while (seconds < EarlyUTCPeriods[i].startDay * secondsPerDay) i--;
+	nanoseconds = EarlyUTCPeriods[i].offset +
+		(int64_t)(seconds - EarlyUTCPeriods[i].startDay * secondsPerDay) * EarlyUTCPeriods[i].rate;
+	fraction = addDriftToFraction((int64_t)getNanoseconds(r1) * e9 + getAttoseconds(r1), EarlyUTCPeriods[i].rate);
+	nanoseconds += fraction / e9;
+	return addRelTicksToTicks(EarlyUTC, createRelTicks(0, seconds + (uint32_t)(nanoseconds / e9),
+		(uint32_t)(nanoseconds % e9), (uint32_t)(fraction % e9), 0));
+}
+
+static TAIRelTicks earlyUTCFromTicks(TAITicks t1, int beforeJump)
+{
+	// Convert ticks between 1961 and 1971 to the UTC seconds since 1 Jan 1961, without drift and jumps.  This is the
+	//	inverse of earlyUTCToTicks.
+	//	If the ticks are in an ambiguous region, use the time before the jump if beforeJump is 1.
+	//	A TAI time skipped by a forward jump becomes the time immediately after the jump.
+	int64_t nanoseconds = earlyUTCNanoseconds(t1), length, remainder, fraction;
+	int64_t seconds;
+	uint32_t rate;
+	int i = numEarlyUTCPeriods - 1, region = ambiguousRegion(t1);
+	while (nanoseconds < earlyUTCPeriodStart(i)) i--;
+	if (beforeJump && region != 0) i = backwardJumpPeriod[region - 1] - 1;
+	rate = EarlyUTCPeriods[i].rate;
+	length = (int64_t)e9 + rate; // Length of a UTC second in nanoseconds
+	nanoseconds -= earlyUTCPeriodStart(i);
+	seconds = nanoseconds / length;
+	remainder = (nanoseconds % length) * e9 + getAttoseconds(diffTicks(t1, EarlyUTC));
+	// Find the largest fraction of a second, in attoseconds, that is not after the ticks
+	fraction = remainder - remainder / length * rate - (remainder % length) * rate / length;
+	while (addDriftToFraction(fraction, rate) > remainder) fraction--;
+	while (addDriftToFraction(fraction + 1, rate) <= remainder) fraction++;
+	seconds += (int64_t)EarlyUTCPeriods[i].startDay * secondsPerDay;
+	if (seconds >= (int64_t)EarlyUTCPeriods[i + 1].startDay * secondsPerDay)
+	{
+		seconds = (int64_t)EarlyUTCPeriods[i + 1].startDay * secondsPerDay;
+		fraction = 0;
+	}
+	return createRelTicks(0, (uint32_t)seconds, (uint32_t)(fraction / e9), (uint32_t)(fraction % e9), 0);
+}
+
+static TAIRelTicks jumpTicks(int region)
+{
+	// Size of a backward jump
+	return createRelTicks(0, 0, (uint32_t)backwardJumpSize[region - 1], 0, 0);
+}
+
+static int positionFromJump(TAITicks t1, int beforeJump, int region)
+{
+	// Position of a UTC time relative to a backward jump: 0 before the ambiguous region, 1 within it but before the
+	//	jump, 2 within it but after the jump, 3 after the ambiguous region
+	//	The region is defined in UTC, e.g., from 23:59:59.95 up to, but not including, 00:00:00.05.
+	uint32_t seconds, jumpSeconds = EarlyUTCPeriods[backwardJumpPeriod[region - 1]].startDay * secondsPerDay;
+	int64_t nanoseconds;
+	TAIRelTicks r1;
+	if (isLessTicks(t1, EarlyUTCAdj)) return 0;
+	if (isGreaterOrEqualTicks(t1, LeapSecond)) return 3;
+	r1 = earlyUTCFromTicks(t1, beforeJump);
+	seconds = getSeconds(r1);
+	nanoseconds = getNanoseconds(r1);
+	if (seconds < jumpSeconds) return (seconds == jumpSeconds - 1 && nanoseconds >= e9 - backwardJumpSize[region - 1]);
+	return (seconds == jumpSeconds && nanoseconds < backwardJumpSize[region - 1] ? 2 : 3);
+}
+
+static TAITicks comparableTicks(UTCDatetime u1, UTCDatetime u2)
+{
+	// Return the ticks of u2, adjusted for any backward jumps, to compare with or subtract from the ticks of u1
+	//	If one is in the ambiguous region and the other is on the opposite side of the jump, the jump is ignored.
+	//	  This ensures that a later UTC time is always greater.
+	//	If neither is in the ambiguous region, there is no adjustment.  So, the difference between
+	//	  times before and after the jump is the exact number of TAI seconds.
+	int region, position1, position2;
+	TAITicks t2 = u2.tai; // Keep u2 unchanged, since its position is required for both jumps
+	if (u1.taiInit != 0 || u2.taiInit != 0 || (!isEarlyUTC(u1.tai) && !isEarlyUTC(u2.tai))) return t2;
+	for (region = 1; region <= numBackwardJumps; region++)
+	{
+		position1 = positionFromJump(u1.tai, isBeforeBackwardJump(u1), region);
+		position2 = positionFromJump(u2.tai, isBeforeBackwardJump(u2), region);
+		if ((position1 == 2 && position2 <= 1) || (position1 == 3 && position2 == 1))
+			t2 = subtractRelTicksFromTicks(t2, jumpTicks(region));
+		else if ((position2 == 2 && position1 <= 1) || (position2 == 3 && position1 == 1))
+			t2 = addRelTicksToTicks(t2, jumpTicks(region));
+	}
+	return t2;
+}
+
+TAITicks addRelTicksAcrossJump(TAITicks t1, TAIRelTicks r1, int * beforeJump)
+{
+	// Add relative ticks to the ticks of a UTC time, adjusting for a backward jump if the UTC time is within its
+	//	ambiguous region.  On input, beforeJump is 1 if the UTC time is before the jump.  On output, it is 1 if the
+	//	result is in an ambiguous region and before the jump.
+	TAITicks t2 = addRelTicksToTicks(t1, r1);
+	int region1, region2, position = 0;
+	if (!isEarlyUTC(t1) && !isEarlyUTC(t2))
+	{
+		*beforeJump = 0;
+		return t2;
+	}
+	// Determine whether the UTC time is in an ambiguous region
+	for (region1 = numBackwardJumps; region1 > 0; region1--)
+	{
+		position = positionFromJump(t1, *beforeJump, region1);
+		if (position == 1 || position == 2) break;
+	}
+	if (region1 != 0)
+	{
+		*beforeJump = (position == 1);
+		position = positionFromJump(t2, *beforeJump, region1);
+		if (*beforeJump && position >= 2)
+		{
+			// Crossed the jump
+			t2 = subtractRelTicksFromTicks(t2, jumpTicks(region1));
+			*beforeJump = 0;
+		}
+		else if (!*beforeJump && position <= 1)
+		{
+			t2 = addRelTicksToTicks(t2, jumpTicks(region1));
+			*beforeJump = 1;
+		}
+	}
+	region2 = ambiguousRegion(t2);
+	if (region2 == 0) *beforeJump = 0;
+	// When arriving from outside of the region, stay on the same side of the jump
+	else if (region2 != region1) *beforeJump = !isNegativeRelTicks(r1);
+	return t2;
+}
+
 uint32_t getNanosecond (TAITicks t1)
 {
 	/* Between 1-Jan-1958 and 1-Jan-1972, the nanosecond
 		value derived from the tick value is not equal to 
 		the value specified with the UTC value due to the
 		nature of the adjustment.  Make the correction,
-		if necessary */
-	TAIRelTicks r1, r1Adj;
-	if ( isGreaterOrEqualTicks(t1, EarlyAtomic) && isLessTicks(t1, EarlyUTCAdj) )
-	{
-		// Within the early atomic period
-		r1Adj = diffTicks(t1, EarlyAtomic);
-		r1 = unAdjustRelTicks(r1Adj, 0);
-		t1 = addRelTicksToTicks(EarlyAtomic, r1);
-	}
-	if ( isGreaterOrEqualTicks(t1, EarlyUTCAdj) && isLessTicks(t1, EarlyUTC2Adj) )
-	{
-		// Within the early atomic period
-		r1Adj = diffTicks(t1, EarlyUTCAdj);
-		r1 = unAdjustRelTicks(r1Adj, 1);
-		t1 = addRelTicksToTicks(EarlyUTC, r1);
-	}
-	if ( isGreaterOrEqualTicks(t1, EarlyUTC2Adj) && isLessTicks(t1, LeapSecond) )
-	{
-		// Within the early atomic period
-		r1Adj = diffTicks(t1, EarlyUTC2Adj);
-		r1 = unAdjustRelTicks(r1Adj, 2);
-		t1 = addRelTicksToTicks(EarlyUTC2, r1);
-	}
+		if necessary.
+		Within the ambiguous region of a backward jump, this is the
+		value after the jump.  Use getUTCNanosecond, if the
+		UTCDatetime is available. */
+	if (isEarlyAtomic(t1)) return getNanoseconds(earlyAtomicFromTicks(t1));
+	if (isEarlyUTC(t1)) return getNanoseconds(earlyUTCFromTicks(t1, 0));
 #ifdef Ticks64
 	return getNanosecond64 (t1);
 #else
@@ -348,17 +605,29 @@ uint32_t getAttosecond32 (TAITicks32 t1)
 
 uint32_t getAttosecond (TAITicks t1)
 {
-	/* Between 1-Jan-1958 and 1-Jan-1972, the nanosecond
-		value derived from the tick value is not equal to 
-		the value specified with the UTC value due to the
-		nature of the adjustment.  However, since the corrections
-		are in integral numbers of nanoseconds, the attoseconds
-		are unaffected. */
+	/* Between 1-Jan-1958 and 1-Jan-1972, the attosecond must be
+		corrected, as for getNanosecond. */
+	if (isEarlyAtomic(t1)) return getAttoseconds(earlyAtomicFromTicks(t1));
+	if (isEarlyUTC(t1)) return getAttoseconds(earlyUTCFromTicks(t1, 0));
 #ifdef Ticks64
 	return getAttosecond64 (t1);
 #else
 	return getAttosecond32 (t1);
 #endif
+}
+
+uint32_t getUTCNanosecond(UTCDatetime utc)
+{
+	// Extract the nanosecond of a UTCDatetime, considering whether it is before or after a backward jump
+	if (isBeforeBackwardJump(utc)) return getNanoseconds(earlyUTCFromTicks(utc.tai, 1));
+	return getNanosecond(utc.tai);
+}
+
+uint32_t getUTCAttosecond(UTCDatetime utc)
+{
+	// Extract the attosecond of a UTCDatetime, considering whether it is before or after a backward jump
+	if (isBeforeBackwardJump(utc)) return getAttoseconds(earlyUTCFromTicks(utc.tai, 1));
+	return getAttosecond(utc.tai);
 }
 
 // Relative tick utilities
@@ -1329,9 +1598,9 @@ const char * asStringTAITicks64 (TAITicks64 t1)
 	memset(buffer, ' ', sizeof(buffer) - 1);
 	memset(tempbuf, ' ', sizeof(tempbuf) - 1);
 	// Format the left side of the decimal point and fill the right side with zeroes
-	n = sprintf_s (buffer, 40, "%llu.000000000000000000", t1.seconds);
+	n = sprintf_s (buffer, 40, "%llu.000000000000000000", (unsigned long long)t1.seconds);
 	// Format the right side of the decimal point
-	m = sprintf_s (tempbuf, 19, "%llu", t1.attoseconds);
+	m = sprintf_s (tempbuf, 19, "%llu", (unsigned long long)t1.attoseconds);
 	// Copy the right side into the buffer
 	ibuf = n - m;
 	memcpy (buffer + ibuf, tempbuf, m);
@@ -2542,7 +2811,7 @@ const char * asStringUTCDatetime(UTCDatetime u1, char stringUTC[], uint32_t cale
 	// Call asStringDatetime, setting frame and borA consistent with UTC
 	//
 	return asStringDatetime(y2.gigayear, y2.year, y2.month, y2.dayOfMonth, u1.hour, u1.minute,
-		u1.second, getNanosecond(u1.tai), getAttosecond(u1.tai), calendar,
+		u1.second, getUTCNanosecond(u1), getUTCAttosecond(u1), calendar,
 		0, u1.precision, u1.uncertainty, "", 2, stringUTC);
 }
 
@@ -3088,7 +3357,9 @@ TAIRelTicks createRelTicks(uint32_t gigaSeconds, uint32_t seconds, uint32_t nano
 
 TAIRelTicks adjustRelTicks(TAIRelTicks r1, uint32_t nanoPerSecondAdjustment)
 {
-	/* Adjust a relative tick value by adding a specified number of nanoseconds
+	/* No longer used to create ticks, as the drift is now continuous.  See earlyAtomicToTicks and earlyUTCToTicks.
+
+		Adjust a relative tick value by adding a specified number of nanoseconds
 		per second.  The adjustment for the ith second is added at the
 		start of the i+1st second.  I.e., there is no adjustment for the 0th
 		second */
@@ -3134,7 +3405,9 @@ TAIRelTicks adjustRelTicks(TAIRelTicks r1, uint32_t nanoPerSecondAdjustment)
 
 TAIRelTicks unAdjustRelTicks(TAIRelTicks r1Adj, uint8_t period)
 {
-	/* Restore the unadjusted relative tick value for a realtive tick value
+	/* No longer used.  See earlyAtomicFromTicks and earlyUTCFromTicks.
+
+		Restore the unadjusted relative tick value for a realtive tick value
 		adjusted by adding 15, 24 or 25 nanoseconds	per second.  The adjustment
 		for the ith second is added at the start of the i+1st second.  I.e., there
 		is no adjustment for the 0th second.
@@ -4780,65 +5053,9 @@ UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecon
 				u2.tai = addRelTicksToTicks(Start1600, createRelTicks(gigaseconds, seconds, nanosecond, attosecond, 0));
 
 				// Handle the early atomic period
-				if (utc.year > 1957 && utc.year < 1961)
-				{
-					/* Correct for the drift.  Need to add a fraction of 1.422818 seconods
-					to every second.  The amount to be added is 15 nanoseconds for each full
-					second elapsed.  The time is effectively
-					added at the start of the next second.  So, for the first second, there is
-					no adjustment, while the second second has an adjustment of 15 nanoseconds.
-					This will result in a jump of 2.402 milliseconds at the end of the interval. */
-					r1 = diffTicks(u2.tai, EarlyAtomic);
-					r1adj = adjustRelTicks(r1, 15);
-					u2.tai = addRelTicksToTicks(EarlyAtomic, r1adj);
-				}
-				// Handle the first part of the early UTC period
-				if (utc.year > 1960 && utc.year < 1968)
-				{
-					/* Correct for the drift.  Need to add a fraction of 5.3021952 seconds
-					to every second.  The amount to be addedd is 24 nanoseconds for each full
-					second elapsed.  The time is effectively
-					added at the start of the next second.  So, for the first second, there is
-					no adjustment, while the second second has an adjustment of 24 nanoseconds.
-					This will result in a jump of 11.4688 milliseconds at the end of the interval.
-
-					Since tai is unadjusted, i.e., does not consider the 1.422818 seconds
-					that were added for the early atomic period, use an unadjusted
-					value of EarlyUTC to calculate the elapsed seconds.*/
-
-					r1 = diffTicks(u2.tai, EarlyUTC);
-					r1adj = adjustRelTicks(r1, 24);
-					u2.tai = addRelTicksToTicks(EarlyUTC, r1adj);
-
-					// Create a relative tick value for the adjustment from 1 Jan 1958 to 1 Jan 1961
-					r1 = createRelTicks(0, 1, 422818000, 0, 0);
-					//  Add this realtive tick value to tai
-					u2.tai = addRelTicksToTicks(u2.tai, r1);
-				}
-				// Handle the second part of the early UTC period
-				if (utc.year > 1967 && utc.year < 1972)
-				{
-					/* Correct for the drift.  Need to add a fraction of 3.15576 seconds
-					to every second.  The amount to be addedd is 25 nanoseconds for each full
-					second elapsed.  The time is effectively
-					added at the start of the next second.  So, for the first second, there is
-					no adjustment, while the second second has an adjustment of 24 nanoseconds.
-					This will result in a jump of  0.107758 seconds at the end of the interval,
-					which is what occurred in practice.
-
-					Since tai is unadjusted, i.e., does not consider the 1.422818 seconds
-					that were added for the early atomic period, use an unadjusted
-					value of EarlyUTC to calculate the elapsed seconds.*/
-
-					r1 = diffTicks(u2.tai, EarlyUTC2);
-					r1adj = adjustRelTicks(r1, 25);
-					u2.tai = addRelTicksToTicks(EarlyUTC2, r1adj);
-
-					// Create a relative tick value for the adjustment from 1 Jan 1958 to 1 Jan 1968
-					r1 = createRelTicks(0, 6, 736482000, 0, 0);
-					//  Add this realtive tick value to tai
-					u2.tai = addRelTicksToTicks(u2.tai, r1);
-				}
+				if (utc.year > 1957 && utc.year < 1961) u2.tai = earlyAtomicToTicks(u2.tai);
+				// Handle the early UTC period
+				if (utc.year > 1960 && utc.year < 1972) u2.tai = earlyUTCToTicks(u2.tai);
 				// Handle the leap second period
 				if (utc.year >= 1972)
 				{
@@ -5157,7 +5374,7 @@ uint16_t checkDatetimeElements(int8_t gigayear, int32_t year, uint8_t month,
 	if ( (month == 4 || month == 6 || month == 9 || month == 11) &&
 			(dayOfMonth > 30) ) init |= InvalidDayOfMonth;
 	// Check for valid calendar
-	if (calendar == 0 || calendar == 1 || calendar || 2 ||
+	if (calendar == 0 || calendar == 1 || calendar == 2 ||
 		(calendar >= MinCalendar && calendar <= MaxCalendar))
 	{
 		// February - there can be 0, 1 or 2 leap days
@@ -5872,12 +6089,12 @@ int isValidUncertainty(int8_t uncertainty, int8_t precision, int8_t isRelDatetim
 	//	 by negative values of the uncertainty.
 	//
 	negLower = (isRelDatetime ? -maxUnceraintyTAIRelDatetime[precision + poff - 1] :
-		-maxUnceraintyTAIRelDatetime[precision + poff - 1]);
+		-maxUnceraintyUTCDatetime[precision + poff - 1]);
 	negUpper = (isRelDatetime ? -(maxUnceraintyTAIRelDatetime[precision + poff - 1] + 1) / 2 :
-		-(maxUnceraintyTAIRelDatetime[precision + poff - 1] + 1) / 2);
+		-(maxUnceraintyUTCDatetime[precision + poff - 1] + 1) / 2);
 	posLower = 0;
 	posUpper = (isRelDatetime ? maxUnceraintyTAIRelDatetime[precision + poff] :
-		maxUnceraintyTAIRelDatetime[precision + poff]);
+		maxUnceraintyUTCDatetime[precision + poff]);
 	//
 	return (((uncertainty >= negLower) && (uncertainty <= negUpper)) ||
 			((uncertainty >= posLower) && (uncertainty <= posUpper)));
@@ -5959,7 +6176,7 @@ PrecisionUncertainty adjustPrecisionUncertainty(int8_t precision, int uncertaint
 	}
 	// Report the uncertainty based on the precision
 	//	If the uncertainty <= maxUnc[1], report as negative in the current units
-	if (unc <= maxUnc[1]) uncertainty = -unc;
+	if (unc <= maxUnc[1]) unc = -unc;
 	//  Otherwise convert to the next lower precision
 	//	If prec == minPrec, need to avoid overflow of int8_t
 	else unc = min((unc + (maxUnc[1] + 1) / 2) / (maxUnc[1] + 1),127);
@@ -6041,6 +6258,13 @@ PrecisionUncertainty precisionFromSecondsUncertainty(double secondsUncertainty, 
 		//	 If i == nPrecRel, the uncertainty could overflow 
 		//
 		uncertainty = (int8_t)min((int)(secondsUncertainty / precSecondsTAIRelDatetime[i - 1] + 0.5), 127);
+		//	Rounding can exceed the maximum for the precision, e.g., 9.7 days becomes 10 days.
+		//	 If so, use the next lower precision, unless there is none.
+		if (i < nPrecRel && uncertainty > maxUnceraintyTAIRelDatetime[i - 1])
+		{
+			++i;
+			uncertainty = 1;
+		}
 	}
 	else
 	{
@@ -6048,7 +6272,12 @@ PrecisionUncertainty precisionFromSecondsUncertainty(double secondsUncertainty, 
 			i < nPrecUTC) ++i;
 		//
 		uncertainty = (int8_t)min((int)(secondsUncertainty / precSecondsUTCDatetime[i - 1] + 0.5), 127);
-
+		//	As above, e.g., 59.7 seconds becomes 1 minute
+		if (i < nPrecUTC && uncertainty > maxUnceraintyUTCDatetime[i - 1])
+		{
+			++i;
+			uncertainty = 1;
+		}
 	}
 	// Calculate the precision based on the offset into the array
 	precision = i - 1 - poff;
@@ -6765,11 +6994,12 @@ TAIRelDatetime createTAIRelDatetimeFromSecondFrac(double secondsPlusFrac,
 
 RelCalCoords createRelCalCoords(uint8_t gigayears, uint32_t years, uint32_t months, 
 	uint32_t days, uint32_t hours, uint32_t minutes, uint32_t seconds, uint32_t nanoseconds, 
-	uint32_t attoseconds, uint8_t isNegative, int8_t precision, int8_t uncertainty)
+	uint32_t attoseconds, uint8_t isNegative, int8_t precision, int8_t uncertainty,
+	uint8_t endOfMonth)
 {
 	//  Create a RelCalCoords from the elements.
-	uint32_t gy, y, m, d, h, min, sec, nan, att;
-	RelCalCoords rcc;
+	uint64_t gy, y, m, d, h, min, sec, nan, att; // Allow for carries from large values
+	RelCalCoords rcc = { 0 };
 	//
 	//    The values need to be normalized by performing carry operations
 	//
@@ -6778,16 +7008,16 @@ RelCalCoords createRelCalCoords(uint8_t gigayears, uint32_t years, uint32_t mont
 	//
 	rcc.rccInit = 0;
 	//
-	y = years + months / 12;
+	y = (uint64_t)years + months / 12;
 	m = months % 12;
 	gy = gigayears + y / e9;
 	y = y % e9;
 	//
 	//	Check for gy too large
 	//
-	if (gy > 113) rcc.rccInit |= RelTimeGtMax; // gigayears too large
+	if (gy > 113 || (uint64_t)days + hours / 24 + 1 > UINT32_MAX) rcc.rccInit |= RelTimeGtMax; // gigayears or days too large
 	//		Now handle attoseconds through days
-	nan = nanoseconds + attoseconds / e9;
+	nan = (uint64_t)nanoseconds + attoseconds / e9;
 	att = attoseconds % e9;
 	//
 	sec = seconds + nan / e9;
@@ -6817,19 +7047,25 @@ RelCalCoords createRelCalCoords(uint8_t gigayears, uint32_t years, uint32_t mont
 	}
 	if (precision > 99 || precision < maxPrecision || (precision < 99
 		&& precision > minUTCPrecision) || !isValidUncertainty(uncertainty, precision, 0)) 
-		rcc.rccInit |= InvalidPrecision;
+		rcc.rccInit |= InvalidRelPrecision;
+	if (endOfMonth > EOMError) rcc.rccInit |= InvalidEndOfMonth;
 	//
 	//  Fill in the fields
 	//
-	rcc.gigayears = gy;
-	rcc.years = y;
-	rcc.months = m;
-	rcc.days = d;
-	rcc.hours = h;
-	rcc.minutes = min;
-	rcc.seconds = sec;
-	rcc.nanoseconds = nan;
-	rcc.attoseconds = att;
+	rcc.gigayears = (uint8_t)gy;
+	rcc.years = (uint32_t)y;
+	rcc.months = (uint8_t)m;
+	rcc.days = (uint32_t)d;
+	rcc.hours = (uint8_t)h;
+	rcc.minutes = (uint8_t)min;
+	rcc.seconds = (uint8_t)sec;
+	rcc.nanoseconds = (uint32_t)nan;
+	rcc.attoseconds = (uint32_t)att;
+	// Zero is never negative
+	rcc.isNegative = (isNegative && (gy + y + m + d + h + min + sec + nan + att) > 0);
+	rcc.precision = precision;
+	rcc.uncertainty = uncertainty;
+	rcc.endOfMonth = endOfMonth;
 	//
 	return rcc;
 }
@@ -6975,11 +7211,31 @@ UncertainDouble createUncertainDouble(double ivalue, double iprecision, double i
 //	Comparisons based on tick values.
 //	  Uncertainties are converted to a number of seconds, which will only be approximate in
 //	   some cases - e.g., all months are assumed to be 30 days.
+//	An invalid UTCDatetime (taiInit != 0) has no meaningful tick value, so it is treated
+//	  like a floating point NaN - it is not equal to anything and every ordering is false.
+static int bothValidUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
+{
+	return u1.taiInit == 0 && u2.taiInit == 0;
+}
+
+TickRange uncertaintyRange(TAITicks tai, int8_t precision, int8_t uncertainty)
+{
+	// Determine the minimum and maximum ticks of a datetime with a precision and uncertainty
+	//	The results must not be adjusted for the precision.  E.g., May 2018 +/- 1 month is up to
+	//	  31 May 2018, which would be adjusted to 1 May 2018.
+	TickRange range;
+	TAIRelTicks uncertaintyTicks = createTAIRelDatetimeFromSecondFrac(
+		secondsUncertainty(uncertainty, precision, 0), 99, 0).relTicks;
+	range.minimum = subtractRelTicksFromTicks(tai, uncertaintyTicks);
+	range.maximum = addRelTicksToTicks(tai, uncertaintyTicks);
+	return range;
+}
+
 //	== 
 int mustEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	//Tick value, precision and uncertainty must be equal
-	return isEqualTicks(u1.tai, u2.tai) && u1.precision == u2.precision &&
+	return bothValidUTCDatetimes(u1, u2) && isEqualTicks(u1.tai, comparableTicks(u1, u2)) && u1.precision == u2.precision &&
 		u1.uncertainty == 0. && u2.uncertainty == 0.;
 }
 
@@ -6993,66 +7249,39 @@ int mayNotEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 // =='
 int isEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return isEqualTicks(u1.tai, u2.tai);
+	return bothValidUTCDatetimes(u1, u2) && isEqualTicks(u1.tai, comparableTicks(u1, u2));
 }
 
 // !='
 int isNotEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Either use isNotEqualTicks or negate isEqualMidpointUTCDatetimes.
-	return isNotEqualTicks(u1.tai, u2.tai);
+	// The negation of isEqualMidpointUTCDatetimes
+	return !isEqualMidpointUTCDatetimes(u1, u2);
 }
 
 // =="
 int canEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of cannotEqualUTCDatetimes
-	return !cannotEqualUTCDatetimes(u1, u2);
+	// The negation of cannotEqualUTCDatetimes, which is only meaningful for valid values
+	return bothValidUTCDatetimes(u1, u2) && !cannotEqualUTCDatetimes(u1, u2);
 }
 
 // !="
 int cannotEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	// Check for non-overlapping ranges
-	//	Determine the maximum and minimum values for u1 and u2 by
-	//	  creating a zero uncertainty TAIRelDatetime from the uncertainty
-	//	  and precision and, respectively, adding it to and subtracting it
-	//	  from the UTCDatetimes.  Finally, compare the resulting tick values.
-	//
-	UTCDatetime maxu1, minu1, maxu2, minu2;
-	maxu1 = addRelToUTCDatetime(u1, 
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u1.uncertainty, u1.precision, 0), 99, 0), 1);
-	minu1 = subtractRelFromUTCDatetime(u1,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u1.uncertainty, u1.precision, 0), 99, 0), 1);
-	maxu2 = addRelToUTCDatetime(u2,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	minu2 = subtractRelFromUTCDatetime(u2,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	return isLessTicks(maxu1.tai, minu2.tai) || isLessTicks(maxu2.tai, minu1.tai);
+	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
+	return !bothValidUTCDatetimes(u1, u2) ||
+		isLessTicks(r1.maximum, r2.minimum) || isLessTicks(r2.maximum, r1.minimum);
 }
 
 // =="'
 int isEqualRangeUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	// Define equal ranges as equality of minimum and maximum values.
-	UTCDatetime maxu1, minu1, maxu2, minu2;
-	maxu1 = addRelToUTCDatetime(u1,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u1.uncertainty, u1.precision, 0), 99, 0), 1);
-	minu1 = subtractRelFromUTCDatetime(u1,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u1.uncertainty, u1.precision, 0), 99, 0), 1);
-	maxu2 = addRelToUTCDatetime(u2,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	minu2 = subtractRelFromUTCDatetime(u2,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	return isEqualTicks(maxu1.tai, maxu2.tai) && isEqualTicks(minu1.tai, minu2.tai);
+	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
+	return bothValidUTCDatetimes(u1, u2) && isEqualTicks(r1.maximum, r2.maximum) &&
+		isEqualTicks(r1.minimum, r2.minimum);
 }
 
 // !="'
@@ -7066,147 +7295,85 @@ int isNotEqualRangeUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 int mustBeGreaterUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	// Define must be greater as minimum value of u1 > maximum value of u2
-	UTCDatetime minu1, maxu2, z1;
-	TAIRelDatetime t1;
-	t1 = createTAIRelDatetimeFromSecondFrac(0., 99, 0);
-	z1 = subtractRelFromUTCDatetime(u1, t1, 0);
-	minu1 = subtractRelFromUTCDatetime(u1,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u1.uncertainty, u1.precision, 0), 99, 0), 1);
-	maxu2 = addRelToUTCDatetime(u2,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	return isGreaterTicks(minu1.tai, maxu2.tai);
+	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
+	return bothValidUTCDatetimes(u1, u2) && isGreaterTicks(r1.minimum, r2.maximum);
 }
 
 // <="
 int mayBeLessOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	// The negation of mustBeGreaterUTCDatetimes
-	return !mustBeGreaterUTCDatetimes(u1, u2);
+	return bothValidUTCDatetimes(u1, u2) && !mustBeGreaterUTCDatetimes(u1, u2);
 }
 
 // >'
 int isGreaterMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return isGreaterTicks(u1.tai, u2.tai);
+	return bothValidUTCDatetimes(u1, u2) && isGreaterTicks(u1.tai, comparableTicks(u1, u2));
 }
 
 // <='
 int isLessOrEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return isLessOrEqualTicks(u1.tai, u2.tai);
+	return bothValidUTCDatetimes(u1, u2) && isLessOrEqualTicks(u1.tai, comparableTicks(u1, u2));
 }
 
 // >"
 int canBeGreaterUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Define can be greater as maxu1 > minu2
-	UTCDatetime maxu1, minu2;
-	maxu1 = addRelToUTCDatetime(u1,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u1.uncertainty, u1.precision, 0), 99, 0), 1);
-	minu2 = subtractRelFromUTCDatetime(u2,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	return isGreaterTicks(maxu1.tai, minu2.tai);
+	// Define can be greater as maximum value of u1 > minimum value of u2
+	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
+	return bothValidUTCDatetimes(u1, u2) && isGreaterTicks(r1.maximum, r2.minimum);
 }
 
 // <=
 int mustBeLessOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	// The negation of canBeGreaterUTCDatetimes
-	return !canBeGreaterUTCDatetimes(u1, u2);
+	return bothValidUTCDatetimes(u1, u2) && !canBeGreaterUTCDatetimes(u1, u2);
 }
 
 // <
 int mustBeLessUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Define must be less as maxu1 < minu2
-	UTCDatetime maxu1, minu2;
-	maxu1 = addRelToUTCDatetime(u1,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u1.uncertainty, u1.precision, 0), 99, 0), 1);
-	minu2 = subtractRelFromUTCDatetime(u2,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	return isLessTicks(maxu1.tai, minu2.tai);
+	// Define must be less as maximum value of u1 < minimum value of u2
+	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
+	return bothValidUTCDatetimes(u1, u2) && isLessTicks(r1.maximum, r2.minimum);
 }
 
 // >="
 int mayBeGreaterOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	// The negation of mustBeLessUTCDatetimes
-	return !mustBeLessUTCDatetimes(u1, u2);
+	return bothValidUTCDatetimes(u1, u2) && !mustBeLessUTCDatetimes(u1, u2);
 }
 
 // <'
 int isLessMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return isLessTicks(u1.tai, u2.tai);
+	return bothValidUTCDatetimes(u1, u2) && isLessTicks(u1.tai, comparableTicks(u1, u2));
 }
 
 // >='
 int isGreaterOrEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return isGreaterOrEqualTicks(u1.tai, u2.tai);
+	return bothValidUTCDatetimes(u1, u2) && isGreaterOrEqualTicks(u1.tai, comparableTicks(u1, u2));
 }
 
 // <"
 int canBeLessUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Define can be less as minu1 < maxu2
-	UTCDatetime minu1, maxu2;
-	minu1 = subtractRelFromUTCDatetime(u1,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u1.uncertainty, u1.precision, 0), 99, 0), 1);
-	maxu2 = addRelToUTCDatetime(u2,
-		createTAIRelDatetimeFromSecondFrac(
-			secondsUncertainty(u2.uncertainty, u2.precision, 0), 99, 0), 1);
-	return isLessTicks(minu1.tai, maxu2.tai);
+	// Define can be less as minimum value of u1 < maximum value of u2
+	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
+	return bothValidUTCDatetimes(u1, u2) && isLessTicks(r1.minimum, r2.maximum);
 }
 
 // >=
 int mustBeGreaterOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	// The negation of canBeLessUTCDatetimes
-	return !canBeLessUTCDatetimes(u1, u2);
+	return bothValidUTCDatetimes(u1, u2) && !canBeLessUTCDatetimes(u1, u2);
 }
-
-//*** The below will be deprecated when the above have been completed.
-//	Perform all comparisons based on the tick count.  This is a relatively lax
-//	notion of equality as the precision, uncertainty, calendar and futureAdjust are
-//	ignored.
-//
-/*int isEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
-{
-	return isEqualTicks(u1.tai, u2.tai);
-}
-
-int isGreaterUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
-{
-	return isGreaterTicks(u1.tai, u2.tai);
-}
-
-int isLessUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
-{
-	return isLessTicks(u1.tai, u2.tai);
-}
-
-int isNotEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
-{
-	return isNotEqualTicks(u1.tai, u2.tai);
-}
-
-int isGreaterOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
-{
-	return isGreaterOrEqualTicks(u1.tai, u2.tai);
-}
-
-int isLessOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
-{
-	return isLessOrEqualTicks(u1.tai, u2.tai);
-}*/
 
 // UTCDatetime utility functions
 double doubleSecondsUTCDatetime(UTCDatetime utc)
@@ -7931,8 +8098,12 @@ TAIRelDatetime diffUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
 	// Subtract UTCDatetimes and return a TAIRelDatetime
 
+	// The tick values are not meaningful if either input is invalid, so return an error
+	if (!bothValidUTCDatetimes(u1, u2)) return deriveTAIRelDatetime(MaxRelTimePlus, 99, 0);
+
 	// Subtract the ticks 
-	TAIRelTicks r1 = diffTicks(u1.tai, u2.tai);
+	//	Adjust for a backward jump, if either is close to it
+	TAIRelTicks r1 = diffTicks(u1.tai, comparableTicks(u1, u2));
 
 	// Calculate the precision and uncertainty
 	PrecisionUncertainty pu1 = addPrecisionUncertainty(u1.precision, u1.uncertainty, 0, u2.precision,
@@ -7942,14 +8113,58 @@ TAIRelDatetime diffUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 	return deriveTAIRelDatetime(r1, pu1.precision, pu1.uncertainty);
 }
 
+UTCDatetime adjustUTCDatetime(UTCDatetime utc)
+{
+	// Adjust a UTCDatetime that was saved before leap seconds were added.  Call this for each saved value
+	//	after updating the library.
+	//
+	//	If the calendar fields and the ticks are still consistent, neither is changed.  Otherwise:
+	//	  If futureAdjust is 1, the calendar fields are preserved and the ticks are recalculated.
+	//	  If futureAdjust is 2, the ticks are preserved and the calendar fields are recalculated.
+	//	  If futureAdjust is 0, the calendar fields are preserved.  This is only required for years
+	//		beginning with 2400, where futureAdjust is always 0, but the ticks include all leap seconds.
+	//	If the result is no longer after the last leap second, futureAdjust is set to 0.
+	//	Rounding is not repeated.
+	UTCDatetime adj;
+	uint8_t futureAdjust = utc.futureAdjust;
+
+	// Leap seconds cannot be added before 1972
+	if (utc.taiInit != 0 || utc.gigayear < 0 || (utc.gigayear == 0 && utc.year < 1972)) return utc;
+	// Compute the calendar fields from the ticks
+	adj = deriveUTCDatetime(utc.tai, 99, 0, (futureAdjust == 0 ? 1 : futureAdjust));
+	if (futureAdjust != 2 && (adj.taiInit != 0 || adj.gigayear != utc.gigayear || adj.year != utc.year ||
+		adj.month != utc.month || adj.dayOfMonth != utc.dayOfMonth || adj.hour != utc.hour ||
+		adj.minute != utc.minute || adj.second != utc.second))
+	{
+		// Compute the ticks from the calendar fields
+		adj = utc;
+		adj.futureAdjust = 1;
+		adj = calcTicks(adj, getNanosecond(utc.tai), getAttosecond(utc.tai));
+	}
+	if (adj.taiInit != 0) return adj;
+	if (futureAdjust == 0) adj.futureAdjust = 0;
+	adj.precision = utc.precision;
+	adj.uncertainty = utc.uncertainty;
+	return adj;
+}
+
 UTCDatetime addRelToUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust)
 {
 	// Add a TAI relative datetime to a UTC datetime and return a UTC datetime.
 	//	Allow for a futureAdjust value different than the input UTC datetime, but
 	//	keep the same calendar.
 
+	// The tick values are not meaningful if either input is invalid, so return an error
+	if (u1.taiInit != 0) return u1;
+	if (re1.relInit != 0)
+	{
+		u1.taiInit = InvalidDatetime;
+		return u1;
+	}
+
 	// Add the tick values
-	TAITicks t1 = addRelTicksToTicks(u1.tai, re1.relTicks);
+	int beforeJump = isBeforeBackwardJump(u1);
+	TAITicks t1 = addRelTicksAcrossJump(u1.tai, re1.relTicks, &beforeJump);
 
 	// Calculate the precision and uncertainty
 	PrecisionUncertainty pu1 = addPrecisionUncertainty(u1.precision, u1.uncertainty, 0, 
@@ -7958,7 +8173,7 @@ UTCDatetime addRelToUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8_t futu
 	// Derive the UTCDatetime from the tick value
 	//  If there was an overflow, t1 will be set to EndOfTimePlus, triggering an error
 	//		in deriveUTCDatetime
-	return deriveUTCDatetime(t1, pu1.precision, pu1.uncertainty, futureAdjust);
+	return deriveUTCDatetimeNearJump(t1, pu1.precision, pu1.uncertainty, futureAdjust, beforeJump);
 }
 
 UTCDatetime subtractRelFromUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust)
@@ -7967,8 +8182,17 @@ UTCDatetime subtractRelFromUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8
 	//	Allow for a futureAdjust value different than the input UTC datetime, but
 	//	keep the same calendar.
 
+	// The tick values are not meaningful if either input is invalid, so return an error
+	if (u1.taiInit != 0) return u1;
+	if (re1.relInit != 0)
+	{
+		u1.taiInit = InvalidDatetime;
+		return u1;
+	}
+
 	// Add the tick values
-	TAITicks t1 = subtractRelTicksFromTicks(u1.tai, re1.relTicks);
+	int beforeJump = isBeforeBackwardJump(u1);
+	TAITicks t1 = addRelTicksAcrossJump(u1.tai, negateRelTicks(re1.relTicks), &beforeJump);
 
 	// Calculate the precision and uncertainty
 	PrecisionUncertainty pu1 = addPrecisionUncertainty(u1.precision, u1.uncertainty, 0,
@@ -7977,7 +8201,7 @@ UTCDatetime subtractRelFromUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8
 	// Derive the UTCDatetime from the tick value
 	//  If there was an overflow, t1 will be set to EndOfTimePlus, triggering an error
 	//		in deriveUTCDatetime
-	return deriveUTCDatetime(t1, pu1.precision, pu1.uncertainty, futureAdjust);
+	return deriveUTCDatetimeNearJump(t1, pu1.precision, pu1.uncertainty, futureAdjust, beforeJump);
 }
 
 TAIRelDatetime addRelDatetimes(TAIRelDatetime re1, TAIRelDatetime re2)
@@ -8389,6 +8613,15 @@ TAIRelDatetime intMultRelDatetime(int32_t mult, TAIRelDatetime re1)
 UTCDatetime deriveUTCDatetime(TAITicks t1, int8_t precision, int8_t uncertainty,
 							uint8_t futureAdjust)
 {
+	// Within the ambiguous region of a backward jump, return the time after the jump.  When the jump occurred,
+	//	the clocks went directly from the start of the region, e.g., 23:59:59.95, to midnight.
+	return deriveUTCDatetimeNearJump(t1, precision, uncertainty, futureAdjust, 0);
+}
+
+UTCDatetime deriveUTCDatetimeNearJump(TAITicks t1, int8_t precision, int8_t uncertainty,
+							uint8_t futureAdjust, int beforeJump)
+{
+	// If t1 is in the ambiguous region of a backward jump, return the time before the jump if beforeJump is 1.
 	// Return a copy of utc, with the date and time elements calculated
 	UTCDatetime utc;
 	uint32_t gigaYears;
@@ -8537,8 +8770,10 @@ UTCDatetime deriveUTCDatetime(TAITicks t1, int8_t precision, int8_t uncertainty,
 		// Time remaining < 4 years.  4th year is a leap year.
 		days = remSeconds / secondsPerDay;
 		remSeconds -= days*secondsPerDay;
-		utc.year += days/365;
-		md = dayOfYearToMonthDay((days % 365) + 1, days >= 3*365); 
+		// Day 1460 of a 4 year cycle is the last day of the leap year, so limit to 3 full years
+		uint32_t fullYears = days / 365 > 3 ? 3 : days / 365;
+		utc.year += fullYears;
+		md = dayOfYearToMonthDay(days - fullYears * 365 + 1, fullYears == 3);
 		utc.month = (uint8_t)md[0];
 		utc.dayOfMonth = (uint8_t)md[1];
 
@@ -8725,16 +8960,13 @@ UTCDatetime deriveUTCDatetime(TAITicks t1, int8_t precision, int8_t uncertainty,
  			utc.second, getNanosecond(t1), getAttosecond(t1), utc.precision, utc.uncertainty, utc.futureAdjust); 
 	}
 
-	if (isGreaterOrEqualTicks(t1, EarlyAtomic) && isLessTicks(t1, EarlyUTCAdj))
+	if (isEarlyAtomic(t1))
 	{
 		// From the beginning of 1958 through the end of 1960
 		utc.futureAdjust = 0;
 
-		// Calculate relative ticks from the start of the period
-		r1Adj = diffTicks(t1, EarlyAtomic);
-
-		// Remove the adjustment
-		r1 = unAdjustRelTicks(r1Adj, 0);
+		// Remove the drift
+		r1 = earlyAtomicFromTicks(t1);
 
 		remSeconds = getSeconds(r1); // Lesss than 1e8 seconds
 		days = remSeconds / secondsPerDay;
@@ -8772,26 +9004,23 @@ UTCDatetime deriveUTCDatetime(TAITicks t1, int8_t precision, int8_t uncertainty,
 		utc.minute = (uint8_t)(remSeconds / 60);
 		utc.second = (uint8_t)(remSeconds % 60);
 		return adjustUTCDatetimeElements(utc.gigayear, utc.year, utc.month, utc.dayOfMonth, utc.hour, utc.minute, 
- 			utc.second, getNanosecond(t1), getAttosecond(t1), utc.precision, utc.uncertainty, utc.futureAdjust); 
+ 			utc.second, getNanoseconds(r1), getAttoseconds(r1), utc.precision, utc.uncertainty, utc.futureAdjust); 
 
 	}
 
-	if (isGreaterOrEqualTicks(t1, EarlyUTCAdj) && isLessTicks(t1, EarlyUTC2Adj))
+	if (isEarlyUTC(t1))
 	{
-		// From the beginning of 1961 through the end of 1967
+		// From the beginning of 1961 through the end of 1971
 		utc.futureAdjust = 0;
 
-		// Calculate relative ticks from the start of the period
-		r1Adj = diffTicks(t1, EarlyUTCAdj);
+		// Remove the drift and jumps
+		r1 = earlyUTCFromTicks(t1, beforeJump);
 
-		// Remove the adjustment
-		r1 = unAdjustRelTicks(r1Adj, 1);
-
-		remSeconds = getSeconds(r1); // Lesss than 1e8 seconds
+		remSeconds = getSeconds(r1); // Less than 4e8 seconds
 		days = remSeconds / secondsPerDay;
 
-		// Less than 7 years remains
-		//	The fourth year is a leap year
+		// Less than 11 years remains
+		//	The fourth and eighth years are leap years
 		utc.gigayear = 0;
 		utc.year = 1961;
 
@@ -8809,12 +9038,27 @@ UTCDatetime deriveUTCDatetime(TAITicks t1, int8_t precision, int8_t uncertainty,
 			}
 			else
 			{
-				utc.year = 1965 + (days - 1461) / 365;
-				md = dayOfYearToMonthDay( (days - 1461) % 365 + 1, 0); // 1965 - 1967 ae notleap years
+				utc.year = 1965;
+				days -= 1461;
+				if (days < 1095)
+				{
+					utc.year += days / 365;
+					md = dayOfYearToMonthDay(days % 365 + 1, 0); // 1965 - 1967 are not leap years
+				}
+				else if (days < 1461)
+				{
+					utc.year = 1968;
+					md = dayOfYearToMonthDay(days - 1095 + 1, 1); // 1968 is a leap year
+				}
+				else
+				{
+					utc.year = 1969 + (days - 1461) / 365;
+					md = dayOfYearToMonthDay((days - 1461) % 365 + 1, 0); // 1969 - 1971 are not leap years
+				}
 			}
 		}
 
-		remSeconds -= days*secondsPerDay;
+		remSeconds = remSeconds % secondsPerDay;
 		utc.month = (uint8_t)md[0];
 		utc.dayOfMonth = (uint8_t)md[1];
 
@@ -8824,50 +9068,7 @@ UTCDatetime deriveUTCDatetime(TAITicks t1, int8_t precision, int8_t uncertainty,
 		utc.minute = (uint8_t)(remSeconds / 60);
 		utc.second = (uint8_t)(remSeconds % 60);
 		return adjustUTCDatetimeElements(utc.gigayear, utc.year, utc.month, utc.dayOfMonth, utc.hour, utc.minute, 
- 			utc.second, getNanosecond(t1), getAttosecond(t1), utc.precision, utc.uncertainty, utc.futureAdjust); 
-
-	}
-
-	if (isGreaterOrEqualTicks(t1, EarlyUTC2Adj) && isLessTicks(t1, LeapSecond))
-	{
-		// From the beginning of 1968 through the end of 1971
-		utc.futureAdjust = 0;
-
-		// Calculate relative ticks from the start of the period
-		r1Adj = diffTicks(t1, EarlyUTC2Adj);
-
-		// Remove the adjustment
-		r1 = unAdjustRelTicks(r1Adj, 2);
-
-		remSeconds = getSeconds(r1); // Lesss than 2.3e8 seconds
-		days = remSeconds / secondsPerDay;
-
-		// Less than 4 years remains
-		//	The first year is a leap year
-		utc.gigayear = 0;
-		utc.year = 1968;
-
-		if (days < 366)
-		{
-			md = dayOfYearToMonthDay(days + 1, 1); // 1968 is a leap year
-		}
-		else
-		{
-			utc.year = 1969 + (days - 366) / 365;
-			md = dayOfYearToMonthDay( ((days - 366) % 365) + 1, 0);
-		}
-
-		remSeconds -= days*secondsPerDay;
-		utc.month = (uint8_t)md[0];
-		utc.dayOfMonth = (uint8_t)md[1];
-
-		utc.hour = (uint8_t)(remSeconds / 3600);
-		remSeconds = remSeconds % 3600; // Drift already accounted for
-
-		utc.minute = (uint8_t)(remSeconds / 60);
-		utc.second = (uint8_t)(remSeconds % 60);
-		return adjustUTCDatetimeElements(utc.gigayear, utc.year, utc.month, utc.dayOfMonth, utc.hour, utc.minute, 
- 			utc.second, getNanosecond(t1), getAttosecond(t1), utc.precision, utc.uncertainty, utc.futureAdjust); 
+ 			utc.second, getNanoseconds(r1), getAttoseconds(r1), utc.precision, utc.uncertainty, utc.futureAdjust); 
 
 	}
 
@@ -9084,6 +9285,12 @@ UTCDatetime deriveUTCDatetime(TAITicks t1, int8_t precision, int8_t uncertainty,
 
 		remSeconds = 10 * (rem10seconds - days * (secondsPerDay / 10)) + getSeconds(r1);
 		days += remSeconds / secondsPerDay;
+		// The seconds left over from the gigasecond calculation can complete another 400 year cycle
+		while (days >= daysIn4GregorianCenturies)
+		{
+			days -= daysIn4GregorianCenturies;
+			years += 400;
+		}
 
 		// Determine the century
 		if (days < daysInLeapCentury)
@@ -10508,7 +10715,6 @@ DateCoords julianToUTCGregorian(DateCoords dateJulian)
 			gGiga--;
 			numDays -= 7500000;
 		}
-		if (jMonth == 12 && jDay == 31) nFullYears++;
 		//
 		//	As there are more than uint32_t days in e9 years, cannot just
 		//	calculate in terms of days.  First, consider million year
@@ -10586,10 +10792,13 @@ DateCoords julianToUTCGregorian(DateCoords dateJulian)
 		nFullYears = 0;
 		//	First year of a 4 year period is a leap year, unless it is the
 		//	first year of a non leapa century
-		if ((nCenturies == 0 || n4Years > 0) && numDays >= 366)
+		if (nCenturies == 0 || n4Years > 0)
 		{
-			nFullYears = 1;
-			numDays -= 366;
+			if (numDays >= 366)
+			{
+				nFullYears = 1;
+				numDays -= 366;
+			}
 		}
 		else if (numDays >= 365)
 		{
@@ -10597,7 +10806,8 @@ DateCoords julianToUTCGregorian(DateCoords dateJulian)
 			numDays -= 365;
 		}
 		//	All remaining years have 365 days
-		nFullYears += numDays / 365;
+		//	Day 365 of a leap year is not yet a full year
+		if (nFullYears > 0) nFullYears += numDays / 365;
 		if (nFullYears > 0) numDays -= (nFullYears - 1)  * 365;
 		gYear += nFullYears;
 		//
@@ -10676,9 +10886,11 @@ DateCoords uTCGregorianToJulian(DateCoords dateUTCGreg)
 	else if (isLessOrEqualDateCoords_NC(dateUTCGreg, dateEnd16thCentury))
 	{
 		//  There is a 10 day difference.  Subtract 10 days on the Julian calendar
-		dateJulian.dayOfMonth -= 10;
-		if (dateJulian.dayOfMonth <= 0)
+		//	dayOfMonth is unsigned, so test before subtracting
+		if (dateJulian.dayOfMonth > 10) dateJulian.dayOfMonth -= 10;
+		else
 		{
+			dateJulian.dayOfMonth -= 10; // Wraps, and is corrected when daysInMonth is added
 			dateJulian.month--;
 			if (dateJulian.month == 0)
 			{
@@ -11001,11 +11213,14 @@ DateCoords convertToJulian(DateCoords dateCalIn)
 	dateJulian = dateCal;
 	dateJulian.calendar = 1;
 
-	// Up to the earliest transition date and after the lastest transition date
-	//	all calendars are the same
-
-	if (isLessOrEqualDateCoords_NC(dateCal, EarliestTransitionDate) ||
-		isGreaterDateCoords_NC(dateCal, LatestTransitionDate)) return dateJulian;
+	// Up to the earliest transition date, all calendars are Julian
+	if (isLessOrEqualDateCoords_NC(dateCal, EarliestTransitionDate)) return dateJulian;
+	// After the latest transition date, all calendars except the Julian calendar are Gregorian
+	if (isGreaterDateCoords_NC(dateCal, LatestTransitionDate))
+	{
+		dateCal.calendar = 0;
+		return uTCGregorianToJulian(dateCal);
+	}
 
 	// Special handling for Swedish calendar
 	if (dateCal.calendar == 2)
@@ -11051,14 +11266,24 @@ DateCoords convertToJulian(DateCoords dateCalIn)
 			return dateJulian;
 		}
 		else if (isLessDateCoords_NC(dateCal, mar011753)) return dateJulian;
-		else return uTCGregorianToJulian(dateCal);
+		else
+		{
+			// Gregorian date on the Swedish calendar
+			dateCal.calendar = 0;
+			return uTCGregorianToJulian(dateCal);
+		}
 	}
 
 	// At this point, the date is in between the earlist and latest transition date
 	//	Up to and including the last Julian date, the date is Julian.  After the transition date, it is Gregorian
 	//
 	if (isLessOrEqualDateCoords_NC(dateCal, lastJulianDate(dateCal.calendar))) return dateJulian;
-	else return uTCGregorianToJulian(dateCal);
+	else
+	{
+		// uTCGregorianToJulian requires a UTC Gregorian date
+		dateCal.calendar = 0;
+		return uTCGregorianToJulian(dateCal);
+	}
 }
 
 DateCoords convertFromUTCGregorian(DateCoords dateUTCGreg, uint32_t calendar)
@@ -11154,7 +11379,8 @@ DateCoords convertFromUTCGregorian(DateCoords dateUTCGreg, uint32_t calendar)
 			}
 			return dateCal;
 		}
-		else if (isLessDateCoords_NC(dateJulian, mar011753)) return dateJulian;
+		// 3/1/1753 is a Gregorian date, so compare to the Gregorian value
+		else if (isLessDateCoords_NC(dateUTCGreg, mar011753)) return dateJulian;
 		else
 		{
 			dateCal = dateUTCGreg;
@@ -11167,7 +11393,12 @@ DateCoords convertFromUTCGregorian(DateCoords dateUTCGreg, uint32_t calendar)
 	//	Up to 1 day before the first Gregorian date, the date to be returned is Julian.  
 	//	After that date, it is Gregorian.
 	//
-	if (isLessDateCoords_NC(dateUTCGreg, firstGregorianDate(calendar))) return uTCGregorianToJulian(dateUTCGreg);
+	if (isLessDateCoords_NC(dateUTCGreg, firstGregorianDate(calendar)))
+	{
+		// The date is Julian, but it is still a date on the specified calendar
+		dateCal = uTCGregorianToJulian(dateUTCGreg);
+		dateCal.calendar = calendar;
+	}
 	else
 	{
 		dateCal = dateUTCGreg;
@@ -11203,10 +11434,9 @@ DateCoords convertToCalendar(DateCoords date, uint32_t calendar)
 	// Special function for Julian calendar
 	if (calendar == 1) return  convertToJulian(date);
 
-	// Up to the earliest transition date and after the lastest transition date
-	//	all calendars are the same
-	if (isLessOrEqualDateCoords_NC(date, EarliestTransitionDate) ||
-		isGreaterOrEqualDateCoords_NC(date, LatestFirstGregorianDate))
+	// Up to the earliest transition date, all calendars are the same
+	//	After the latest transition date, the Julian calendar is different, so a conversion is still necessary
+	if (isLessOrEqualDateCoords_NC(date, EarliestTransitionDate))
 	{
 		dateCal = date;
 		dateCal.calendar = calendar;
@@ -11465,4 +11695,317 @@ UTCDatetime createUTCDatetimeFromCalCoords(CalCoords cc, int8_t precision,
 	return createUTCDatetime(cc.date.gigayear, cc.date.year, cc.date.month, cc.date.dayOfMonth,
 		cc.time.hour, cc.time.minute, cc.time.second, cc.time.nanosecond, cc.time.attosecond,
 		precision, uncertainty, cc.date.calendar, futureAdjust);
+}
+
+//******** RelCalCoords arithmetic
+//
+//	Years and months are added on the calendar, then days, then the time.  To subtract, the steps are reversed,
+//	  so if cc1 + rcc = cc2, then cc2 - rcc = cc1, unless the end of month convention was required.
+//	The date can be invalid after adding years but before adding months.  If the day does not exist after both, the
+//	  end of month convention is used before any days are added.
+//	Days are counted on the calendar, including any skipped by a change from the Julian calendar.
+//	Each day has 86,400 seconds.  A leap second counts as the start of the next minute, unless only years,
+//	  months and days are added.
+
+typedef struct
+{
+	// The number of seconds since midnight on day 0, ignoring leap seconds
+	int64_t seconds;
+	uint32_t nanoseconds;
+	uint32_t attoseconds;
+} CalSeconds;
+
+static int64_t floorDivide(int64_t a, int64_t b)
+{
+	// Divide by a positive number, rounding down
+	return (a >= 0 ? a / b : -((b - 1 - a) / b));
+}
+
+static DateCoords createDateCoordsFromFullYear(int64_t year, uint8_t month, uint8_t dayOfMonth, uint32_t calendar)
+{
+	// Create a DateCoords from a year that includes the gigayears
+	DateCoords date = { 0 };
+	if (year <= -14 * (int64_t)e9 || year > 100 * (int64_t)e9)
+	{
+		date.dateInit = (year < 0 ? NegativeTime : TimeGtMax);
+		return date;
+	}
+	return createDateCoords((int8_t)(year / e9), (int32_t)(year % e9), month, dayOfMonth, calendar);
+}
+
+static int64_t dayNumber(DateCoords date)
+{
+	// Count days using the Julian calendar, which has no skipped days.  Day 0 is 1 Mar 1 BCE.
+	int64_t year;
+	int month;
+	date = convertToJulian(convertToUTCGregorian(date));
+	year = (int64_t)date.gigayear * e9 + date.year - (date.month <= 2);
+	month = (date.month + 9) % 12; // Begin in March, so leap days are at the end of the year
+	return 365 * year + floorDivide(year, 4) + (153 * month + 2) / 5 + date.dayOfMonth - 1;
+}
+
+static DateCoords dateFromDayNumber(int64_t day, uint32_t calendar)
+{
+	// Create a DateCoords on a specified calendar from a count of days
+	int64_t cycle = floorDivide(day, 1461); // 4 years
+	int dayOfCycle = (int)(day - cycle * 1461);
+	int yearOfCycle = min(dayOfCycle / 365, 3);
+	int dayOfYear = dayOfCycle - 365 * yearOfCycle;
+	int month = (5 * dayOfYear + 2) / 153;
+	DateCoords date = createDateCoordsFromFullYear(cycle * 4 + yearOfCycle + (month >= 10),
+		(uint8_t)(month < 10 ? month + 3 : month - 9), (uint8_t)(dayOfYear - (153 * month + 2) / 5 + 1), 1);
+	if (date.dateInit != 0 || calendar == 1) return date;
+	date = convertToUTCGregorian(date);
+	if (calendar != 0) date = convertToCalendar(date, calendar);
+	return createDateCoords(date.gigayear, date.year, date.month, date.dayOfMonth, calendar);
+}
+
+static CalSeconds calSeconds(CalCoords cc)
+{
+	// Convert a CalCoords to seconds
+	CalSeconds cs;
+	cs.seconds = dayNumber(cc.date) * secondsPerDay + cc.time.hour * 3600 + cc.time.minute * 60 + cc.time.second;
+	cs.nanoseconds = cc.time.nanosecond;
+	cs.attoseconds = cc.time.attosecond;
+	return cs;
+}
+
+static CalSeconds addCalSeconds(CalSeconds c1, CalSeconds c2)
+{
+	uint32_t attoseconds = c1.attoseconds + c2.attoseconds;
+	uint32_t nanoseconds = c1.nanoseconds + c2.nanoseconds + attoseconds / e9;
+	c1.attoseconds = attoseconds % e9;
+	c1.seconds += c2.seconds + nanoseconds / e9;
+	c1.nanoseconds = nanoseconds % e9;
+	return c1;
+}
+
+static CalSeconds negateCalSeconds(CalSeconds cs)
+{
+	// Keep the nanoseconds and attoseconds positive
+	cs.seconds = -cs.seconds;
+	if (cs.attoseconds > 0)
+	{
+		cs.attoseconds = e9 - cs.attoseconds;
+		cs.nanoseconds++;
+	}
+	if (cs.nanoseconds > 0)
+	{
+		cs.nanoseconds = e9 - cs.nanoseconds;
+		cs.seconds--;
+	}
+	return cs;
+}
+
+static CalCoords addMonthsToCalCoords(CalCoords cc, int64_t months)
+{
+	// Add months without changing the day of the month.  The date might not exist, e.g., February 31st.
+	int64_t month, year;
+	uint8_t dayOfMonth = cc.date.dayOfMonth;
+	uint32_t calendar = cc.date.calendar % e9;
+	if (cc.ccInit != 0 || months == 0) return cc;
+	month = ((int64_t)cc.date.gigayear * e9 + cc.date.year) * 12 + cc.date.month - 1 + months;
+	year = floorDivide(month, 12);
+	month = month - 12 * year + 1;
+	cc.date = createDateCoordsFromFullYear(year, (uint8_t)month, dayOfMonth, calendar);
+	if (cc.date.dateInit == InvalidDayOfMonth)
+	{
+		// The elements are not set for an invalid date, but are required for the end of month conventions
+		cc.date.gigayear = (int8_t)(year / e9);
+		cc.date.year = (int32_t)(year % e9);
+		cc.date.month = (uint8_t)month;
+		cc.date.dayOfMonth = dayOfMonth;
+		cc.date.calendar = calendar;
+	}
+	cc.ccInit |= cc.date.dateInit;
+	return cc;
+}
+
+static CalCoords applyEndOfMonth(CalCoords cc, uint8_t endOfMonth)
+{
+	// Use the end of month convention if a day does not exist, e.g., February 31st
+	//	Also handles days skipped by a change from the Julian calendar.  E.g., September 5th, 1752 is between the 2nd
+	//	  and the 14th on the British calendar, so LDOM is the 2nd and NDONM is 3 days later, i.e., the 16th.
+	DateCoords date = cc.date;
+	uint8_t day = cc.date.dayOfMonth;
+	int found;
+	if (cc.ccInit != InvalidDayOfMonth || endOfMonth == EOMError) return cc;
+	// Find the last day that exists before the missing day
+	do
+	{
+		date.dayOfMonth--;
+		found = (date.dayOfMonth > 0 && (checkDateCoordsElements(date.gigayear, date.year, date.month, date.dayOfMonth,
+			date.calendar) & InvalidDayOfMonth) == 0);
+	} while (!found && date.dayOfMonth > 0);
+	if (!found)
+	{
+		// The month begins with skipped days, so find the first day that exists
+		date.dayOfMonth = day;
+		do date.dayOfMonth++;
+		while (date.dayOfMonth < 31 &&
+			(checkDateCoordsElements(date.gigayear, date.year, date.month, date.dayOfMonth, date.calendar) &
+			InvalidDayOfMonth) != 0);
+	}
+	date = createDateCoords(date.gigayear, date.year, date.month, date.dayOfMonth, date.calendar);
+	if (endOfMonth == NDONM && date.dateInit == 0)
+		date = dateFromDayNumber(dayNumber(date) + (found ? day - date.dayOfMonth : day - 1), date.calendar);
+	cc.date = date;
+	cc.ccInit = date.dateInit;
+	return cc;
+}
+
+static CalCoords addDaysTimeToCalCoords(CalCoords cc, RelCalCoords rcc, int isNegative)
+{
+	// Add or subtract the days and time of a RelCalCoords
+	CalSeconds cs, rel;
+	int64_t day;
+	int second;
+	if (cc.ccInit != 0) return cc;
+	if (rcc.hours == 0 && rcc.minutes == 0 && rcc.seconds == 0 && rcc.nanoseconds == 0 && rcc.attoseconds == 0)
+	{
+		if (rcc.days == 0) return cc;
+		// Only days, so keep the time, including a leap second
+		cc.date = dateFromDayNumber(dayNumber(cc.date) + (isNegative ? -(int64_t)rcc.days : (int64_t)rcc.days),
+			cc.date.calendar % e9);
+		cc.ccInit |= cc.date.dateInit;
+		return cc;
+	}
+	rel.seconds = (int64_t)rcc.days * secondsPerDay + rcc.hours * 3600 + rcc.minutes * 60 + rcc.seconds;
+	rel.nanoseconds = rcc.nanoseconds;
+	rel.attoseconds = rcc.attoseconds;
+	cs = addCalSeconds(calSeconds(cc), isNegative ? negateCalSeconds(rel) : rel);
+	day = floorDivide(cs.seconds, secondsPerDay);
+	second = (int)(cs.seconds - day * secondsPerDay);
+	cc.date = dateFromDayNumber(day, cc.date.calendar % e9);
+	cc.time = createTimeCoords((uint8_t)(second / 3600), (uint8_t)(second / 60 % 60), (uint8_t)(second % 60),
+		cs.nanoseconds, cs.attoseconds);
+	cc.ccInit |= cc.date.dateInit | cc.time.timeInit;
+	return cc;
+}
+
+RelCalCoords negateRelCalCoords(RelCalCoords rcc)
+{
+	// Change the sign of a RelCalCoords
+	rcc.isNegative = (!rcc.isNegative && (rcc.gigayears > 0 || rcc.years > 0 || rcc.months > 0 || rcc.days > 0 ||
+		rcc.hours > 0 || rcc.minutes > 0 || rcc.seconds > 0 || rcc.nanoseconds > 0 || rcc.attoseconds > 0));
+	return rcc;
+}
+
+CalCoords addRelCalToCalCoords(CalCoords cc, RelCalCoords rcc)
+{
+	// Add a RelCalCoords to a CalCoords, on the same calendar
+	//	If the day does not exist after adding the months, e.g., January 31st plus 1 month, use the end of month
+	//	  convention.  For EOMError, ccInit is set to InvalidDayOfMonth.
+	int64_t months = ((int64_t)rcc.gigayears * e9 + rcc.years) * 12 + rcc.months;
+	if (cc.ccInit != 0) return cc;
+	if (rcc.rccInit != 0)
+	{
+		cc.ccInit |= InvalidDatetime;
+		return cc;
+	}
+	if (rcc.isNegative)
+		return applyEndOfMonth(addMonthsToCalCoords(addDaysTimeToCalCoords(cc, rcc, 1), -months), rcc.endOfMonth);
+	return addDaysTimeToCalCoords(applyEndOfMonth(addMonthsToCalCoords(cc, months), rcc.endOfMonth), rcc, 0);
+}
+
+CalCoords subtractRelCalFromCalCoords(CalCoords cc, RelCalCoords rcc)
+{
+	// Subtract a RelCalCoords from a CalCoords
+	return addRelCalToCalCoords(cc, negateRelCalCoords(rcc));
+}
+
+RelCalCoords diffCalCoords(CalCoords cc1, CalCoords cc2)
+{
+	// Subtract CalCoords and return a RelCalCoords, with as many years and months as possible, such that
+	//	cc2 + result = cc1.  If the calendars are different, use the calendar of cc2.
+	CalCoords first = cc2, last = cc1, next;
+	CalSeconds cs, rel;
+	RelCalCoords rcc = { 0 };
+	int64_t months, day;
+	int isNegative;
+	if (cc1.ccInit != 0 || cc2.ccInit != 0)
+	{
+		rcc.rccInit = RelTimeGtMax;
+		rcc.precision = 99;
+		return rcc;
+	}
+	last.date = dateFromDayNumber(dayNumber(cc1.date), cc2.date.calendar % e9);
+	cs = addCalSeconds(calSeconds(last), negateCalSeconds(calSeconds(first)));
+	isNegative = (cs.seconds < 0);
+	if (isNegative)
+	{
+		next = first;
+		first = last;
+		last = next;
+	}
+	months = (((int64_t)last.date.gigayear - first.date.gigayear) * e9 + last.date.year - first.date.year) * 12 +
+		last.date.month - first.date.month;
+	// Find the largest number of months that results in a valid date, which is not after the last date
+	for (;; months--)
+	{
+		next = addMonthsToCalCoords(first, months);
+		if (next.ccInit != 0) continue;
+		rel = addCalSeconds(calSeconds(last), negateCalSeconds(calSeconds(next)));
+		if (rel.seconds >= 0 || months <= 0) break;
+	}
+	day = rel.seconds / secondsPerDay;
+	return createRelCalCoords((uint8_t)(months / 12 / e9), (uint32_t)(months / 12 % e9), (uint32_t)(months % 12),
+		(uint32_t)day, 0, 0, (uint32_t)(rel.seconds - day * secondsPerDay), rel.nanoseconds, rel.attoseconds,
+		(uint8_t)isNegative, 99, 0, LDOM);
+}
+
+UTCDatetime addRelCalToUTCDatetime(UTCDatetime utc, RelCalCoords rcc, uint8_t futureAdjust)
+{
+	// Add a RelCalCoords to a UTCDatetime
+	//	Unlike addRelToUTCDatetime, a day ends at the same time of day it began, even if there is a leap second.
+	PrecisionUncertainty pu;
+	CalCoords cc;
+	if (utc.taiInit != 0) return utc;
+	cc = addRelCalToCalCoords(createCalCoords(utc.gigayear, utc.year, utc.month, utc.dayOfMonth, utc.hour,
+		utc.minute, utc.second, getUTCNanosecond(utc), getUTCAttosecond(utc), 0), rcc);
+	if (cc.ccInit != 0)
+	{
+		utc.taiInit = cc.ccInit;
+		return utc;
+	}
+	pu = addPrecisionUncertainty(utc.precision, utc.uncertainty, 0, rcc.precision, rcc.uncertainty, 0);
+	return createUTCDatetimeFromCalCoords(cc, pu.precision, pu.uncertainty, futureAdjust);
+}
+
+UTCDatetime subtractRelCalFromUTCDatetime(UTCDatetime utc, RelCalCoords rcc, uint8_t futureAdjust)
+{
+	// Subtract a RelCalCoords from a UTCDatetime
+	return addRelCalToUTCDatetime(utc, negateRelCalCoords(rcc), futureAdjust);
+}
+
+const char * asStringRelCalCoords(RelCalCoords rcc, char stringRCC[])
+{
+	// Format a RelCalCoords, omitting any elements that are zero, e.g., -1 year 2 months 3 days 4h 5m 6.5s +/- 1 minute
+	//	The sign applies to all of the elements.  stringRCC must be dimensioned at least 130.
+	const int len = 130;
+	uint64_t years = (uint64_t)rcc.gigayears * e9 + rcc.years;
+	char fraction[20];
+	int n = 0, i;
+	stringRCC[0] = '\0';
+	if (rcc.isNegative) n += sprintf_s(stringRCC, len, "-");
+	if (years > 0) n += sprintf_s(stringRCC + n, len - n, "%llu year%s ", (unsigned long long)years, years == 1 ? "" : "s");
+	if (rcc.months > 0) n += sprintf_s(stringRCC + n, len - n, "%d month%s ", rcc.months, rcc.months == 1 ? "" : "s");
+	if (rcc.days > 0) n += sprintf_s(stringRCC + n, len - n, "%u day%s ", rcc.days, rcc.days == 1 ? "" : "s");
+	if (rcc.hours > 0) n += sprintf_s(stringRCC + n, len - n, "%dh ", rcc.hours);
+	if (rcc.minutes > 0) n += sprintf_s(stringRCC + n, len - n, "%dm ", rcc.minutes);
+	if (rcc.seconds > 0 || rcc.nanoseconds > 0 || rcc.attoseconds > 0)
+	{
+		sprintf_s(fraction, sizeof(fraction), "%09u%09u", rcc.nanoseconds, rcc.attoseconds);
+		for (i = 17; i >= 0 && fraction[i] == '0'; i--) fraction[i] = '\0';
+		n += sprintf_s(stringRCC + n, len - n, "%d%s%ss ", rcc.seconds, fraction[0] == '\0' ? "" : ".", fraction);
+	}
+	if (n == 0) n += sprintf_s(stringRCC, len, "0 days ");
+	n--; // Remove the last space
+	stringRCC[n] = '\0';
+	if (rcc.precision != 99) sprintf_s(stringRCC + n, len - n, "%s", sprintfUncertaintyUTCDatetime(rcc.uncertainty, rcc.precision));
+	// Only include the end of month convention if it is not the default
+	n = (int)strlen(stringRCC);
+	if (rcc.endOfMonth == NDONM) sprintf_s(stringRCC + n, len - n, " NDONM");
+	else if (rcc.endOfMonth == EOMError) sprintf_s(stringRCC + n, len - n, " EOMError");
+	return stringRCC;
 }

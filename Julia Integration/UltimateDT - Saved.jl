@@ -15,13 +15,9 @@ export UTCOffset, UTCDatetime, CalCoords, LocalCalCoordsDT
 export asJulian, asGregorian, asCalendar
 export showDatetime, translate
 # Open the C libraries
-# Open preferentially on the Z: drive, which will be the case when working at home
 # UDTLib = Libdl.dlopen("W:\\Shared\\Users\\Jay\\Ultimate Datetime Datatype\\Ultimate Datetime\\x64\\Debug\\UltimateDatetimeDLL")
-if isdir("Z:")
-  UDTLib = Libdl.dlopen("Z:\\Ultimate Datetime Datatype\\Ultimate Datetime Git\\Ultimate-Datetime\\x64\\Debug\\UltimateDatetimeDLL")
-  LocLib = Libdl.dlopen("Z:\\Ultimate Datetime Datatype\\Ultimate Datetime Git\\Ultimate-Datetime\\x64\\Debug\\LocalDatetimeDLL")
 # Check for local directory on Windows machine
-elseif isdir("C:")
+if isdir("C:")
   UDTLib = Libdl.dlopen("C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\Ultimate Datetime\\x64\\Debug\\UltimateDatetimeDLL")
   LocLib = Libdl.dlopen("C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\Ultimate Datetime\\x64\\Debug\\LocalDatetimeDLL")
 # Check for OS / X

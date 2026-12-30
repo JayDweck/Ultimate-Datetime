@@ -1,0 +1,7 @@
+#include "LocalDatetimeDLL/LocalDatetime.h"
+/* compare every ordering function with the order of the UTC ticks */
+int main(int c,char**v){static const char*z[]={"America/New_York","Europe/London","Asia/Tokyo","Asia/Kolkata","Pacific/Apia","Australia/Sydney","Europe/Dublin","America/Sao_Paulo"};static LocalCalCoordsDT x[4000];static unsigned long long t[4000];int n=0,i,j,k;long pairs=0,bad=0,eq=0,shown=0,same=0;static char a[200],b[200];srand(atoi(v[1]));
+ while(n<1500){int cl=n%5,cal=rand()%4;cal=cal==3?17520902:cal==2?0:cal;static const int D[5][3]={{2018,11,4},{2018,3,25},{1950,1,1},{1752,9,15},{2010,6,30}};
+  x[n]=createLocalCalCoordsDT(0,D[cl][0],D[cl][1],D[cl][2]+rand()%2,rand()%24,30*(rand()%2),0,0,0,cal,z[rand()%8],rand()%3,rand()%3,1);if(x[n].lccInit)continue;UTCDatetime u=createUTCDatetimeFromLocalCalCoordsDT(x[n],99,0);if(u.taiInit)continue;t[n]=u.tai.seconds;n++;}
+ for(i=0;i<n;i++)for(j=i%5;j<n;j++){if(i%5!=j%5)continue;int E=t[i]==t[j],G=t[i]>t[j];pairs++;eq+=E;if(isEqualLocalCalCoordsDT(x[i],x[j])!=E||isGreaterLocalCalCoordsDT(x[i],x[j])!=G||isLessLocalCalCoordsDT(x[i],x[j])!=(!E&&!G)){bad++;if(x[i].timezoneIndex==x[j].timezoneIndex&&x[i].frame==x[j].frame)same++;if(shown++<4){printf("  %s(f%d b%d) ",asStringLocalCalCoordsDT(x[i],a),x[i].frame,x[i].bOrA);printf("vs %s(f%d b%d) ticks diff %lld\n",asStringLocalCalCoordsDT(x[j],b),x[j].frame,x[j].bOrA,(long long)(t[i]-t[j]));}}}
+ printf("pairs %ld equal %ld wrong %ld (same zone and frame %ld)\n",pairs,eq,bad,same);return 0;}

@@ -1,0 +1,385 @@
+# Ultimate Datetime: Codebase Knowledge
+
+Written 2026-12-29 from the Git repository `Ultimate-Datetime`, branch `master`, commit `21fbeaa` (29 Nov 2019). Paths and line numbers refer to that commit. This replaces the earlier analysis of the September 2018 zip.
+
+**Status, 2026-12-29:** defects 5.0 to 5.7, 5.8 to 5.11, 5.13, 5.14, 5.17 to 5.21, 5.23 to 5.25 and 5.27 are fixed on `fix-date-conversions` and the DLLs in `x64/Debug` are rebuilt from it. They are committed on the local branch `fix-date-conversions`, not pushed. The descriptions below record commit `21fbeaa` as it was.
+
+**Confirmed** means reproduced by running the C code (VS 2022) or the Julia code (Julia 1.13.6). **From reading** means it was not run.
+
+## 1. Summary
+
+A C library with a Julia front end for representing any instant from the Big Bang to the year 99,999,999,999 at attosecond (10^-18 s) resolution. It handles leap seconds, the Julian-to-Gregorian changeover, IANA time zones and measurement uncertainty. MIT licensed.
+
+| Area | State |
+|---|---|
+| Date to ticks, Gregorian input | Correct in every case checked |
+| Ticks to date | Two bugs (5.1, 5.2), fixed on `fix-date-conversions` |
+| Julian/Gregorian conversion | Two bugs (5.3, 5.4), fixed on `fix-date-conversions` |
+| Uncertainty comparisons for `UTCDatetime` | New since 2018; correct in the cases checked |
+| Leap seconds with a fraction | Fixed in July 2019; all 27 confirmed |
+| **Julia `UTCDatetime` constructor** | **Often returns wrong values (5.0)**; fix applied on `fix-date-conversions` |
+| Local time zones and local arithmetic | Fixed and updated to IANA 2026f; matches IANA's rules at every change checked |
+| 1961-1971 UTC | Exact USNO formula, including the jumps (5.12) |
+| Packed `LocalDatetime` | Works in C and Julia, including adjusting stored values after new leap seconds or zone rules (section 6) |
+
+## 2. What changed after the September 2018 zip
+
+| Change | Where |
+|---|---|
+| 20 uncertainty comparisons (`==`, `==″`, `>`, `>″`...) now implemented | `UltimateDatetime.c`, `UltimateDT.jl` |
+| Fractional leap seconds: 23:59:60.5 gave wrong ticks and did not round-trip for all 27 leap seconds in the 2018 code; all correct now | `UltimateDatetime.c` |
+| Local time minus local time; local time plus or minus a duration | `LocalDatetime.c:2009-2070` |
+| `UTCDatetime` to and from local coordinates | `LocalDatetime.c:610`, `:5583` |
+| 8-bit loop indexes widened to 32-bit. A zone round-trip check that crashed on the 2018 build runs cleanly now | `translateToUniversal` |
+| IANA headers moved in, so a clone builds by itself | `Ultimate Datetime/private.h`, `tzfile.h` |
+| JuliaCon 2019 slides and demo, licence, negative-jump design | `Documents/`, `Julia Integration/` |
+
+The last code change was 2 Aug 2019. Later commits are documents and the licence.
+
+## 3. Structure
+
+```mermaid
+flowchart TD
+  IANA["TZ Database/tzdata-2026f-rearguard.zi"] --> GEN["TZFileReader.jl (code generator)"]
+  GEN --> HDR["rules.h / timezones.h"]
+  HDR --> LOC["LocalDatetimeDLL: offsets, zones, local times"]
+  LOC --> UDT["UltimateDatetimeDLL: ticks, UTC, calendars, uncertainty"]
+  JL["UltimateDT.jl (Julia API)"] --> LOC
+  JL --> UDT
+  TEST["main.c (test driver)"] --> LOC
+  TEST --> UDT
+  TEST --> TZL["TZ Localtime DLL (IANA localtime.c)"]
+```
+
+| Path | Lines | Role |
+|---|---|---|
+| `UltimateDatetimeDLL/UltimateDatetime.c` | 11,468 | Core library |
+| `UltimateDatetimeDLL/UltimateDatetime.h` | 1,407 | Types, constants, leap-second table, design comment |
+| `LocalDatetimeDLL/LocalDatetime.c` | 6,505 | Offsets, zones, local times |
+| `LocalDatetimeDLL/rules.h`, `timezones.h` | 6,528 | **Generated**; do not edit by hand |
+| `Ultimate Datetime/main.c` | 1,558 | Test driver, fed by `datetimetest.input` |
+| `Julia Integration/UltimateDT.jl` | 1,873 | Julia types, operators, inline tests |
+| `Julia Integration/TZFileReader.jl` | 1,189 | Generates the two zone headers |
+| `Documents/` | | Design notes and task lists |
+
+`UltimateDT - Saved.jl`, `JuliaCon 2019 Demonstration - Saved.jl` and `LocalDatetimeSave.*` look like backup copies that Git makes unnecessary.
+
+## 4. Core concepts
+
+- **Ticks.** `TAITicks` holds seconds and attoseconds from an epoch 5.05 x 10^12 days before the Julian Day epoch, so trailing digits match Julian Day numbers. `#define Ticks64` in the header selects 64-bit fields.
+- **Relative ticks.** Same layout, with negatives encoded by adding 10^18 to the attoseconds. Never compare the raw fields.
+- **Years.** Year 0 is 1 BCE. Billions are held separately in `gigayear`.
+- **Calendar code.** 0 = standard Gregorian, 1 = Julian, 2 = Swedish, `yyyymmdd` = last Julian date for a country. Adding 1e9 or 2e9 marks a one-day allowance used in zone translation.
+- **Precision and uncertainty.** `precision` is a scale (0 = second, 3 = day, 5 = year, -n = 10^-n s, 99 = unspecified) and `uncertainty` multiplies it. A negative uncertainty counts units one step finer.
+- **Comparisons.** Plain operators mean "must be"; `′` compares midpoints; `″` means "can be"; `‴` compares ranges. So `==` is false for two identical values that have a precision, because they might differ.
+- **futureAdjust.** What to keep if leap seconds are added later: 1 = calendar time, 2 = tick count. Mandatory after 31 Dec 2016; 0 returns `0x0800`.
+- **Frames.** 0/u universal, 1/s standard, 2/w wall clock. `bOrA` resolves the repeated autumn hour.
+- **Errors.** Nothing throws. Each struct has a bit field (`taiInit`, `lccInit`...) where 0 means valid. **Check it before using the value**; see 5.5.
+
+### Local time to ticks
+
+```mermaid
+flowchart TD
+  A["createLocalCalCoordsDT: fields, zone, frame, before/after flag"] --> B["computeTZFields: find period, then DST segment"]
+  B -->|"in a skipped hour"| E1["InvalidDatetime 0x4000"]
+  B -->|"repeated hour, no flag"| E2["MissingBOrA 0x8000"]
+  B --> C["translateFrame: wall to standard to universal"]
+  C --> D["createUTCDatetime: validate, convert to Gregorian, round to precision"]
+  D --> F["calcTicks: elapsed seconds, 1958-1971 drift and jumps, leap seconds"]
+  F --> G["TAITicks"]
+  G --> H["deriveUTCDatetime: ticks back to a date"]
+```
+
+`addRelToLocalCalCoordsDT` goes down this path, adds the ticks, and comes back up through `createLocalCalCoordsDTFromUTCDatetime`.
+
+## 5. Known defects
+
+### Most urgent
+
+**5.0 Julia: `UTCDatetime` is unreliable (confirmed).** `UltimateDT.jl:227`, `:237`, `:243`, `:248` and `:289` declare the calendar argument as `UInt8`, but C expects `uint32_t`. C therefore reads three bytes of leftover memory as part of the calendar code.
+
+- Building two far-past and far-future values in a loop gave 39,762 wrong results out of 40,000. With `UInt32` there were none.
+- **Ordinary recent dates are affected too.** 23 July 2019, as the first date created in a session, came back as year 0 in 2 of 3 runs. In those runs 3 of 912 later dates entered one at a time were also wrong. A compiled loop over 25,536 dates from 1950 to 2025 had no errors. Extreme dates and the 1582 changeover are the most exposed. The JuliaCon demo accepts 5 Oct 1582, which should be rejected.
+- The inline tests failed 1 to 3 assertions in most runs and none in others. With the fix, all passed every time.
+- Country calendars such as 19180131 cannot be passed at all; they raise `InexactError`.
+- Defect 5.6 hides the problem, because it lets the garbage calendar code through.
+
+The fix is `assets/julia-calendar-type.patch` (five lines). **Applied to the working copy on 2026-12-29.** Line numbers above refer to commit `21fbeaa`.
+
+### C date conversions
+
+All of 5.1 to 5.4 also exist in the September 2018 code. **Fixed in the working copy on 2026-12-29.** The same changes are in `assets/suggested-fixes.patch`.
+
+### Wrong dates, silently
+
+**5.1 Ticks to date: 31 December in leap years before 1582 (confirmed).** `UltimateDatetime.c:8540`. Noon on 31 Dec 1500 becomes 1 Jan 1501.
+
+**5.2 Ticks to date: after each 400-year boundary from 2800 (confirmed).** `UltimateDatetime.c:9086`. Dates come back three days early for a stretch of years, about 12 after 2800. 1 Jan 2796 + 1461 days gives 29 Dec 2799.
+
+**5.3 Julian to Gregorian: late December from 1600 on (confirmed).** `julianToUTCGregorian`, `UltimateDatetime.c:10439`.
+- **31 December of every year is a year or so late.** Julian 31 Dec 1916 gives 14 Jan 1918; the answer is 13 Jan 1917. Line 10511 counts an extra year for that date.
+- **In nearly all Julian leap years, one day in mid-to-late December is one day late.** Julian 20 Dec 1600 gives 31 Dec instead of 30 Dec. Lines 10589-10600 treat day 365 of a leap year as a full year.
+
+This affects any date entered on the Julian calendar, or on a country calendar before its changeover: 31 Dec 1900 with Russia's calendar (19180131) gives 14 Jan 1902. It also affects local times that pass through that date: adding zero hours to 00:30 on 1 Jan 1850 (Julian, Tokyo) gives 1851.
+
+**5.4 Gregorian to Julian: 1583 to 10 Jan 1600 (confirmed).** `uTCGregorianToJulian`, `UltimateDatetime.c:10679`. The first ten days of a month give impossible days: 5 Mar 1590 becomes "1590-3-251". An unsigned byte is tested for being below zero.
+
+### Invalid values
+
+**5.5 Using a rejected value is unsafe (confirmed; now fixed).** Arithmetic and conversion now return the error code. Invalid values compare like a floating-point NaN: equal to nothing, and every ordering is false. An invalid operand in a subtraction is reported as `RelTimeGtMax`, because `relInit` has no spare bit. Before the fix:
+- Converting a local time with a rejected zone (`US/Eastern`, for example) to UTC, adding to it, or subtracting it **crashes the program** (0xC0000409).
+- An invalid `UTCDatetime` still compares: month 13 of 2019 came back as "less than" 1 Jan 2019.
+
+The conversion's comment says it assumes valid input, but the new arithmetic functions call it without checking. In Julia the constructor returns an empty value instead, and arithmetic on it raises a `MethodError` (confirmed), so the crash concerns C callers.
+
+**5.6 Invalid calendars accepted (confirmed; now fixed).** `UltimateDatetime.c:5160` has `calendar || 2` where `calendar == 2` was meant.
+
+**5.7 UTC uncertainty limits use the wrong table (confirmed; now fixed).** `isValidUncertainty` (`:5859`) rejects 11 months and 29 days.
+
+### Time zones and local types
+
+**5.8 Zone data is from November 2014 (confirmed; now fixed, updated to 2026f).** Noon in Istanbul in January 2018 converts to 10:00 UTC; it should be 09:00. The IANA source files that `TZFileReader.jl` reads are not in this repository.
+
+**5.23 (fixed) European clock changes are off by one or two hours (confirmed).** `TZFileReader.jl` compares `rulesArray[i,7[end]]` with `'u'`, where `rulesArray[i,7][end]` is needed, so the test never succeeds. Every rule stated in universal time, including the EU rules, is stored in `rules.h` as wall time. Paris 01:30 on 31 March 2013 is rejected, and 02:30, which did not exist, is accepted. About 80 rule versions are affected.
+
+**5.24 (fixed) `TZFileReader.jl` could not read current IANA files.** See section 6.
+
+**5.25 (fixed) Some historical local times were wrong (confirmed).** The period builder in `LocalDatetime.c` differed from IANA's definitions:
+- Before a zone's first rule, it applied the last rule of that year from 1 January, such as summer time in Sydney in January 1971.
+- In years without rules, it dropped daylight saving instead of continuing it, such as Chile in 2015.
+- Rules could take effect again in the January after they ended.
+- Times of 24:00, and an offset change at the same moment as a rule change, were handled wrongly.
+
+The generator now adds explicit 1 January entries for the first two; the rest is fixed in C.
+
+**5.26 (fixed) Repeated local times at a calendar changeover were not marked (confirmed).** The marker for the first or second occurrence was missing, so the time could not be converted back. The check for repeated times added the zone's offset on the country calendar, which could land on a skipped day; it now uses the Gregorian calendar. It affected Alaska in October 1867, which changed calendar and crossed the date line together: 10 of the translations tried there.
+
+**5.9 Aliases (confirmed; now fixed).** `US/Eastern` is rejected. `Asia/Istanbul` works when creating a local time but fails with `translateLocalCalCoordsDT`.
+
+**5.10 `createLocalDatetimeFromLocalCalCoordsDT` loses the zone (confirmed; now fixed).** `LocalDatetime.c:5522`. New York is packed as zone 511, period 0, frame 0 instead of 271, 18, 2. Listed as unfinished in `Tasks.docx`.
+
+**5.11 `getLDTNanoSecond` (now fixed).** `LocalDatetime.c:6308` adds hundredths of a second as if they were nanoseconds.
+
+### Found while fixing 5.5 to 5.7
+
+**5.18 Comparing local times in different zones is wrong (confirmed; now fixed).** `compareLocalCalCoordsDT` never converted its second value from standard to universal time: after converting it from wall time it tested `lcc2.frame == 2` where `== 1` is needed, in two places. Checked against tick order, 83,079 of 1,350,000 comparisons were wrong before the fix and none after. Before the fix: New York 12:00 equals London 17:00 on 4 July 2018, but London 17:00 does not equal New York 12:00, and New York 12:00 does not equal Tokyo 01:00 the next day. The repeated autumn hour is also ordered backwards. Subtraction is not affected.
+
+**5.19 (fixed) Some valid local times near a calendar changeover are rejected (confirmed).** When the wall date is the last Julian day but the universal date falls in the skipped days, conversion to `UTCDatetime` returns `InvalidDayOfMonth`. Example: 23:30 on 4 Oct 1582 in New York.
+
+**5.20 (fixed) Uncertainty can round past its limit (confirmed).** Adding values can give an uncertainty such as 10 where 9 is the maximum, so the result is reported invalid. This happened in 134 of 31,668 combinations tried (757 of 29,952 before 5.7 was fixed).
+
+**5.21 (fixed) Country calendars were mishandled in conversions (confirmed).** Found while fixing 5.19, for calendar codes 2 and `yyyymmdd`:
+- `convertToJulian` returned date 0-0-0 for dates after the country's changeover: 508,250 of 830,072 conversions tried.
+- `convertFromUTCGregorian` labelled dates before the changeover as calendar 1 instead of the country's calendar: 300,207 of 830,072.
+- 1 March 1753 and the next few days came back as skipped February dates on the Swedish calendar.
+- Comparing or translating local times right at a changeover used skipped dates as if they were real.
+
+**5.22 (fixed) Conversions between the Julian calendar and a country calendar were wrong after March 4100 (confirmed).** The code treated all calendars as the same after the last allowed changeover, but the Julian calendar still differs: Julian 1 Jan 5000 is 5 Feb 5000. This also caused the wrong results for calendar 41000228 at its own changeover. `check_far_calendars.c` compares every pair of 12 calendars with an independent day count: 378,315 of 4,048,248 conversions were wrong before, and none after.
+
+**5.28 (fixed) `translateLocalCalCoordsDT` could be an hour off at a calendar changeover (confirmed).** If the universal time fell on a day skipped by the calendar, daylight saving was looked up for the wrong time of year. For calendar 20240228, 21:00 in New York on 28 February became 16:00 in Juneau instead of 17:00. It was found with invented changeovers; no real one tested was affected. `LocalDatetime` was not affected, as it converts through UTC.
+
+**5.27 (fixed) `UTCDatetime` comparisons with month or year uncertainty were wrong (confirmed).** The limits of each range were rounded to the precision, so May 2018 +/- 1 month was said to be before 20 May 2018. The earlier check of these comparisons used only seconds.
+
+### 1961-1971
+
+**5.12 (fixed) UTC in this period was approximate.** The library used a smooth drift that was up to 0.93 s from real UTC. It now uses the USNO TAI-UTC formula for each of the 13 periods (`EarlyUTCPeriods` in `UltimateDatetime.c`), following `USNO Tai - UTC 2.xlsx`, `Negative Jump Algorithm.docx` and `Negative Jump Detailed Cases.xlsx`.
+
+- **Drift** is continuous within each second, as in the spreadsheet.
+- **Forward jumps** (7 of 0.1 s, and 0.107758 s at the start of 1972). A TAI time inside one becomes the UTC time just after it.
+- **Backward jumps** on 1 Aug 1961 (0.05 s) and 1 Feb 1968 (0.1 s). Two UTC times share each TAI time. For example, 31 Jul 1961 23:59:59.97 and 1 Aug 00:00:00.02.
+  - The seconds field of a `UTCDatetime`, and bit 30 of `tzFields` in a `LocalDatetime`, record which one it is. Use `getUTCNanosecond(utc)`, not `getNanosecond(utc.tai)`.
+  - `deriveUTCDatetime`, which has only ticks, returns the time after the jump. `deriveUTCDatetimeNearJump` allows either.
+  - Differences follow the "third approach" table: if one time is in the ambiguous region and the other is across the jump, the jump is ignored. Comparisons use the same correction, so a later UTC time is always greater.
+  - Sums follow the matching table. A time from outside the region stays on its own side of the jump. So for A before the region and C just after the jump, `A + (C - A)` is later than C by the size of the jump. The design cannot avoid this, because two results need the same duration.
+- **1958-1960** had no official UTC, so the 1.422818 s that TAI gained is spread evenly. It used to add 15 ns at the end of each second, leaving a jump of 2.402 ms at the start of 1961. It now uses the exact rate, 15,025,365,808 1208/3699 attoseconds per second, so there is no jump. 240,000 times were within 3 attoseconds of an exact calculation, and all converted back exactly. `adjustRelTicks` and `unAdjustRelTicks` are no longer used, except by their own tests.
+- **Values saved by earlier versions** for 1958-1971 have the old ticks, and `adjust` does not correct them. Create them again.
+
+Checked with 240,000 times, half close to the jumps: all were within 1 attosecond of a separate calculation using exact fractions. Round trips, order, opposite signs, time zones and local arithmetic had no errors in 240,000 pairs. About 4% of sums hit the case above.
+
+### Interface and portability
+
+- **5.13 (fixed: declarations removed)** `isEqualUTCDatetimes`, `isGreaterUTCDatetimes` and four similar functions are still declared (`UltimateDatetime.h:1089-1094`) but now commented out, so C code that calls them will not link. Use the `...Midpoint...` versions, which do the same comparison (from reading).
+- **5.14 (fixed: `offsetCalCoords` added, `Base.abs` imported)** `UltimateDT.jl:1049` calls `offsetCalCoords`, which the DLL does not export, so `CalCoords + UTCOffset` fails (confirmed). It is the only missing function. `abs(UTCOffset)` also fails, because the module does not import `Base.abs` (confirmed).
+- **5.15 (fixed)** Julia files had hard-coded paths. `UltimateDT.jl` now looks for the libraries in its own project folder first: `x64/Debug` on Windows, `build` on Linux and macOS. The demo loads the `UltimateDT.jl` beside it, except for the "- Saved" copy. The code still depends on the `Nullables` package, and there is no `Project.toml`.
+- **5.16 (fixed)** The Linux and macOS build did not compile: `__attribute__` was misspelled in an invalid declaration, and `strcpy_s` and `strnlen_s` only exist on Windows. There was also no build file for Linux.
+- **5.17 (fixed)** The Visual Studio solution maps the x64 **Release** configuration to **Debug**, so a Release build produces Debug DLLs (from reading).
+
+## 6. Building and testing
+
+Open `Ultimate Datetime.sln` in Visual Studio, or run:
+
+    msbuild "Ultimate Datetime.sln" -p:Configuration=Debug -p:Platform=x64
+
+The projects use whichever Visual Studio compiler and Windows 10/11 SDK is installed; tested with Visual Studio 2022. Debug goes to `x64/Debug`, which is where `UltimateDT.jl` looks, and Release goes to `x64/Release`. Choosing Win32 also builds x64, as Julia needs 64-bit DLLs.
+
+A failed check in a Debug build shows a dialog box and waits, which can look like a hang when run from a script.
+
+Run the test program from a folder containing `datetimetest.input`. It overwrites `datetimetest.output` and `timezoneperiods.output`.
+
+| Check | Original | With patch |
+|---|---|---|
+| Project suite | 691/691 | 791/791, with 100 tests added |
+| Date to ticks, 1,880,047 dates | 0 wrong | 0 wrong |
+| Ticks to date, same dates | 36,459 wrong | 0 wrong |
+| Gregorian to Julian, 298,403 days, 1583-2399 | 1,845 wrong | 0 wrong |
+| Julian to Gregorian, 298,409 days, 1583-2399 | 994 wrong | 0 wrong |
+| Local time + 0 h, 362,840 cases, 10 zones, 3 calendars | 516 changed | 0 changed |
+| Uncertainty comparisons, 22,500 pairs | 0 wrong | 0 wrong |
+
+### Julia
+
+Run with Julia 1.13.6 on a scratch copy whose DLL paths pointed at freshly built DLLs, with `Nullables` 1.0.0 and `UnicodePlots` 3.9.0.
+
+| Check | Original | With `julia-calendar-type.patch` |
+|---|---|---|
+| Inline tests, 5 runs | 1 to 3 failures in each | 0 failures in each |
+| JuliaCon 2019 demo | Runs, two wrong outputs | Runs, both correct |
+
+The inline tests also passed in 5 runs with both patches together. A failing test set stops the rest of the script, so these runs used a small runner that continues.
+
+### Linux and macOS
+
+`sh build.sh` builds the libraries and the test program in `build/`, and `sh build.sh test` also runs the C tests. It needs only a C compiler. The Julia scripts then find the libraries there.
+
+| Platform | Checked |
+|---|---|
+| Linux x64 (Debian 12, gcc 12.2, in an emulator) | Built with `build.sh`; 777 of 777 C tests pass, with output identical to Windows; all 351 Julia tests pass and the JuliaCon demo runs (Julia 1.10.4) |
+| Linux ARM, macOS Intel and Apple silicon | Compile and link, using Zig from Windows. **Not run** |
+
+The Xcode projects were not changed or tried. They use the same source files, so the compile errors above are fixed for them too.
+
+### Notes on the C checks
+
+From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seconds. The local check exercises only conversion and return, not whether zone rules are right.
+
+**Why the suite misses these bugs.**
+- At commit `21fbeaa`, no test covers time zones, local times or the new comparisons. The branch adds 100 tests, including some for zone rules.
+- Line 668 of `datetimetest.input` is the 31 December bug. It is marked `Fail`, meaning "pass if the answer differs from 2436204". The library answers 2436582, the correct answer is 2436217, and both count as a pass. The working copy now expects 2436217, and `datetimetest.output` is updated to match.
+- The stored `timezoneperiods.output` is out of date, but only in "+/- 10 milliseconds" text that is no longer printed.
+
+### Time zone data
+
+`TZ Database/tzdata-2026f-rearguard.zi` holds IANA release 2026f: 440 zones and 158 links. It is in "rearguard" form, because the generator does not support negative daylight saving or `%z` abbreviations. It includes the older history that IANA leaves out by default, which also keeps zones such as `Europe/Amsterdam` separate.
+
+To update it:
+1. Unpack a new `tzdata` release from iana.org and, in that folder, run:
+
+       awk -v DATAFORM=rearguard -v PACKRATDATA=backzone -v PACKRATLIST=zone.tab -f ziguard.awk africa antarctica asia australasia europe northamerica southamerica etcetera factory backward backzone > tzdata-NEW-rearguard.zi
+
+2. Put the result in `TZ Database/` and change `TZFile` in `TZFileReader.jl`.
+3. Run `julia TZFileReader.jl SOME_FOLDER` to review the headers, or without a folder to replace them in `LocalDatetimeDLL`.
+4. Rebuild and run the checks below. The library checks its own zone tables when it loads, and calls `abort()` if they are inconsistent.
+
+`maxTimeZonePeriods` is now 127, the most that `LocalDatetime` can pack. Gaza uses the most periods, over 100, because its rules are predicted to 2086.
+
+| Check of the 2026f data | Result |
+|---|---|
+| 287,328 points: 1 and 90 minutes either side of every change, and twice a year, 1840-2040, in 440 zones | 0 wrong |
+| The same points converted back to UTC | 0 wrong |
+| Wall times skipped by a change (13,218) | All rejected |
+| Wall times repeated by a change (13,113) | All flagged |
+
+The expected offsets come from `assets/zone_expected_offsets.py`, a separate implementation of IANA's rules. It agreed with Julia's `TimeZones` package on 79,894 of 79,930 points since 1970; in the other 36, the IANA source supports the script. Before these changes, 5.9% of samples since 1970 were wrong and 47 of 340 zones were missing.
+
+`Europe/Zaporozhye` is now a link to `Europe/Kyiv`, as IANA merged them, so its times display as Kyiv.
+
+### LocalDatetime
+
+A 48-byte local date and time with its zone, precision, uncertainty and ticks.
+
+| Function | Purpose |
+|---|---|
+| `createLocalDatetime`, `...FromLocalCalCoordsDT`, `...FromUTCDatetime` | Create one |
+| `createUTCDatetimeFromLocalDatetime`, `createLocalCalCoordsDTFromLocalDatetime` | Convert it |
+| `translateLocalDatetime` | Change its time zone or frame |
+| `asStringLocalDatetime`, `getLDTTimeZoneName`, `getLDTNanoSecond`, `getLDTAttosecond` | Read it |
+| `mustEqualLocalDatetimes` and 19 others | Compare, with the same meanings as for `UTCDatetime` |
+| `adjustLocalDatetime` | Update a stored value after the library changes |
+| `diffLocalDatetimes`, `addRelToLocalDatetime`, `subtractRelFromLocalDatetime` | Arithmetic with `TAIRelDatetime` |
+
+- **Permanent zone numbers.** The zone is stored as a number from `TZ Database/zone-numbers.txt`, so stored values still mean the same zone after the zone data changes. Never edit or remove a line in that file; the generator adds new zones at the end. If IANA merges a zone into another, its number refers to the replacement. 440 of 511 numbers are used.
+- **The rule period is not permanent.** It is stored, but the functions above use the ticks and zone instead.
+- **Rounding.** Creating one from local fields rounds to the precision in local time, so a day starts at local midnight, or when the clocks change if there is no midnight. Converting, translating and arithmetic keep the exact instant and do not round again. 4 July in Tokyo with a precision of days therefore shows as 3 July in New York, and as 4 July again when translated back.
+- **futureAdjust** is kept as specified.
+- **Comparisons** are between instants, so the time zones, frames and calendars can differ.
+- **Julia.** `LocalDatetime(m, d, y, tz)` has the same operators as `UTCDatetime`, plus `translate`, `timeZoneName`, and conversions `UTCDatetime(x)`, `LocalCalCoordsDT(x)` and `LocalDatetime(x, tz)`. The Julia struct must match the C struct.
+
+Checked for all 440 zones around every clock change: 95,773 values and 383,092 roundings, with no errors. Comparisons and arithmetic were checked against separate calculations for 239,976 pairs in random zones, also with no errors.
+
+#### Stored values
+
+After adding a leap second or new zone data, call `adjustLocalDatetime` (Julia: `adjust`) once for each stored value. If its local time and ticks still agree, neither changes. If not, `futureAdjust` decides:
+
+| futureAdjust | Kept | Example |
+|---|---|---|
+| 1 | Local time; the ticks change | A 10:00 meeting stays at 10:00 |
+| 2 | Ticks; the local time changes | An eclipse stays at the same instant |
+| 0 | Local time | Corrected zone history; no other change is expected |
+
+- A kept time that the clocks now skip moves later by the size of the jump, e.g. 02:30 to 03:30.
+- A kept time that is now repeated uses the occurrence it had, or the first if it was not repeated before.
+- `futureAdjust` is not reset, so the value can be adjusted again after the next update.
+- Adjust before converting or comparing. Those use the ticks, so an unadjusted value with `futureAdjust` 1 gives the old instant.
+- Rounding is not repeated. If a day began at 01:00 because the clocks skipped midnight, and new rules restore midnight, it still begins at 01:00.
+- `adjustUTCDatetime` (Julia: `adjust`) does the same for a `UTCDatetime`, which only leap seconds affect. It sets `futureAdjust` to 0 once no more leap seconds can be added before the value.
+- From the year 2400 a `UTCDatetime` always has a `futureAdjust` of 0, even if 2 was requested, but its ticks include every known leap second. Its calendar fields are therefore kept and its ticks change. A `LocalDatetime` keeps the 2.
+
+Checked with two builds: the current library saved 307,808 values, and a copy with a leap second in June 2027 and six changed rules or zones adjusted them. Compared with a separate calculation, 0 were wrong, including 592 skipped and 527 repeated times. Adjusting 287,328 values from 1840 to 2044 with no change to the library left all of them the same. The same test of 300,000 `UTCDatetime` values from 1600 to 2999, concentrated around leap seconds, also had 0 errors.
+
+### RelCalCoords
+
+A period on a calendar, such as 1 year, 2 months and 3 days. Unlike `TAIRelDatetime`, which is a fixed number of seconds, its length depends on where it is added.
+
+| Function | Purpose |
+|---|---|
+| `createRelCalCoords`, `asStringRelCalCoords`, `negateRelCalCoords` | Create, format, change sign |
+| `addRelCalToCalCoords`, `...UTCDatetime`, `...LocalCalCoordsDT`, `...LocalDatetime`, and the `subtractRelCalFrom...` versions | Arithmetic |
+| `diffCalCoords` | Subtract two `CalCoords` |
+
+In Julia: `RelCalCoords(y=1, m=2, d=3)` with `+` and `-`.
+
+- **Order.** Years and months are added first, then days, then the time. Subtracting reverses the order, so if `cc1 + rcc = cc2`, then `cc2 - rcc = cc1`, as the header requires, unless an end of month convention was needed.
+- **End of month conventions** apply when the resulting month does not have the day. The convention is stored in the `RelCalCoords` (Julia: `eom=`):
+
+  | Convention | 31 Jan 2019 + 1 month | 31 Jan 2020 + 1 month |
+  |---|---|---|
+  | `LDOM`, the default: last day of the month | 28 Feb | 29 Feb |
+  | `NDONM`: continue the missing days in the next month | 3 Mar | 2 Mar |
+  | `EOMError`: report `InvalidDayOfMonth` | Error | Error |
+
+  - Years and months are added together before a convention applies, so 29 Feb 1964 plus 1 year and 1 month is 29 Mar 1965. Any days are added after it.
+  - Subtraction uses the same rule for the resulting month: 31 May 2019 minus 1 month is 30 April with `LDOM` and 1 May with `NDONM`.
+  - Subtracting does not always return to the original date: 31 Jan + 1 month - 1 month is 28 Jan with `LDOM`.
+  - For days skipped by a calendar change, `LDOM` is the last day before the gap and `NDONM` counts on from there. If the month begins with skipped days, `LDOM` is the first day that exists.
+- **Days** are counted on the calendar, so 2 Sep 1752 plus 1 day is 14 Sep on the British calendar.
+- **Leap seconds.** Every calendar day counts as 24 hours. A time of 23:59:60 keeps its 60 if only years, months and days are added, and is an error if there is no leap second there. If hours, minutes or seconds are added, it counts as the next midnight, which is the one case that does not reverse.
+- **Local times** keep the time of day when the clocks change. A skipped result is an error (`InvalidDatetime`). A repeated result is the same occurrence as the original, or the first.
+- **Differences** have as many whole months as possible, then days: 30 Mar 2019 minus 31 Jan 2019 is 58 days, as there is no 31 February.
+- `createRelCalCoords` existed before but did not store the sign, precision or uncertainty, and never reported an invalid precision. Those are fixed.
+
+Checked with random values from the Big Bang to the year 87 billion on 6 calendars: 879,011 sums and 858,448 differences, with no errors in reversing them. 136,747 sums after 1582 matched Python's calendar. 235,787 `UTCDatetime` and 229,836 `LocalDatetime` sums were also correct. In a later run, 801 uses of `LDOM` and `NDONM` matched a separate calculation.
+
+## 7. Before changing the code
+
+- Several string formatters share static buffers, so they are not thread-safe.
+- A new leap second means updating `numLeapSeconds`, `UTCLeapDates` and `leapTicks` together.
+- Changing a C struct means changing the matching Julia `struct`.
+- New zone data may exceed `maxTimeZonePeriods` (127), and may use syntax the generator does not support; it stops with an error for the cases known.
+- Dormant: `alignmentInstant` is 3,000 days too late but unused. `adjustPrecisionUncertainty` drops a sign but is never called; the patch fixes it.
+
+## 8. Recommended order
+
+1. Review and merge `fix-date-conversions`.
+2. Add tests for the dates in section 5, then for zones and local arithmetic.
+3. Update the time zone data when IANA makes a release that matters to you (section 6).
+
+## 9. Limits
+
+The 32-bit tick build was not tried, and nothing was run on macOS. Formatting, uncertain-number arithmetic and the zone-table builder were only skimmed. Zone results were compared with a separate implementation, not with IANA's own compiler.
+
+## Assets
+
+- `architecture.mmd`, `local-to-ticks.mmd`: diagram sources
+- `suggested-fixes.patch`: fixes 5.1 to 5.4 and the dormant sign bug; apply with `git apply`
+- `julia-calendar-type.patch`: fix for 5.0; apply with `git apply`
+- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`, `check_adjust_utc_save.c`, `check_adjust_utc_load.c`, `check_adjust_utc_expected.py`, `check_relcal.c`, `check_relcal_expected.py`, `check_relcal_datetimes.c`, `check_early_utc.c`, `check_early_utc_expected.py`, `check_early_atomic.c`, `check_early_atomic_expected.py`, `check_far_calendars.c`: the checks above. For each set of three `adjust` checks, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries

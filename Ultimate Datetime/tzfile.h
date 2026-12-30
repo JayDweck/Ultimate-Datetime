@@ -20,7 +20,12 @@
 */
 
 #ifndef TZDIR
-#define TZDIR	"Z:\\Users\\Jay\\Ultimate Datetime Datatype\\Ultimate Datetime\\TZ Database\\TZFiles" /* Time zone object file directory */
+#if !((defined (WIN32) || defined (_WIN32) || defined (__WIN32)) && !defined (__CYGWIN__))
+#define TZDIR	"/usr/share/zoneinfo" /* Linux and macOS */
+#endif
+#endif
+#ifndef TZDIR
+#define TZDIR	"..\\TZ Database\\TZFiles" /* Time zone object file directory, relative to the test program's directory */
 #endif /* !defined TZDIR */
 
 #ifndef TZDEFAULT

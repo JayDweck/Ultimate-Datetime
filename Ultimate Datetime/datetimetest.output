@@ -186,7 +186,7 @@ PASSED 01-Mar-1503 15:03:03.000000400 00000050 +/- 20 attoseconds UTC = 01-Mar-1
 PASSED 01-Jan-1580 15:03:03.000000400 00000050 +/- 20 attoseconds UTC = 01-Jan-1580 15:03:03.000000400 00000050 +/- 20 attoseconds UTC
 PASSED 29-Feb-1580 15:03:03.000000400 00000050 +/- 20 attoseconds UTC = 29-Feb-1580 15:03:03.000000400 00000050 +/- 20 attoseconds UTC
 PASSED 01-Mar-1580 15:03:03.000000400 00000050 +/- 20 attoseconds UTC = 01-Mar-1580 15:03:03.000000400 00000050 +/- 20 attoseconds UTC
-PASSED Invalid precision and/or uncertainty / Future adjustment is greater than 2, or is 0 when datetime is after the last leap second
+PASSED Invalid calendar / Invalid precision and/or uncertainty / Future adjustment is greater than 2, or is 0 when datetime is after the last leap second
 PASSED 31-Dec-1588 15:03:03.000000400 00000050 +/- 20 attoseconds UTC = 31-Dec-1588 15:03:03.000000400 00000050 +/- 20 attoseconds UTC
 PASSED 01-Jan-1589 15:03:03.000000400 00000050 +/- 20 attoseconds UTC = 01-Jan-1589 15:03:03.000000400 00000050 +/- 20 attoseconds UTC
 PASSED 29-Feb-1588 15:03:03.000000400 00000050 +/- 20 attoseconds UTC = 29-Feb-1588 15:03:03.000000400 00000050 +/- 20 attoseconds UTC
@@ -486,11 +486,11 @@ PASSED 04-Oct-1582 12:00:00.0 +/- 100 milliseconds UTC - 25-Dec-13,826,151,189 B
 PASSED 04-Oct-1582 00:00:00.0 +/- 100 milliseconds UTC - 01-Jan-4713 BCE 00:00:00.0 +/- 100 milliseconds UTC = 2,299,160d 0h 0m 0.0s +/- 200 milliseconds TAI
 PASSED 01-Jan-1958 00:00:00.00000000 +/- 10 nanoseconds UTC - 31-Dec-1957 23:59:59.00000000 +/- 10 nanoseconds UTC = 1.00000000s +/- 20 nanoseconds TAI [Transition to Early Atomic Period]
 PASSED 01-Jan-1958 00:00:01.00000000 +/- 10 nanoseconds UTC - 01-Jan-1958 00:00:00.00000000 +/- 10 nanoseconds UTC = 1.00000002s +/- 20 nanoseconds TAI [First second of Early Atomic Period]
-PASSED 01-Jan-1961 00:00:00.000000000 +/- 1 nanosecond UTC - 31-Dec-1960 23:59:59.000000000 +/- 1 nanosecond UTC = 1.002402015s +/- 2 nanoseconds TAI [Transition to Early UTC Period]
-PASSED 01-Jan-1961 00:00:01.000000000 +/- 1 nanosecond UTC - 01-Jan-1961 00:00:00.000000000 +/- 1 nanosecond UTC = 1.000000024s +/- 2 nanoseconds TAI [First second of Early UTC Period]
-PASSED 01-Jan-1968 00:00:00.000000000 +/- 1 nanosecond UTC - 31-Dec-1967 23:59:59.000000000 +/- 1 nanosecond UTC = 1.013542424s +/- 2 nanoseconds TAI [Transition to Early UTC2 Period]
-PASSED 01-Jan-1968 00:00:01.000000000 +/- 1 nanosecond UTC - 01-Jan-1968 00:00:00.000000000 +/- 1 nanosecond UTC = 1.000000025s +/- 2 nanoseconds TAI [First second of Early UTC2 Period]
-PASSED 01-Jan-1972 00:00:00.000000000 +/- 1 nanosecond UTC - 31-Dec-1971 23:59:59.000000000 +/- 1 nanosecond UTC = 1.107758025s +/- 2 nanoseconds TAI [Transition to Leap Second Period]
+PASSED 01-Jan-1961 00:00:00.000000000 +/- 1 nanosecond UTC - 31-Dec-1960 23:59:59.000000000 +/- 1 nanosecond UTC = 1.000000015s +/- 2 nanoseconds TAI [Transition to Early UTC Period]
+PASSED 01-Jan-1961 00:00:01.000000000 +/- 1 nanosecond UTC - 01-Jan-1961 00:00:00.000000000 +/- 1 nanosecond UTC = 1.000000015s +/- 2 nanoseconds TAI [First second of Early UTC Period]
+PASSED 01-Jan-1968 00:00:00.000000000 +/- 1 nanosecond UTC - 31-Dec-1967 23:59:59.000000000 +/- 1 nanosecond UTC = 1.000000030s +/- 2 nanoseconds TAI [No jump on 1 Jan 1968]
+PASSED 01-Jan-1968 00:00:01.000000000 +/- 1 nanosecond UTC - 01-Jan-1968 00:00:00.000000000 +/- 1 nanosecond UTC = 1.000000030s +/- 2 nanoseconds TAI [First second of 1968]
+PASSED 01-Jan-1972 00:00:00.000000000 +/- 1 nanosecond UTC - 31-Dec-1971 23:59:59.000000000 +/- 1 nanosecond UTC = 1.107758030s +/- 2 nanoseconds TAI [Transition to Leap Second Period]
 PASSED 01-Jan-1972 00:00:01.000000000 +/- 1 nanosecond UTC - 01-Jan-1972 00:00:00.000000000 +/- 1 nanosecond UTC = 1.000000000s +/- 2 nanoseconds TAI [First second of Leap Second Period]
 PASSED 03-Mar-1960 00:00:00.0 +/- 100 milliseconds UTC - 03-Mar-1958 00:00:00.0 +/- 100 milliseconds UTC = 731d 0h 0m 0.9s +/- 200 milliseconds TAI
 PASSED 30-Jun-2012 23:59:60.0 +/- 100 milliseconds UTC - 01-Jul-2012 00:00:00.0 +/- 100 milliseconds UTC = -1.0s +/- 200 milliseconds TAI
@@ -513,7 +513,7 @@ PASSED 16-Aug-2016 00:02:10 +/- 10 seconds UTC - 15-Aug-1957 00:00:00.000000000 
 PASSED 01-Jan-1958 00:00:01.00000000 +/- 10 nanoseconds UTC - 31-Dec-1957 23:59:59.000000000 00000000 +/- 50 attoseconds UTC = 2.00000002s +/- 10 nanoseconds TAI
 PASSED 01-Jan-2016 00:00:00.00000000 +/- 10 nanoseconds UTC - 01-Jan-1972 00:00:00.000000000 00000000 +/- 50 attoseconds UTC = 16,071d 0h 0m 26.00000000s +/- 10 nanoseconds TAI
 PASSED 31-Dec-99,999,999,999 23:59:59.999999999 999999999 +/- 1 attosecond UTC - 25-Dec-13,826,151,189 BCE 12:00:01.000000000 000000000 +/- 2 attoseconds UTC = 41,574,251,721,059d 12h 0m 35.999999999 999999999s +/- 3 attoseconds TAI
-PASSED Datetime is before the Big Bang / Year is invalid / Month is invalid / Invalid day of the month / Hour is greater than 23, minute is greater than 59, and/or second is greater than 60 / Nanosecond is greater than or equal to 1e9 / Attosecond is greater than or equal to 1e9 / Invalid precision and/or uncertainty / Future adjustment is greater than 2, or is 0 when datetime is after the last leap second
+PASSED Datetime is before the Big Bang / Year is invalid / Month is invalid / Invalid day of the month / Invalid calendar / Hour is greater than 23, minute is greater than 59, and/or second is greater than 60 / Nanosecond is greater than or equal to 1e9 / Attosecond is greater than or equal to 1e9 / Invalid precision and/or uncertainty / Future adjustment is greater than 2, or is 0 when datetime is after the last leap second
 PASSED Second equals 60, but this is not a leap second
 PASSED 31-Dec-1971 00:00:00.000000000 0000000 +/- 100 attoseconds UTC has 0 leap seconds
 PASSED 31-Dec-1971 23:59:00.000000000 000000186 +/- 0.5 attosecond UTC has 0 leap seconds
@@ -665,7 +665,7 @@ PASSED 01-Jan-1900 12:00:00.00000 +/- 5 microseconds Universal Julian = Julian d
 PASSED 01-Mar-1900 12:00:00.00000 +/- 5 microseconds Universal Julian = Julian day: 2415093
 PASSED 01-Jan-1904 12:00:00.00000 +/- 5 microseconds Universal Julian = Julian day: 2416494
 PASSED 01-Mar-1904 12:00:00.00000 +/- 5 microseconds Universal Julian = Julian day: 2416554
-PASSED 31-Dec-1958 12:00:00.00000 +/- 5 microseconds Universal Julian = Julian day: 2436582
+PASSED 31-Dec-1957 12:00:00.00000 +/- 5 microseconds Universal Julian = Julian day: 2436217
 PASSED The first Friday of Jun-2016 after 1 is 3. [Recent date with no offset]
 PASSED The first Friday of Jun-2016 after 3 is 3. [Recent date with offset]
 PASSED The last Friday of Jun-2016 is 24. [Recent date with Last specifier]
@@ -689,3 +689,103 @@ PASSED When the last Julian date is 18000301, the first Gregorian date is 03/14/
 PASSED When the last Julian date is 19000228, the first Gregorian date is 03/13/1900. [Just before increase to 13 days]
 PASSED When the last Julian date is 19000229, the first Gregorian date is 03/14/1900. [Day when transition to 13 days takes place]
 PASSED When the last Julian date is 19000301, the first Gregorian date is 03/15/1900. [Day after transition to 13 days takes place]
+PASSED Invalid calendar [Invalid calendar]
+PASSED 05-Dec-2010 +/- 29 days UTC [Largest uncertainty in days]
+PASSED Dec-2010 +/- 11 months UTC [Largest uncertainty in months]
+PASSED Invalid precision and/or uncertainty [Uncertainty in days too large]
+PASSED 31 Dec of a leap year before 1582 is derived from ticks
+PASSED 1 Jan 2800 is derived from ticks
+PASSED Julian 31 Dec 1916 is Gregorian 13 Jan 1917
+PASSED Julian 20 Dec 1600 is Gregorian 30 Dec 1600
+PASSED Gregorian 5 Mar 1590 is Julian 23 Feb 1590
+PASSED The first British Gregorian date, 14 Sep 1752, is Julian 3 Sep 1752
+PASSED Gregorian 13 Sep 1752 is 2 Sep 1752 on the British calendar
+PASSED Julian 1 Jan 5000 is 5 Feb 5000 on the British calendar
+PASSED 5 Feb 5000 on the British calendar is Julian 1 Jan 5000
+PASSED The first Gregorian date of the last calendar allowed, 29 Mar 4100, is Julian 29 Feb 4100
+PASSED Translate between time zones at a calendar changeover during daylight savings time
+PASSED A repeated time at the calendar changeover in Alaska in October 1867
+PASSED An invalid UTCDatetime is not ordered
+PASSED An invalid UTCDatetime is not equal to itself
+PASSED A valid, exact UTCDatetime is equal to itself
+PASSED UTCDatetime arithmetic reports invalid input
+PASSED Adding to a local datetime with an invalid time zone reports the error
+PASSED Adding an invalid relative datetime to a local datetime reports an error
+PASSED Subtracting local datetimes reports invalid input
+PASSED Converting a local datetime with an invalid time zone reports the error
+PASSED An invalid local datetime is not ordered or equal
+PASSED 00:30 plus 1 hour is the first 01:30 when clocks go back
+PASSED New York 12:00 equals London 17:00 in either order
+PASSED New York 12:00 equals Tokyo 01:00 the next day in either order
+PASSED The first 01:30 is before the second 01:30 when clocks go back
+PASSED New York 23:30 on the last Julian day converts to UTC, and 1 hour later is the first Gregorian day
+PASSED Tokyo 00:30 on the first Gregorian day converts to UTC, and 1 hour earlier is the last Julian day
+PASSED New York on the last British Julian day translates to the first Gregorian day in London
+PASSED The first Swedish Gregorian date is 1 Mar 1753
+PASSED An uncertainty that rounds to 10 moves to the next precision
+PASSED An uncertainty that rounds to 60 seconds becomes 1 minute
+PASSED Rules in universal time - Paris changes at 01:00 UTC
+PASSED Paris 02:30 is skipped when clocks go forward
+PASSED Istanbul is 3 hours ahead of UTC in January, 2018
+PASSED Sydney is on standard time before its first daylight savings rule in 1971
+PASSED Daylight savings time continues through a year without rules - Santiago in 2015
+PASSED A perpetual rule can start after a gap - Haiti since 2017
+PASSED A rule for a Friday on or before the 1st - Jerusalem in 2011
+PASSED A simultaneous change of GMT offset and rule - Samara in 2010
+PASSED Links can be used to create a local datetime and as a translation target
+PASSED A LocalDatetime keeps its time zone, precision and uncertainty
+PASSED Translate a LocalDatetime to a different time zone
+PASSED Create a UTCDatetime from a LocalDatetime
+PASSED Create a LocalCalCoordsDT from a LocalDatetime
+PASSED A local day begins at midnight local time
+PASSED A local day without a midnight begins when the clocks change
+PASSED A LocalDatetime identifies the second occurrence of a repeated hour
+PASSED An offset with a fraction of a second does not affect the local time
+PASSED An invalid LocalDatetime reports the error
+PASSED Permanent time zone numbers identify the time zone
+PASSED May 2018 +/- 1 month can equal 20 May 2018 +/- 1 day
+PASSED LocalDatetimes in different time zones can be equal
+PASSED A LocalDatetime with a precision of days can equal a time on that day
+PASSED Noon plus 24 hours is 11:00 when clocks go back
+PASSED Subtract the 24 hours
+PASSED The occurrences of a repeated hour are 1 hour apart
+PASSED An invalid LocalDatetime cannot be used in arithmetic or comparisons
+PASSED Adjusting a consistent LocalDatetime does not change it
+PASSED With a futureAdjust of 1, the local time is preserved
+PASSED With a futureAdjust of 2, the ticks are preserved
+PASSED Adjusting for a leap second keeps the second occurrence of a repeated hour
+PASSED A local time that no longer exists moves later
+PASSED Adjusting an invalid LocalDatetime reports the error
+PASSED Adjusting a consistent UTCDatetime does not change it
+PASSED With a futureAdjust of 1, the calendar fields of a UTCDatetime are preserved
+PASSED With a futureAdjust of 2, the ticks of a UTCDatetime are preserved
+PASSED Create and format a RelCalCoords
+PASSED An invalid RelCalCoords reports the error
+PASSED 15 Dec 2019 plus 1 month is 15 Jan 2020
+PASSED 31 Jan 2019 plus 1 month is 28 Feb 2019 with LDOM
+PASSED 31 Jan 2020 plus 1 month is 29 Feb 2020 with LDOM
+PASSED 31 Jan 2019 plus 1 month is 3 Mar 2019 with NDONM
+PASSED 31 Jan 2020 plus 1 month is 2 Mar 2020 with NDONM
+PASSED 31 May 2019 minus 1 month is 1 May 2019 with NDONM
+PASSED Format the end of month convention
+PASSED 31 Jan 2019 plus 1 month does not exist with EOMError
+PASSED An invalid end of month convention reports the error
+PASSED 5 Aug 1752 plus 1 month is 2 Sep 1752 on the British calendar
+PASSED 5 Aug 1752 plus 1 month is 16 Sep 1752 on the British calendar with NDONM
+PASSED 29 Feb 1964 plus 1 year and 1 month is 29 Mar 1965
+PASSED 2 Sep 1752 plus 1 day is 14 Sep 1752 on the British calendar
+PASSED Subtract CalCoords
+PASSED Subtract CalCoords in the opposite order
+PASSED 1 calendar day includes a leap second
+PASSED Adding 1 month keeps the local time when clocks go back
+PASSED Subtract the 1 month
+PASSED Adding 1 month to a time that does not exist a month later
+PASSED TAI - UTC agrees with the US Naval Observatory from 1961 to 1972
+PASSED There is no jump at the end of 1960
+PASSED Subtract UTCDatetimes across the backward jump on 1 Aug 1961
+PASSED Times before and after a backward jump are different
+PASSED Add 0.1 second across the backward jump
+PASSED A time within the forward jump on 1 Apr 1964 is midnight
+PASSED A LocalDatetime before the backward jump on 1 Feb 1968
+PASSED Offsetting a CalCoords carries into the next year
+PASSED A period jump offset cannot be applied to a CalCoords

@@ -7,33 +7,36 @@ using Nullables
 using Libdl
 import Base: ==, !=, >, <, >=, <=, +, -, >>>, >>, <<
 import Base.show
+import Base.abs
 import Base.*
 import Base.promote_rule  # Need to import this to add promotoe_rules
 export ==′, !=′, ==″, !=″, ==‴, !=‴, >′, >″, >=′, >=″, <′, <″, <=′, <=″
 export TAITicks, TAIRelTicks, UTCDatetime, TAIRelDatetime, UncertainFloat64, DateCoords
-export UTCOffset, UTCDatetime, CalCoords, LocalCalCoordsDT
+export UTCOffset, UTCDatetime, CalCoords, RelCalCoords, LocalCalCoordsDT, LocalDatetime
 export asJulian, asGregorian, asCalendar
-export showDatetime, translate, translateToUniversal
+export LDOM, NDONM, EOMError
+export showDatetime, translate, adjust, translateToUniversal, timeZoneName
 # Open the C libraries
-# Open preferentially on the Z: drive, which will be the case when working at home
-# UDTLib = Libdl.dlopen("W:\\Shared\\Users\\Jay\\Ultimate Datetime Datatype\\Ultimate Datetime\\x64\\Debug\\UltimateDatetimeDLL")
-if isdir("Z:")
-  UDTLib = Libdl.dlopen("Z:\\Ultimate Datetime Datatype\\Ultimate Datetime Git\\Ultimate-Datetime\\x64\\Debug\\UltimateDatetimeDLL")
-  LocLib = Libdl.dlopen("Z:\\Ultimate Datetime Datatype\\Ultimate Datetime Git\\Ultimate-Datetime\\x64\\Debug\\LocalDatetimeDLL")
-# Check for local directory on Windows machine
-elseif isdir("C:")
-  UDTLib = Libdl.dlopen("C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\Ultimate Datetime\\x64\\Debug\\UltimateDatetimeDLL")
-  LocLib = Libdl.dlopen("C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\Ultimate Datetime\\x64\\Debug\\LocalDatetimeDLL")
-# Check for OS / X
-elseif isdir("/Volumes")
-  UDTLib = Libdl.dlopen("/Volumes/Shared/Ultimate Datetime Datatype/Ultimate Datetime/Debug/libUltimateDatetimeDLL")
-  LocLib = Libdl.dlopen("/Volumes/Shared/Ultimate Datetime Datatype/Ultimate Datetime/Debug/libLocalDatetimeDLL")
+# Look first in the project folder that contains this file, then in other places where the project has been kept
+libraryFolders = [
+  Sys.iswindows() ? joinpath(@__DIR__, "..", "x64", "Debug") : joinpath(@__DIR__, "..", "build"),
+  "D:\\Ultimate-Datetime\\x64\\Debug",
+  "C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\Ultimate Datetime\\x64\\Debug",
+  "/Volumes/Shared/Ultimate Datetime Datatype/Ultimate Datetime/Debug"]
+libraryPrefix = Sys.iswindows() ? "" : "lib"
+libraryPath(folder, name) = joinpath(folder, libraryPrefix * name * "." * Libdl.dlext)
+folderIndex = findfirst(folder -> isfile(libraryPath(folder, "UltimateDatetimeDLL")), libraryFolders)
+if folderIndex === nothing
+  error("The C libraries were not found.  On Windows, build the Debug x64 configuration of Ultimate Datetime.sln.  " *
+    "On Linux or macOS, run build.sh.")
 end
+UDTLib = Libdl.dlopen(libraryPath(libraryFolders[folderIndex], "UltimateDatetimeDLL"))
+LocLib = Libdl.dlopen(libraryPath(libraryFolders[folderIndex], "LocalDatetimeDLL"))
 # Define datatypes
 # Tick count from epoch either uses 2 @ 64-bit unsigned integers or 4 @ 32-bit unsigned integers
 #   based on how UltimateDatetimeDLL was built
-numTickBits = ccall(Libdl.dlsym(UDTLib,:getTickBits), Int, ())
-maxTZNameLength = ccall(Libdl.dlsym(LocLib,:getMaxTZNameLength), Int, ())
+numTickBits = Int(ccall(Libdl.dlsym(UDTLib,:getTickBits), Cint, ()))
+maxTZNameLength = Int(ccall(Libdl.dlsym(LocLib,:getMaxTZNameLength), Cint, ()))
 if(numTickBits == 64)
     struct TAITicks
         seconds::UInt64
@@ -203,8 +206,8 @@ second earlier.  If futureAdjust is 1, the tick count will be
 recalculated to be consistent with the specified datetime on subsequent
 calls to calcTicks.  If futureAdjust is 2, the datetime elements will
 be adjusted to be consistent with the tick count on a subsequent
-call to adjustDatetime.  If on a call to
-to calcTicks or adjustDatetime, the specified datetime is no longer
+call to adjust.  If on a call to
+calcTicks or adjust, the specified datetime is no longer
 past the end of the table, futureAdjust will be set to 0,
 indicating no further adjustments are required.   To avoid making
                             this data structure mutable, create a copy in these situations. =#
@@ -225,7 +228,7 @@ function UTCDatetime(; gy = 0, y = 0, m = 1, d = 1, h = 0, min = 0, s = 0, ns = 
             return Nullable{UTCDatetime}()
         else
             utc = (ccall(Libdl.dlsym(UDTLib,:createUTCDatetime), UTCDatetime,
-                    (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt8, UInt8),
+                    (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt32, UInt8),
                     gy, y, m, d, h, min, s, ns, as, p, u, c, f))
         end
     # Check for valid day fraction specification
@@ -235,18 +238,18 @@ function UTCDatetime(; gy = 0, y = 0, m = 1, d = 1, h = 0, min = 0, s = 0, ns = 
             return Nullable{UTCDatetime}()
         else
             utc = (ccall(Libdl.dlsym(UDTLib,:createUTCDatetimeFromDayFrac), UTCDatetime,
-                    (Int8, Int32, UInt8, UInt8, Float64, Int8, Int8, UInt8, UInt8),
+                    (Int8, Int32, UInt8, UInt8, Float64, Int8, Int8, UInt32, UInt8),
                     gy, y, m, d, dfrac, p, u, c, f))
         end
     # Check for valid second plus fraction specification
     elseif (splusfrac != 0.0)
         utc = (ccall(Libdl.dlsym(UDTLib,:createUTCDatetimeFromSecondFrac), UTCDatetime,
-                (Int8, Int32, UInt8, UInt8, UInt8, UInt8, Float64, Int8, Int8, UInt8, UInt8),
+                (Int8, Int32, UInt8, UInt8, UInt8, UInt8, Float64, Int8, Int8, UInt32, UInt8),
                  gy, y, m, d, h, min, splusfrac, p, u, c, f))
     else
         # All calls will give equivalent results
         utc = (ccall(Libdl.dlsym(UDTLib,:createUTCDatetime), UTCDatetime,
-                (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt8, UInt8),
+                (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt32, UInt8),
                 gy, y, m, d, h, min, s, ns, as, p, u, c, f))
     end
     # Check taiInit
@@ -287,7 +290,7 @@ end
 function checkDatetimeElements(; gy = 0, y = 0, m = 1, d = 1, h = 0, min = 0, s = 0, ns = 0, as = 0,
                                 p = 99, u = 0, c = 0, f = 1)
     return (ccall(Libdl.dlsym(UDTLib,:checkDatetimeElements), UInt16,
-      (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt8, UInt8),
+      (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt32, UInt8),
       gy, y, m, d, h, min, s, ns, as, p, u, c, f))
 end
 # Report errors found during construction of a UTCDatetime
@@ -300,13 +303,13 @@ end
 # Get nanoseconds and attoseconds from a UTCDatetime
 #   Must be computed as they are not stored in the data structure to save space
 function getNano(utc::UTCDatetime)
-    return ccall(Libdl.dlsym(UDTLib, :getNanosecond), UInt32,
-            (TAITicks,), utc.tai)
+    return ccall(Libdl.dlsym(UDTLib, :getUTCNanosecond), UInt32,
+            (UTCDatetime,), utc)
 end
 #
 function getAtto(utc::UTCDatetime)
-    return ccall(Libdl.dlsym(UDTLib, :getAttosecond), UInt32,
-            (TAITicks,), utc.tai)
+    return ccall(Libdl.dlsym(UDTLib, :getUTCAttosecond), UInt32,
+            (UTCDatetime,), utc)
 end
 # UTCDatetime comparison functions
 function ==(x::UTCDatetime, y::UTCDatetime)
@@ -706,6 +709,11 @@ function -(x::UTCDatetime, y::TAIRelDatetime)
     return (ccall(Libdl.dlsym(UDTLib, :subtractRelFromUTCDatetime), UTCDatetime,
                     (UTCDatetime, TAIRelDatetime, UInt8),x,y,1))
 end
+# Adjust a UTCDatetime that was saved before leap seconds were added
+#   If futureAdjust is 0 or 1, the calendar fields are preserved.  If it is 2, the instant is preserved.
+function adjust(x::UTCDatetime)
+    return ccall(Libdl.dlsym(UDTLib, :adjustUTCDatetime), UTCDatetime, (UTCDatetime,), x)
+end
 # Define a struct for date coordinates
 struct DateCoords
     gigayear:: Int8
@@ -939,6 +947,91 @@ function asCalendar(x::CalCoords, y::Number)
                     (CalCoords, UInt32),x,y))
 end
 # Define a struct for UncertainFloat64s
+# End of month conventions, for when adding or subtracting years and months results in a day that does not exist
+const LDOM = 0x00 # Last day of the month: 31 Jan 2019 + 1 month = 28 Feb 2019.  This is the default.
+const NDONM = 0x01 # Continue the missing days in the next month: 31 Jan 2019 + 1 month = 3 Mar 2019
+const EOMError = 0x02 # Report an error
+# Relative calendar coordinates, e.g., 1 year, 2 months and 3 days
+struct RelCalCoords
+    isNegative::UInt8 # 1 for negative, which applies to all of the elements
+    gigayears::UInt8
+    years::UInt32
+    months::UInt8 # 0 - 11.  12 or more months are converted to years.
+    days::UInt32 # Days are not converted to months, as there is no exact conversion
+    hours::UInt8 # 24 hours are converted to a day
+    minutes::UInt8
+    seconds::UInt8
+    nanoseconds::UInt32
+    attoseconds::UInt32
+    precision::Int8 # As for a UTCDatetime
+    uncertainty::Int8
+    rccInit::UInt8 # 0 indicates initialized without error.  The error codes are the same as for a TAIRelDatetime.
+    endOfMonth::UInt8 # The end of month convention
+end
+# RelCalCoords constructor
+function RelCalCoords(; gy=0, y=0, m=0, d=0, h=0, min=0, s=0, ns=0, as=0, isneg=false, p=99, u=0,
+    eom=LDOM)
+    z = ccall(Libdl.dlsym(UDTLib,:createRelCalCoords), RelCalCoords,
+            (UInt8, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt8, Int8, Int8, UInt8),
+            gy, y, m, d, h, min, s, ns, as, isneg ? 1 : 0, p, u, eom)
+    if z.rccInit == 0x40
+        println("Invalid end of month convention")
+        return Nullable{RelCalCoords}()
+    elseif z.rccInit != 0
+        sbuf = Vector{UInt8}(undef,800)
+        GC.@preserve sbuf begin
+            buf = ccall(Libdl.dlsym(UDTLib, :reportTAIRelConstructionError), Cstring,
+                (UInt8, Ptr{UInt8}, Cint, Cint), z.rccInit, sbuf, 800, 0)
+            print(stdout, unsafe_string(buf), "\n")
+        end
+        return Nullable{RelCalCoords}()
+    end
+    return z
+end
+# Pretty print RelCalCoords
+function show(io::IO, z::RelCalCoords)
+    sbuf = Vector{UInt8}(undef,130)
+    GC.@preserve sbuf begin
+        buf = ccall(Libdl.dlsym(UDTLib,:asStringRelCalCoords), Cstring, (RelCalCoords, Ptr{UInt8}), z, sbuf)
+        print(io, beautify(unsafe_string(buf)))
+    end
+end
+# Negate RelCalCoords
+function -(x::RelCalCoords)
+    return ccall(Libdl.dlsym(UDTLib,:negateRelCalCoords), RelCalCoords, (RelCalCoords,), x)
+end
+# Report an error or return a valid result.  E.g., January 31st plus 1 month does not exist for EOMError.
+function checkRelCalResult(z::T, init) where T
+    if init != 0
+        sbuf = Vector{UInt8}(undef,800)
+        GC.@preserve sbuf begin
+            buf = ccall(Libdl.dlsym(UDTLib, :reportUTCConstructionError), Cstring,
+                (UInt16, Ptr{UInt8}, Cint, Cint), init, sbuf, 800, 0)
+            print(stdout, unsafe_string(buf), "\n")
+        end
+        return Nullable{T}()
+    end
+    return z
+end
+# Add RelCalCoords to CalCoords
+function +(x::CalCoords, y::RelCalCoords)
+    z = ccall(Libdl.dlsym(UDTLib,:addRelCalToCalCoords), CalCoords, (CalCoords, RelCalCoords), x, y)
+    return checkRelCalResult(z, z.ccInit)
+end
+# Subtract CalCoords.  The result is the RelCalCoords to add to y to obtain x.
+function -(x::CalCoords, y::CalCoords)
+    return ccall(Libdl.dlsym(UDTLib,:diffCalCoords), RelCalCoords, (CalCoords, CalCoords), x, y)
+end
+# Add RelCalCoords to UTCDatetime
+#    Set futureAdjust to 1
+function +(x::UTCDatetime, y::RelCalCoords)
+    z = ccall(Libdl.dlsym(UDTLib,:addRelCalToUTCDatetime), UTCDatetime, (UTCDatetime, RelCalCoords, UInt8), x, y, 1)
+    return checkRelCalResult(z, z.taiInit)
+end
+# Add in the opposite order
++(x::RelCalCoords, y::Union{CalCoords, UTCDatetime}) = y + x
+# Subtract RelCalCoords
+-(x::Union{CalCoords, UTCDatetime}, y::RelCalCoords) = x + (-y)
 struct UTCOffset
 #= A UTCOffset is used to translate from local time coordinates to UTC.
 The elements are specified as calendar coordinates, instead of as
@@ -1051,7 +1144,7 @@ function +(x::CalCoords, y::UTCOffset)
     # Check for invalid operation
     if z.ccInit != 0
         reportUTCConstructionError(stdout, z)
-        return Nullable{UTCOffset}()
+        return Nullable{CalCoords}()
     else
         return z
     end
@@ -1291,6 +1384,14 @@ function -(x::LocalCalCoordsDT, y::TAIRelDatetime)
     return (ccall(Libdl.dlsym(LocLib, :subtractRelFromLocalCalCoordsDT), LocalCalCoordsDT,
                     (LocalCalCoordsDT, TAIRelDatetime, UInt8),x,y,1))
 end
+# Add RelCalCoords to LocalCalCoordsDT, or subtract it
+#    Set futureAdjust to 1
+function +(x::LocalCalCoordsDT, y::RelCalCoords)
+    z = ccall(Libdl.dlsym(LocLib,:addRelCalToLocalCalCoordsDT), LocalCalCoordsDT, (LocalCalCoordsDT, RelCalCoords, UInt8), x, y, 1)
+    return checkRelCalResult(z, z.lccInit)
+end
++(x::RelCalCoords, y::LocalCalCoordsDT) = y + x
+-(x::LocalCalCoordsDT, y::RelCalCoords) = x + (-y)
 # Translate a LocalCalCoordsDT to universal frame of reference
 function translateToUniversal(z::LocalCalCoordsDT)
 #    tzIndex = Ref{Cuint}(0)
@@ -1363,6 +1464,210 @@ function gregorianFrom(cal::Number, tz::Number, f::Number)
     return ccall(Libdl.dlsym(LocLib, :gregorianFromCoords), LocalCalCoordsDT,
     (UInt32, UInt32, UInt8), cal, tz, f)
 end
+# A LocalDatetime is a compact local date and time, including a time zone, precision, uncertainty and ticks
+#   The fields must be the same as the C struct
+struct LocalDatetime
+    dayOfMonth::UInt8
+    month::UInt8 # 1 = Jan, 2 = Feb, ... 12 = Dec
+    year::Int32 # Positive years = CE, 0 = 1BCE, -1 = 2 BCE, ... -n = n+1 BCE
+    gigayear::Int8 # Number of billions of years
+    hour::UInt8
+    minute::UInt8
+    second::UInt8 # nanosecond and attosecond are calculated from tai
+    precision::Int8 # 99=unspecified, 3=day, 2=hour, 1=minute, 0=second, -n=10^-n second
+    uncertainty::Int8 # As a multiplier of precision
+    tai::TAITicks # The tick count, which identifies the instant in time
+    calendar::UInt32 # 0 = Gregorian, 1 = Julian, 2 = Swedish, yyyymmdd = last Julian date
+    tzFields::UInt32 # Packed time zone number, frame and related fields
+    sToWMinutes::UInt8 # Daylight savings time offset
+    ldtInit::UInt16 # 0 indicates initialized without error
+end
+# Report an error or return a valid LocalDatetime
+function checkLocalDatetime(z::LocalDatetime)
+    if z.ldtInit != 0
+        sbuf = Vector{UInt8}(undef,800)
+        GC.@preserve sbuf begin
+            buf = ccall(Libdl.dlsym(UDTLib, :reportUTCConstructionError), Cstring,
+                (UInt16, Ptr{UInt8}, Int, Int), z.ldtInit, sbuf, 800, 0)
+            print(stdout, unsafe_string(buf), "\n")
+        end
+        return Nullable{LocalDatetime}()
+    end
+    return z
+end
+# LocalDatetime constructors
+#   From month, day, year.  The frame is wall time, unless specified.
+function LocalDatetime(m::Number, d::Number, y::Number, tz::String, f::Number=2; cal=0, gy=0, h=0,
+    min=0, s=0, ns=0, as=0, p=99, u=0, ba=0, fa=1)
+    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib,:createLocalDatetime), LocalDatetime,
+            (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8,
+            UInt32, Cstring, UInt8, UInt8, UInt8), gy, y, m, d, h, min, s, ns, as, p, u,
+            cal, tz, f, ba, fa))
+end
+#   From a UTCDatetime
+function LocalDatetime(x::UTCDatetime, tz::String, f::Number=2; cal=0, fa=1)
+    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib,:createLocalDatetimeFromUTCDatetime), LocalDatetime,
+            (UTCDatetime, Cstring, UInt8, UInt32, UInt8), x, tz, f, cal, fa))
+end
+#   From a LocalCalCoordsDT
+function LocalDatetime(x::LocalCalCoordsDT; p=99, u=0)
+    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib,:createLocalDatetimeFromLocalCalCoordsDT), LocalDatetime,
+            (LocalCalCoordsDT, Int8, Int8), x, p, u))
+end
+# Convert a LocalDatetime to other types
+function UTCDatetime(x::LocalDatetime)
+    return ccall(Libdl.dlsym(LocLib,:createUTCDatetimeFromLocalDatetime), UTCDatetime, (LocalDatetime,), x)
+end
+function LocalCalCoordsDT(x::LocalDatetime)
+    return ccall(Libdl.dlsym(LocLib,:createLocalCalCoordsDTFromLocalDatetime), LocalCalCoordsDT, (LocalDatetime,), x)
+end
+# Pretty print LocalDatetime
+function show(io::IO, z::LocalDatetime)
+    sbuf = Vector{UInt8}(undef,130)
+    GC.@preserve sbuf begin
+        buf = ccall(Libdl.dlsym(LocLib,:asStringLocalDatetime), Cstring, (LocalDatetime, Ptr{UInt8}), z, sbuf)
+        print(io, beautify(unsafe_string(buf)))
+    end
+end
+# Name of the time zone of a LocalDatetime
+function timeZoneName(z::LocalDatetime)
+    return unsafe_string(ccall(Libdl.dlsym(LocLib,:getLDTTimeZoneName), Cstring, (LocalDatetime,), z))
+end
+# Get nanoseconds and attoseconds from a LocalDatetime
+function getNano(z::LocalDatetime)
+    return ccall(Libdl.dlsym(LocLib, :getLDTNanoSecond), UInt32, (LocalDatetime,), z)
+end
+function getAtto(z::LocalDatetime)
+    return ccall(Libdl.dlsym(LocLib, :getLDTAttosecond), UInt32, (LocalDatetime,), z)
+end
+# Translate a LocalDatetime to a specified time zone and frame of reference
+#   If either is not specified, it is unchanged
+function translate(z::LocalDatetime; tz="", f=3)
+    if tz == ""
+        tz = timeZoneName(z)
+    end
+    if f == 3
+        f = (z.tzFields >> 16) & 3
+    end
+    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib, :translateLocalDatetime), LocalDatetime,
+            (LocalDatetime, Cstring, UInt8), z, tz, f))
+end
+# Adjust a LocalDatetime that was saved before leap seconds were added or the time zones were changed
+#   If it was created with fa=1, the local time is preserved.  If fa=2, the instant is preserved.
+function adjust(z::LocalDatetime)
+    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib, :adjustLocalDatetime), LocalDatetime, (LocalDatetime,), z))
+end
+# LocalDatetime comparison functions.  The meanings are the same as for UTCDatetimes.
+#   These compare instants in time, so the time zones can be different.
+function ==(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:mustEqualLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function !=(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:mayNotEqualLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function ==′(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:isEqualMidpointLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function !=′(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:isNotEqualMidpointLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function ==″(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:canEqualLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function !=″(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:cannotEqualLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function ==‴(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:isEqualRangeLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function !=‴(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:isNotEqualRangeLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function >(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:mustBeGreaterLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function >′(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:isGreaterMidpointLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function >″(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:canBeGreaterLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function <(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:mustBeLessLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function <′(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:isLessMidpointLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function <″(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:canBeLessLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function >=(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:mustBeGreaterOrEqualLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function >=′(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:isGreaterOrEqualMidpointLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function >=″(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:mayBeGreaterOrEqualLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function <=(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:mustBeLessOrEqualLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function <=′(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:isLessOrEqualMidpointLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+function <=″(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:mayBeLessOrEqualLocalDatetimes), Cint,
+                    (LocalDatetime, LocalDatetime),x,y)) != 0
+end
+# Difference between 2 LocalDatetimes
+function -(x::LocalDatetime, y::LocalDatetime)
+    return (ccall(Libdl.dlsym(LocLib,:diffLocalDatetimes), TAIRelDatetime,
+                    (LocalDatetime, LocalDatetime),x,y))
+end
+# Add TAIRelDatetime to LocalDatetime
+#    Set futureAdjust to 1
+function +(x::LocalDatetime, y::TAIRelDatetime)
+    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib, :addRelToLocalDatetime), LocalDatetime,
+                    (LocalDatetime, TAIRelDatetime, UInt8),x,y,1))
+end
+# Add LocalDatetime to TAIRelDatetime
+function +(x::TAIRelDatetime, y::LocalDatetime)
+    return (y + x)
+end
+# Subtract TAIRelDatetime from LocalDatetime
+#    Set futureAdjust to 1
+function -(x::LocalDatetime, y::TAIRelDatetime)
+    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib, :subtractRelFromLocalDatetime), LocalDatetime,
+                    (LocalDatetime, TAIRelDatetime, UInt8),x,y,1))
+end
+# Add RelCalCoords to LocalDatetime, or subtract it.  The time of day is kept when the clocks change.
+#    Set futureAdjust to 1
+function +(x::LocalDatetime, y::RelCalCoords)
+    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib,:addRelCalToLocalDatetime), LocalDatetime,
+            (LocalDatetime, RelCalCoords, UInt8), x, y, 1))
+end
++(x::RelCalCoords, y::LocalDatetime) = y + x
+-(x::LocalDatetime, y::RelCalCoords) = x + (-y)
 end # End module UltimateDatetime
 # Unit Tests
 using .UltimateDatetime
@@ -1794,6 +2099,16 @@ end
     @test uoffsw12 - uoffsw2 == uoffnp120
     @test uoffsw2 - uoffsw12 == -uoffnp120
 end
+@testset "UTCOffset absolute value and offsetting CalCoords" begin
+    @test abs(uoffsw9) == UTCOffset(h=4,m=2,typ="s-w")
+    @test abs(uoffsu5) == uoffsu5
+    @test abs(-3) == 3
+    @test string(CalCoords(12,31,2018,h=23,min=30) + UTCOffset(h=1,typ="u-s")) ==
+    "01-Jan-2019 00:30:00.000000000 000000000 UTC"
+    @test string(CalCoords(1,1,2019,h=0,min=30) + UTCOffset(isneg=1,h=5,typ="u-w")) ==
+    "31-Dec-2018 19:30:00.000000000 000000000 UTC"
+    @test string(CalCoords(1,1,2019) + UTCOffset(h=1,typ="sp1")) == "Nullable{CalCoords}()"
+end
 @testset "CalCoords formatting" begin
     @test string(CalCoords(3,15,2018)) == "15-Mar-2018 00:00:00.000000000 000000000 UTC"
     @test string(CalCoords(3,15,2018,h=5,min=4,s=3,ns=123456789,as=987654321)) ==
@@ -1845,10 +2160,10 @@ lccdt4 = LocalCalCoordsDT(6,30,1972,"America/New_York",1,h=18,min=59,s=60,ns=500
 # Wall time that is ambiguous in wall frame of reference, but not standard frame of reference
 lccdt5 = LocalCalCoordsDT(11,4,2018,"America/Boise",2,h=1,min=15,ba='b')
 # Standard tiem that is ambiguous in standard frame of reference, but not wall frame of reference
-lccdt6 = LocalCalCoordsDT(3,31,1991,"Europe/Zaporozhye",2,h=2,min=15)
-lccdt6a = LocalCalCoordsDT(3,31,1991,"Europe/Zaporozhye",1,h=1,min=15,ba='b')
+lccdt6 = LocalCalCoordsDT(3,31,1991,"Europe/Moscow",2,h=2,min=15)
+lccdt6a = LocalCalCoordsDT(3,31,1991,"Europe/Moscow",1,h=1,min=15,ba='b')
 # Wall time that is ambiguous in wall and standard frames of reference
-lccdt7 = LocalCalCoordsDT(8,24,1941,"Europe/Zaporozhye",2,h=22,min=30,ba='a')
+lccdt7 = LocalCalCoordsDT(9,19,1941,"Europe/Kyiv",2,h=23,min=30,ba='a')
 @testset "LocalCalCoordsDT translation" begin
     @test string(lccdt1) == "29-May-2018 05:10:20.25 America/New_York"
     # Translate wall time to universal time
@@ -1863,11 +2178,118 @@ lccdt7 = LocalCalCoordsDT(8,24,1941,"Europe/Zaporozhye",2,h=22,min=30,ba='a')
         "04-Nov-2018 00:15:00.00 America/Boise Standard"
     # Translate unambiguous wall time to ambiguous standard time
     @test string(translate(lccdt6;f=1)) ==
-        "31-Mar-1991 01:15:00.00 Europe/Zaporozhye Standard (+)"
+        "31-Mar-1991 01:15:00.00 Europe/Moscow Standard (+)"
     # Translate ambiguous standard time to unambiguous wall time
     @test string(translate(lccdt6a,f=2)) ==
-        "31-Mar-1991 01:15:00.00 Europe/Zaporozhye"
+        "31-Mar-1991 01:15:00.00 Europe/Moscow"
     # Translate ambiguous wall time to ambiguous standard time
     @test string(translate(lccdt7;f=1)) ==
-        "24-Aug-1941 22:30:00.00 Europe/Zaporozhye Standard (+)"
+        "19-Sep-1941 22:30:00.00 Europe/Kyiv Standard (+)"
+end
+# LocalDatetime
+ldt1 = LocalDatetime(7,4,2018,"America/New_York",h=12,min=30,s=15,ns=250000000,p=-2,u=5)
+ldt2 = translate(ldt1,tz="Asia/Tokyo")
+ldt3 = LocalDatetime(7,4,2018,"America/New_York",p=3,u=1)
+ldt4 = LocalDatetime(5,1,2018,"Europe/Paris",p=4,u=1)
+ldt5 = LocalDatetime(11,4,2018,"America/New_York",h=1,min=30,ba='b')
+ldt6 = LocalDatetime(11,4,2018,"America/New_York",h=1,min=30,ba='a')
+@testset "LocalDatetime construction, conversion and formatting" begin
+    @test sizeof(LocalDatetime) == 48
+    @test string(ldt1) == "04-Jul-2018 12:30:15.25 ± 50 milliseconds America/New_York"
+    @test string(ldt2) == "05-Jul-2018 01:30:15.25 ± 50 milliseconds Asia/Tokyo"
+    @test string(translate(ldt1,f=1)) == "04-Jul-2018 11:30:15.25 ± 50 milliseconds America/New_York Standard"
+    @test string(translate(ldt2,tz="US/Eastern")) == string(ldt1)
+    @test string(UTCDatetime(ldt1)) == "04-Jul-2018 16:30:15.25 ± 50 milliseconds UTC"
+    @test string(LocalDatetime(UTCDatetime(ldt1),"America/New_York")) == string(ldt1)
+    @test string(LocalCalCoordsDT(ldt1)) == "04-Jul-2018 12:30:15.25 America/New_York"
+    @test string(LocalDatetime(LocalCalCoordsDT(ldt1),p=-2,u=5)) == string(ldt1)
+    @test timeZoneName(ldt2) == "Asia/Tokyo"
+    @test string(ldt3) == "04-Jul-2018 ± 1 day America/New_York"
+    @test string(ldt6) == "04-Nov-2018 01:30:00.000000000 000000000 America/New_York (+)"
+    @test string(LocalDatetime(7,4,2018,"Not/A_Zone")) == "Nullable{LocalDatetime}()"
+    @test string(LocalDatetime(3,11,2018,"America/New_York",h=2,min=30)) == "Nullable{LocalDatetime}()"
+end
+@testset "LocalDatetime comparisons" begin
+    @test LocalDatetime(7,4,2018,"America/New_York",h=12) == LocalDatetime(7,5,2018,"Asia/Tokyo",h=1)
+    @test ldt5 < ldt6
+    @test ldt5 != ldt6
+    @test !(ldt1 == ldt2) # The same instant, but uncertain
+    @test ldt1 ==′ ldt2
+    @test ldt1 ==″ ldt2
+    @test ldt1 ==‴ ldt2
+    @test ldt3 ==″ ldt1 # The day includes the time
+    @test !(ldt3 < ldt1)
+    @test ldt3 <″ ldt1
+    @test ldt4 ==″ LocalDatetime(5,20,2018,"Europe/Paris",p=3,u=1)
+    @test ldt4 < ldt3
+    @test UTCDatetime(y=2018,m=5,d=1,p=4,u=1) ==″ UTCDatetime(y=2018,m=5,d=20,p=3,u=1)
+end
+@testset "LocalDatetime arithmetic" begin
+    @test ldt6 - ldt5 == TAIRelDatetime(h=1)
+    @test string(LocalDatetime(3,10,2018,"America/New_York",h=12,p=1,u=1) + TAIRelDatetime(d=1)) ==
+        "11-Mar-2018 13:00 ± 1 minute America/New_York"
+    @test LocalDatetime(3,11,2018,"America/New_York",h=12) - TAIRelDatetime(h=23) == LocalDatetime(3,10,2018,"America/New_York",h=12)
+    @test TAIRelDatetime(h=1) + ldt5 == ldt6
+    @test LocalDatetime(1,1,2017,"Europe/London") - LocalDatetime(12,31,2016,"Europe/London") == TAIRelDatetime(d=1,s=1) # Leap second
+end
+@testset "RelCalCoords arithmetic" begin
+    month = RelCalCoords(m=1)
+    @test sizeof(RelCalCoords) == 32
+    @test string(RelCalCoords(y=1,m=14,d=3,h=25,s=1,ns=500000000,isneg=true,p=1,u=5)) == "-2 years 2 months 4 days 1h 1.5s ± 5 minutes"
+    @test string(RelCalCoords(m=1,p=4,u=40)) == "Nullable{RelCalCoords}()"
+    @test CalCoords(12,15,2019,h=10) + month == CalCoords(1,15,2020,h=10)
+    @test month + CalCoords(12,15,2019,h=10) == CalCoords(1,15,2020,h=10)
+    @test CalCoords(1,31,2019) + month == CalCoords(2,28,2019)
+    @test CalCoords(1,31,2020) + month == CalCoords(2,29,2020)
+    @test CalCoords(1,31,2019) + RelCalCoords(m=1,eom=NDONM) == CalCoords(3,3,2019)
+    @test CalCoords(5,31,2019) - RelCalCoords(m=1,eom=NDONM) == CalCoords(5,1,2019)
+    @test string(CalCoords(1,31,2019) + RelCalCoords(m=1,eom=EOMError)) == "Nullable{CalCoords}()"
+    @test string(RelCalCoords(m=1,eom=3)) == "Nullable{RelCalCoords}()"
+    @test string(RelCalCoords(m=1,eom=NDONM)) == "1 month NDONM"
+    @test string(LocalDatetime(1,31,2019,"America/New_York",h=12,p=1,u=5) + month) == "28-Feb-2019 12:00 ± 5 minutes America/New_York"
+    @test CalCoords(2,29,1964) + RelCalCoords(y=1,m=1) == CalCoords(3,29,1965)
+    @test CalCoords(3,31,2019) - RelCalCoords(m=1,d=3) == CalCoords(2,28,2019)
+    @test CalCoords(7,23,2019,h=9) - CalCoords(7,4,1776,h=12) === RelCalCoords(y=243,d=18,h=21)
+    @test CalCoords(7,4,1776,h=12) - CalCoords(7,23,2019,h=9) === -RelCalCoords(y=243,d=18,h=21)
+    @test UTCDatetime(y=2016,m=12,d=31,h=12) + RelCalCoords(d=1) == UTCDatetime(y=2017,m=1,d=1,h=12) # Leap second
+    @test string(LocalDatetime(10,4,2018,"America/New_York",h=12,p=1,u=5) + month) == "04-Nov-2018 12:00 ± 5 minutes America/New_York"
+    @test string(LocalDatetime(2,11,2018,"America/New_York",h=2,min=30) + month) == "Nullable{LocalDatetime}()"
+    @test LocalCalCoordsDT(10,4,2018,"America/New_York",2,h=12) + month == LocalCalCoordsDT(11,4,2018,"America/New_York",2,h=12)
+    @test LocalDatetime(11,4,2018,"America/New_York",h=12) - month == LocalDatetime(10,4,2018,"America/New_York",h=12)
+end
+@testset "UTC from 1961 through 1971" begin
+    # A jump of 0.1 second
+    @test string(UTCDatetime(y=1964,m=4,d=1,p=-9) - UTCDatetime(y=1964,m=3,d=31,h=23,min=59,s=59,p=-9)) == "1.100000015s +/- 1 nanosecond TAI"
+    # The backward jump on 1 Aug 1961
+    before = UTCDatetime(y=1961,m=7,d=31,h=23,min=59,s=59,ns=970000000)
+    after = UTCDatetime(y=1961,m=8,d=1,ns=20000000)
+    @test before.tai < after.tai + TAIRelTicks(ns=1)
+    @test after.tai < before.tai + TAIRelTicks(ns=1) # The same TAI time, to within a nanosecond
+    @test before < after
+    @test before != after
+    @test UltimateDatetime.getNano(before) == 970000000
+    @test UltimateDatetime.getNano(after) == 20000000
+    @test before + (after - before) == after
+end
+# Simulate a LocalDatetime that was saved before the time zones changed, by changing the ticks but not the local time
+withTicksOf(x, y) = LocalDatetime((f == :tai ? y.tai : getfield(x, f) for f in fieldnames(LocalDatetime))...)
+@testset "Adjustment of saved LocalDatetimes" begin
+    keepLocal = LocalDatetime(7,4,2030,"America/New_York",h=12,p=1,u=5)
+    keepInstant = LocalDatetime(7,4,2030,"America/New_York",h=12,p=1,u=5,fa=2)
+    @test adjust(keepLocal) === keepLocal
+    @test adjust(withTicksOf(keepLocal, keepLocal + TAIRelDatetime(h=1))) === keepLocal
+    @test string(adjust(withTicksOf(keepInstant, keepInstant + TAIRelDatetime(h=1)))) ==
+        "04-Jul-2030 13:00 ± 5 minutes America/New_York"
+    # UTCDatetimes, simulating an additional leap second
+    utcSaved(x, y, f) = UTCDatetime((n == :tai ? y.tai : n == :futureAdjust ? f : getfield(x, n) for n in fieldnames(UTCDatetime))...)
+    utc = UTCDatetime(y=2030,m=7,d=4,p=0,u=1)
+    @test adjust(utc) === utc
+    @test adjust(utcSaved(utc, utc - TAIRelDatetime(s=1), 0x01)) === utc
+    @test string(adjust(utcSaved(utc, utc - TAIRelDatetime(s=1), 0x02))) == string(UTCDatetime(y=2030,m=7,d=3,h=23,min=59,s=59,p=0,u=1))
+    # A LocalDatetime can be saved in a file
+    io = IOBuffer()
+    write(io, Ref(keepLocal))
+    @test position(io) == 48
+    seekstart(io)
+    @test adjust(read!(io, Ref{LocalDatetime}())[]) === keepLocal
 end

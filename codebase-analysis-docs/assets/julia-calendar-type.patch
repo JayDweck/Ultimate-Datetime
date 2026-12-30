@@ -1,0 +1,44 @@
+diff --git a/Julia Integration/UltimateDT.jl b/Julia Integration/UltimateDT.jl
+index 1608ca9..e0ebed6 100644
+--- a/Julia Integration/UltimateDT.jl	
++++ b/Julia Integration/UltimateDT.jl	
+@@ -225,7 +225,7 @@ function UTCDatetime(; gy = 0, y = 0, m = 1, d = 1, h = 0, min = 0, s = 0, ns =
+             return Nullable{UTCDatetime}()
+         else
+             utc = (ccall(Libdl.dlsym(UDTLib,:createUTCDatetime), UTCDatetime,
+-                    (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt8, UInt8),
++                    (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt32, UInt8),
+                     gy, y, m, d, h, min, s, ns, as, p, u, c, f))
+         end
+     # Check for valid day fraction specification
+@@ -235,18 +235,18 @@ function UTCDatetime(; gy = 0, y = 0, m = 1, d = 1, h = 0, min = 0, s = 0, ns =
+             return Nullable{UTCDatetime}()
+         else
+             utc = (ccall(Libdl.dlsym(UDTLib,:createUTCDatetimeFromDayFrac), UTCDatetime,
+-                    (Int8, Int32, UInt8, UInt8, Float64, Int8, Int8, UInt8, UInt8),
++                    (Int8, Int32, UInt8, UInt8, Float64, Int8, Int8, UInt32, UInt8),
+                     gy, y, m, d, dfrac, p, u, c, f))
+         end
+     # Check for valid second plus fraction specification
+     elseif (splusfrac != 0.0)
+         utc = (ccall(Libdl.dlsym(UDTLib,:createUTCDatetimeFromSecondFrac), UTCDatetime,
+-                (Int8, Int32, UInt8, UInt8, UInt8, UInt8, Float64, Int8, Int8, UInt8, UInt8),
++                (Int8, Int32, UInt8, UInt8, UInt8, UInt8, Float64, Int8, Int8, UInt32, UInt8),
+                  gy, y, m, d, h, min, splusfrac, p, u, c, f))
+     else
+         # All calls will give equivalent results
+         utc = (ccall(Libdl.dlsym(UDTLib,:createUTCDatetime), UTCDatetime,
+-                (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt8, UInt8),
++                (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt32, UInt8),
+                 gy, y, m, d, h, min, s, ns, as, p, u, c, f))
+     end
+     # Check taiInit
+@@ -287,7 +287,7 @@ end
+ function checkDatetimeElements(; gy = 0, y = 0, m = 1, d = 1, h = 0, min = 0, s = 0, ns = 0, as = 0,
+                                 p = 99, u = 0, c = 0, f = 1)
+     return (ccall(Libdl.dlsym(UDTLib,:checkDatetimeElements), UInt16,
+-      (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt8, UInt8),
++      (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt32, UInt8),
+       gy, y, m, d, h, min, s, ns, as, p, u, c, f))
+ end
+ # Report errors found during construction of a UTCDatetime

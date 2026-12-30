@@ -1,9 +1,5 @@
 # JuliaCon 2019 Demonstration
-if (isdir("Z:"))
-    include("Z:\\Ultimate Datetime Datatype\\Ultimate Datetime Git\\Ultimate-Datetime\\Julia Integration\\UltimateDT.jl")
-elseif (isdir("C:"))
-    include("C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\Ultimate Datetime\\Julia Integration\\UltimateDT.jl")
-end
+include(joinpath(@__DIR__, "UltimateDT.jl"))
 # Create a struct to contain code fragments
 struct CodeFragment
     description::String
@@ -234,6 +230,63 @@ push!(code,CodeFragment("Arithmetic is calendar aware.", :(lccsw - lccj)))
 push!(code,CodeFragment("When last we checked, the Gregorian calendar was 10 days ahead of the Julian calendar.",
     :(lccg = LocalCalCoordsDT(3, 10, 1712, "America/New_York", 2; cal=0, h=10))))
 push!(code,CodeFragment("What the heck???", :(lccg - lccj)))
+# Demonstrate LocalDatetime
+push!(code,CodeFragment("A LocalDatetime combines a time zone with a precision and uncertainty.  A meeting in New York, to the nearest minute.",
+    :(meet = LocalDatetime(7, 23, 2019, "America/New_York"; h=10, p=1, u=1))))
+push!(code,CodeFragment("What time is the meeting in London?",
+    :(translate(meet, tz="Europe/London"))))
+push!(code,CodeFragment("And in Kathmandu, which is 5 hours and 45 minutes ahead of UTC?",
+    :(translate(meet, tz="Asia/Kathmandu"))))
+push!(code,CodeFragment("It can be converted to a UTCDatetime.",
+    :(UTCDatetime(meet))))
+push!(code,CodeFragment("All of that information only requires 48 bytes.",
+    :(sizeof(meet))))
+push!(code,CodeFragment("A flight leaves New York in the evening...",
+    :(depart = LocalDatetime(7, 23, 2019, "America/New_York"; h=19, min=30, p=1, u=5))))
+push!(code,CodeFragment("... and arrives in London the next morning.",
+    :(arrive = LocalDatetime(7, 24, 2019, "Europe/London"; h=7, min=35, p=1, u=5))))
+push!(code,CodeFragment("How long was the flight?  The time zones and the uncertainties are both considered.",
+    :(arrive - depart)))
+push!(code,CodeFragment("A day does not always have 24 hours.  Begin at noon on the day before clocks go back in 2019.",
+    :(noon = LocalDatetime(11, 2, 2019, "America/New_York"; h=12, p=1, u=1))))
+push!(code,CodeFragment("24 hours later, it is only 11:00.",
+    :(noon + TAIRelDatetime(d=1))))
+push!(code,CodeFragment("1 calendar day later, it is noon again.",
+    :(noon + RelCalCoords(d=1))))
+push!(code,CodeFragment("A RelCalCoords is a period of time on a calendar.",
+    :(period = RelCalCoords(y=1, m=1))))
+push!(code,CodeFragment("The same time of day, 1 year and 1 month later.",
+    :(meet + period)))
+push!(code,CodeFragment("What is 1 month after January 31?  By default, the last day of the month (LDOM).",
+    :(CalCoords(1, 31, 2019) + RelCalCoords(m=1))))
+push!(code,CodeFragment("Another convention continues the missing days in the next month (NDONM).",
+    :(CalCoords(1, 31, 2019) + RelCalCoords(m=1, eom=NDONM))))
+push!(code,CodeFragment("How old is the United States?",
+    :(CalCoords(7, 23, 2019) - CalCoords(7, 4, 1776))))
+push!(code,CodeFragment("1:30 occurs twice that night.  This is the first one...",
+    :(first130 = LocalDatetime(11, 3, 2019, "America/New_York"; h=1, min=30, ba=1))))
+push!(code,CodeFragment("... and this is the second one.",
+    :(second130 = LocalDatetime(11, 3, 2019, "America/New_York"; h=1, min=30, ba=2))))
+push!(code,CodeFragment("The first is before the second...",
+    :(first130 < second130)))
+push!(code,CodeFragment("... by an hour.",
+    :(second130 - first130)))
+push!(code,CodeFragment("A day is a range of time, which depends on the time zone.  July 4th in Tokyo...",
+    :(tokyo4 = LocalDatetime(7, 4, 2019, "Asia/Tokyo"; p=3, u=1))))
+push!(code,CodeFragment("... begins while it is still July 3rd in New York.",
+    :(translate(tokyo4, tz="America/New_York"))))
+push!(code,CodeFragment("Compare a day in New York to a time in Paris.",
+    :(ny4 = LocalDatetime(7, 4, 2019, "America/New_York"; p=3, u=1))))
+push!(code,CodeFragment("The time in Paris.",
+    :(paris = LocalDatetime(7, 4, 2019, "Europe/Paris"; h=15, p=0, u=1))))
+push!(code,CodeFragment("They may be equal, since the time is within the range of the day...",
+    :(ny4 ==″ paris)))
+push!(code,CodeFragment("... but do not have to be.",
+    :(ny4 == paris)))
+push!(code,CodeFragment("It cannot be said that the day must be before the time...",
+    :(ny4 < paris)))
+push!(code,CodeFragment("... only that it can be.",
+    :(ny4 <″ paris)))
 # Investigate the early atomic period
 push!(code,CodeFragment("Let's take a deeper look at atomic time.  Create a datetime in the early atomic period.",
     :(lcce1 = LocalCalCoordsDT(6, 15, 1959, "America/New_York", 2; h=5, min=3))))
@@ -247,22 +300,21 @@ push!(code,CodeFragment("Create another datetime 1 second later.",
     :(utce2 = UTCDatetime(m=6, d=15, y=1959, h=5, min=3, s=1, p=-9))))
 push!(code,CodeFragment("Uh oh!  Wait, maybe it isn't a bug...",
     :(utce2 - utce1)))
-push!(code,CodeFragment("Things changed in 1961.",
-    :(utce1 = UTCDatetime(m=12, d=31, y=1960, h=23, min=59, s=59, p=-9))))
+push!(code,CodeFragment("In the 1960s, there were several jumps of 0.1 second, such as on April 1, 1964.",
+    :(utce1 = UTCDatetime(m=3, d=31, y=1964, h=23, min=59, s=59, p=-9))))
 push!(code,CodeFragment("Create another datetime 1 second later.",
-    :(utce2 = UTCDatetime(m=1, d=1, y=1961, h=0, min=0, s=0, p=-9))))
+    :(utce2 = UTCDatetime(m=4, d=1, y=1964, h=0, min=0, s=0, p=-9))))
 push!(code,CodeFragment("A jump!", :(utce2 - utce1)))
+push!(code,CodeFragment("On February 1, 1968, there was a jump in the other direction.  This time...",
+    :(utce1 = UTCDatetime(m=1, d=31, y=1968, h=23, min=59, s=59, ns=950000000, p=-9))))
+push!(code,CodeFragment("... and this one, 0.1 second later...",
+    :(utce2 = UTCDatetime(m=2, d=1, y=1968, h=0, min=0, s=0, ns=50000000, p=-9))))
+push!(code,CodeFragment("... have the same TAI time, to within a few nanoseconds.",
+    :(utce2.tai - utce1.tai)))
+push!(code,CodeFragment("But they are still in the correct order.", :(utce1 < utce2)))
 push!(code,CodeFragment("Create another datetime 1 second later.",
-    :(utce3 = UTCDatetime(m=1, d=1, y=1961, h=0, min=0, s=1, p=-9))))
-push!(code,CodeFragment("A longer second!", :(utce3 - utce2)))
-push!(code,CodeFragment("Things changed, again, in 1968.",
-    :(utce1 = UTCDatetime(m=12, d=31, y=1967, h=23, min=59, s=59, p=-9))))
-push!(code,CodeFragment("Create another datetime 1 second later.",
-    :(utce2 = UTCDatetime(m=1, d=1, y=1968, h=0, min=0, s=0, p=-9))))
-push!(code,CodeFragment("Another jump!", :(utce2 - utce1)))
-push!(code,CodeFragment("Create another datetime 1 second later.",
-    :(utce3 = UTCDatetime(m=1, d=1, y=1968, h=0, min=0, s=1, p=-9))))
-push!(code,CodeFragment("A slightly longer second!", :(utce3 - utce2)))
+    :(utce3 = UTCDatetime(m=2, d=1, y=1968, h=0, min=0, s=1, ns=50000000, p=-9))))
+push!(code,CodeFragment("By then, seconds were even longer!", :(utce3 - utce2)))
 push!(code,CodeFragment("Things settled down in 1972.",
     :(utce1 = UTCDatetime(m=12, d=31, y=1971, h=23, min=59, s=59, p=-9))))
 push!(code,CodeFragment("Create another datetime 1 second later.",
