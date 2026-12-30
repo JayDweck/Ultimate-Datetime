@@ -4762,7 +4762,7 @@ UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecon
 	static const uint32_t secsInGregorian100Year = 600;
 
 
-	TAIRelTicks r1, r1adj;
+	TAIRelTicks r1;
 
 	// Initialize tai
 	u2.tai = Creation;
@@ -8662,7 +8662,7 @@ UTCDatetime deriveUTCDatetimeNearJump(TAITicks t1, int8_t precision, int8_t unce
 
 	//uint32_t gigaSecsInGregorianGigaYear = secondsInAverageGregorianYear; // Value is an integer
 	static const uint32_t gigaSecsInGregorianGigaYear = 31556952;
-	TAIRelTicks r1, r1Adj;
+	TAIRelTicks r1;
 
 	//
 	//  Set input parameters

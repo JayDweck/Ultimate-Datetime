@@ -17,26 +17,46 @@ export asJulian, asGregorian, asCalendar
 export LDOM, NDONM, EOMError
 export showDatetime, translate, adjust, translateToUniversal, timeZoneName
 # Open the C libraries
+libraryPrefix = Sys.iswindows() ? "" : "lib"
+libraryPath(folder, name) = joinpath(folder, libraryPrefix * name * "." * Libdl.dlext)
+# Time the newest library in a folder was built, or 0 if either is missing
+function buildTime(folder)
+  paths = [libraryPath(folder, "UltimateDatetimeDLL"), libraryPath(folder, "LocalDatetimeDLL")]
+  return all(isfile, paths) ? maximum(mtime, paths) : 0.0
+end
+# On Windows, use the Release build, which is several times faster, unless the Debug build is newer
+function windowsFolder(project)
+  release = joinpath(project, "x64", "Release")
+  debug = joinpath(project, "x64", "Debug")
+  if buildTime(release) == 0.0 || buildTime(debug) > buildTime(release)
+    if buildTime(release) > 0.0
+      println("Using the Debug build, since it is newer than the Release build.  Build Release for the best speed.")
+    end
+    return debug
+  end
+  return release
+end
 # Look first in the project folder that contains this file, then in other places where the project has been kept
 libraryFolders = [
-  Sys.iswindows() ? joinpath(@__DIR__, "..", "x64", "Debug") : joinpath(@__DIR__, "..", "build"),
+  Sys.iswindows() ? windowsFolder(joinpath(@__DIR__, "..")) : joinpath(@__DIR__, "..", "build"),
   "D:\\Ultimate-Datetime\\x64\\Debug",
   "C:\\Users\\jay\\Documents\\Ultimate Datetime Datatype\\Ultimate Datetime\\x64\\Debug",
   "/Volumes/Shared/Ultimate Datetime Datatype/Ultimate Datetime/Debug"]
-libraryPrefix = Sys.iswindows() ? "" : "lib"
-libraryPath(folder, name) = joinpath(folder, libraryPrefix * name * "." * Libdl.dlext)
-folderIndex = findfirst(folder -> isfile(libraryPath(folder, "UltimateDatetimeDLL")), libraryFolders)
+folderIndex = findfirst(folder -> buildTime(folder) > 0.0, libraryFolders)
 if folderIndex === nothing
-  error("The C libraries were not found.  On Windows, build the Debug x64 configuration of Ultimate Datetime.sln.  " *
+  error("The C libraries were not found.  On Windows, build the Release x64 configuration of Ultimate Datetime.sln.  " *
     "On Linux or macOS, run build.sh.")
 end
-UDTLib = Libdl.dlopen(libraryPath(libraryFolders[folderIndex], "UltimateDatetimeDLL"))
-LocLib = Libdl.dlopen(libraryPath(libraryFolders[folderIndex], "LocalDatetimeDLL"))
+# These must be constants, so that each ccall only finds its function the first time it is called
+const UDTPath = abspath(libraryPath(libraryFolders[folderIndex], "UltimateDatetimeDLL"))
+const LocPath = abspath(libraryPath(libraryFolders[folderIndex], "LocalDatetimeDLL"))
+Libdl.dlopen(UDTPath) # Required by LocalDatetimeDLL, so must be opened first
+Libdl.dlopen(LocPath)
 # Define datatypes
 # Tick count from epoch either uses 2 @ 64-bit unsigned integers or 4 @ 32-bit unsigned integers
 #   based on how UltimateDatetimeDLL was built
-numTickBits = Int(ccall(Libdl.dlsym(UDTLib,:getTickBits), Cint, ()))
-maxTZNameLength = Int(ccall(Libdl.dlsym(LocLib,:getMaxTZNameLength), Cint, ()))
+numTickBits = Int(ccall((:getTickBits,UDTPath), Cint, ()))
+maxTZNameLength = Int(ccall((:getMaxTZNameLength,LocPath), Cint, ()))
 if(numTickBits == 64)
     struct TAITicks
         seconds::UInt64
@@ -54,25 +74,25 @@ else
 end
 # Constructor
 function TAITicks(; gs = 0, s = 0, ns = 0, as = 0)
-    return (ccall(Libdl.dlsym(UDTLib,:createTicks), TAITicks,
+    return (ccall((:createTicks,UDTPath), TAITicks,
                 (UInt32, UInt32, UInt32, UInt32), gs, s, ns, as))
 end
 function ==(x::TAITicks, y::TAITicks)
-  return (ccall(Libdl.dlsym(UDTLib,:isEqualTicks), Bool,
+  return (ccall((:isEqualTicks,UDTPath), Bool,
               (TAITicks, TAITicks), x, y))
 end
 function !=(x::TAITicks, y::TAITicks)
     return !(x == y)
 end
 function >(x::TAITicks, y::TAITicks)
-  return (ccall(Libdl.dlsym(UDTLib,:isGreaterTicks), Bool,
+  return (ccall((:isGreaterTicks,UDTPath), Bool,
                   (TAITicks, TAITicks),x,y))
 end
 function <=(x::TAITicks, y::TAITicks)
     return !(x > y)
 end
 function <(x::TAITicks, y::TAITicks)
-  return (ccall(Libdl.dlsym(UDTLib,:isLessTicks), Bool,
+  return (ccall((:isLessTicks,UDTPath), Bool,
                   (TAITicks, TAITicks),x,y))
 end
 function >=(x::TAITicks, y::TAITicks)
@@ -80,7 +100,7 @@ function >=(x::TAITicks, y::TAITicks)
 end
 # Pretty print TAITicks
 function show(io::IO, z::TAITicks)
-    buf = ccall(Libdl.dlsym(UDTLib,:asStringTAITicks), Cstring,
+    buf = ccall((:asStringTAITicks,UDTPath), Cstring,
                     (TAITicks,),z)
     print(io, unsafe_string(buf))
 end
@@ -107,25 +127,25 @@ end
 function TAIRelTicks(; gs = 0, s = 0, ns = 0, as = 0, isneg = false)
     # Convert isneg to an integer
     isneg ? ineg = 1 : ineg = 0
-    return (ccall(Libdl.dlsym(UDTLib,:createRelTicks), TAIRelTicks,
+    return (ccall((:createRelTicks,UDTPath), TAIRelTicks,
                 (UInt32, UInt32, UInt32, UInt32, Int), gs, s, ns, as, ineg))
 end
 function ==(x::TAIRelTicks, y::TAIRelTicks)
-  return (ccall(Libdl.dlsym(UDTLib,:isEqualRelTicks), Bool,
+  return (ccall((:isEqualRelTicks,UDTPath), Bool,
                   (TAIRelTicks, TAIRelTicks),x,y))
 end
 function !=(x::TAIRelTicks, y::TAIRelTicks)
     return !(x == y)
 end
 function >(x::TAIRelTicks, y::TAIRelTicks)
-    return (ccall(Libdl.dlsym(UDTLib,:isGreaterRelTicks), Bool,
+    return (ccall((:isGreaterRelTicks,UDTPath), Bool,
                     (TAIRelTicks, TAIRelTicks),x,y))
 end
 function <=(x::TAIRelTicks, y::TAIRelTicks)
     return !(x > y)
 end
 function <(x::TAIRelTicks, y::TAIRelTicks)
-    return (ccall(Libdl.dlsym(UDTLib,:isLessRelTicks), Bool,
+    return (ccall((:isLessRelTicks,UDTPath), Bool,
                     (TAIRelTicks, TAIRelTicks),x,y))
 end
 function >=(x::TAIRelTicks, y::TAIRelTicks)
@@ -133,23 +153,23 @@ function >=(x::TAIRelTicks, y::TAIRelTicks)
 end
 # Negate TAIRelTicks
 function -(x::TAIRelTicks)
-    return (ccall(Libdl.dlsym(UDTLib,:negateRelTicks), TAIRelTicks,
+    return (ccall((:negateRelTicks,UDTPath), TAIRelTicks,
                     (TAIRelTicks, ),x))
 end
 # Pretty print TAIRelTicks
 function show(io::IO, z::TAIRelTicks)
-    buf = ccall(Libdl.dlsym(UDTLib,:asStringTAIRelTicks), Cstring,
+    buf = ccall((:asStringTAIRelTicks,UDTPath), Cstring,
                     (TAIRelTicks,),z)
     print(io, unsafe_string(buf))
 end
 # Difference between 2 ticks
 function -(x::TAITicks, y::TAITicks)
-    return (ccall(Libdl.dlsym(UDTLib,:diffTicks), TAIRelTicks,
+    return (ccall((:diffTicks,UDTPath), TAIRelTicks,
                     (TAITicks, TAITicks),x,y))
 end
 # Add relative ticks to ticks
 function +(x::TAITicks, y::TAIRelTicks)
-    return (ccall(Libdl.dlsym(UDTLib,:addRelTicksToTicks), TAITicks,
+    return (ccall((:addRelTicksToTicks,UDTPath), TAITicks,
                     (TAITicks, TAIRelTicks),x,y))
 end
 # Add ticks to relative ticks
@@ -158,17 +178,17 @@ function +(x::TAIRelTicks, y::TAITicks)
 end
 # Subtract relative ticks from ticks
 function -(x::TAITicks, y::TAIRelTicks)
-    return (ccall(Libdl.dlsym(UDTLib,:subtractRelTicksFromTicks), TAITicks,
+    return (ccall((:subtractRelTicksFromTicks,UDTPath), TAITicks,
                     (TAITicks, TAIRelTicks),x,y))
 end
 # Add relative ticks to relative ticks
 function +(x::TAIRelTicks, y::TAIRelTicks)
-    return (ccall(Libdl.dlsym(UDTLib,:addRelTicks), TAIRelTicks,
+    return (ccall((:addRelTicks,UDTPath), TAIRelTicks,
                     (TAIRelTicks, TAIRelTicks),x,y))
 end
 # Subtract relative ticks from relative ticks
 function -(x::TAIRelTicks, y::TAIRelTicks)
-    return (ccall(Libdl.dlsym(UDTLib,:subtractRelTicks), TAIRelTicks,
+    return (ccall((:subtractRelTicks,UDTPath), TAIRelTicks,
                     (TAIRelTicks, TAIRelTicks),x,y))
 end
 # A Datetime on the UTC calendar as described in the comment below
@@ -227,7 +247,7 @@ function UTCDatetime(; gy = 0, y = 0, m = 1, d = 1, h = 0, min = 0, s = 0, ns = 
             println("Over specification")
             return Nullable{UTCDatetime}()
         else
-            utc = (ccall(Libdl.dlsym(UDTLib,:createUTCDatetime), UTCDatetime,
+            utc = (ccall((:createUTCDatetime,UDTPath), UTCDatetime,
                     (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt32, UInt8),
                     gy, y, m, d, h, min, s, ns, as, p, u, c, f))
         end
@@ -237,18 +257,18 @@ function UTCDatetime(; gy = 0, y = 0, m = 1, d = 1, h = 0, min = 0, s = 0, ns = 
             println("Over specification")
             return Nullable{UTCDatetime}()
         else
-            utc = (ccall(Libdl.dlsym(UDTLib,:createUTCDatetimeFromDayFrac), UTCDatetime,
+            utc = (ccall((:createUTCDatetimeFromDayFrac,UDTPath), UTCDatetime,
                     (Int8, Int32, UInt8, UInt8, Float64, Int8, Int8, UInt32, UInt8),
                     gy, y, m, d, dfrac, p, u, c, f))
         end
     # Check for valid second plus fraction specification
     elseif (splusfrac != 0.0)
-        utc = (ccall(Libdl.dlsym(UDTLib,:createUTCDatetimeFromSecondFrac), UTCDatetime,
+        utc = (ccall((:createUTCDatetimeFromSecondFrac,UDTPath), UTCDatetime,
                 (Int8, Int32, UInt8, UInt8, UInt8, UInt8, Float64, Int8, Int8, UInt32, UInt8),
                  gy, y, m, d, h, min, splusfrac, p, u, c, f))
     else
         # All calls will give equivalent results
-        utc = (ccall(Libdl.dlsym(UDTLib,:createUTCDatetime), UTCDatetime,
+        utc = (ccall((:createUTCDatetime,UDTPath), UTCDatetime,
                 (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt32, UInt8),
                 gy, y, m, d, h, min, s, ns, as, p, u, c, f))
     end
@@ -262,7 +282,7 @@ function UTCDatetime(; gy = 0, y = 0, m = 1, d = 1, h = 0, min = 0, s = 0, ns = 
 end
 # Construct UTCDatetime from TAITicks
 function UTCDatetime(tai::TAITicks; p = 99, u = 0, f = 1)
-    utc = ccall(Libdl.dlsym(UDTLib, :deriveUTCDatetime), UTCDatetime,
+    utc = ccall((:deriveUTCDatetime,UDTPath), UTCDatetime,
             (TAITicks, Int8, Int8, Int8), tai, p, u, f)
     # Check taiInit
     if utc.taiInit != 0
@@ -275,121 +295,121 @@ end
 # Pretty print UTCDatetime
 function show(io::IO, z::UTCDatetime)
     sbuf = Vector{UInt8}(undef,130)
-    buf = ccall(Libdl.dlsym(UDTLib,:asStringUTCDatetime), Cstring,
+    buf = ccall((:asStringUTCDatetime,UDTPath), Cstring,
             (UTCDatetime, Ptr{UInt8}, UInt32), z, sbuf, 0)
     print(io, beautify(unsafe_string(buf)))
 end
 # Print a UTCDatetime on a specified calendar basis
 function showWithCalendar(z::UTCDatetime, c::UInt32; io = stdout)
     sbuf = Vector{UInt8}(undef,130)
-    buf = ccall(Libdl.dlsym(UDTLib,:asStringUTCDatetime), Cstring,
+    buf = ccall((:asStringUTCDatetime,UDTPath), Cstring,
             (UTCDatetime, Ptr{UInt8}, UInt32), z, sbuf, c)
     print(io, beautify(unsafe_string(buf)))
 end
 # Check validity of UTCDatetime parameters
 function checkDatetimeElements(; gy = 0, y = 0, m = 1, d = 1, h = 0, min = 0, s = 0, ns = 0, as = 0,
                                 p = 99, u = 0, c = 0, f = 1)
-    return (ccall(Libdl.dlsym(UDTLib,:checkDatetimeElements), UInt16,
+    return (ccall((:checkDatetimeElements,UDTPath), UInt16,
       (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt32, UInt8),
       gy, y, m, d, h, min, s, ns, as, p, u, c, f))
 end
 # Report errors found during construction of a UTCDatetime
 function reportUTCConstructionError(io::IO,utc::UTCDatetime)
     sbuf = Vector{UInt8}(undef,800)
-    buf = ccall(Libdl.dlsym(UDTLib, :reportUTCConstructionError), Cstring,
+    buf = ccall((:reportUTCConstructionError,UDTPath), Cstring,
             (UInt16, Ptr{UInt8}, Int, Int), utc.taiInit, sbuf, 800, 0)
     print(io, unsafe_string(buf),"\n")
 end
 # Get nanoseconds and attoseconds from a UTCDatetime
 #   Must be computed as they are not stored in the data structure to save space
 function getNano(utc::UTCDatetime)
-    return ccall(Libdl.dlsym(UDTLib, :getUTCNanosecond), UInt32,
+    return ccall((:getUTCNanosecond,UDTPath), UInt32,
             (UTCDatetime,), utc)
 end
 #
 function getAtto(utc::UTCDatetime)
-    return ccall(Libdl.dlsym(UDTLib, :getUTCAttosecond), UInt32,
+    return ccall((:getUTCAttosecond,UDTPath), UInt32,
             (UTCDatetime,), utc)
 end
 # UTCDatetime comparison functions
 function ==(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:mustEqualUTCDatetimes), Bool,
+    return (ccall((:mustEqualUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function !=(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:mayNotEqualUTCDatetimes), Bool,
+    return (ccall((:mayNotEqualUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function ==′(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:isEqualMidpointUTCDatetimes), Bool,
+    return (ccall((:isEqualMidpointUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function !=′(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:isNotEqualMidpointUTCDatetimes), Bool,
+    return (ccall((:isNotEqualMidpointUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function ==″(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:canEqualUTCDatetimes), Bool,
+    return (ccall((:canEqualUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function !=″(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:cannotEqualUTCDatetimes), Bool,
+    return (ccall((:cannotEqualUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function ==‴(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:isEqualRangeUTCDatetimes), Bool,
+    return (ccall((:isEqualRangeUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function !=‴(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:isNotEqualRangeUTCDatetimes), Bool,
+    return (ccall((:isNotEqualRangeUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function >(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:mustBeGreaterUTCDatetimes), Bool,
+    return (ccall((:mustBeGreaterUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function >′(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:isGreaterMidpointUTCDatetimes), Bool,
+    return (ccall((:isGreaterMidpointUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function >″(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:canBeGreaterUTCDatetimes), Bool,
+    return (ccall((:canBeGreaterUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function <(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:mustBeLessUTCDatetimes), Bool,
+    return (ccall((:mustBeLessUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function <′(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:isLessMidpointUTCDatetimes), Bool,
+    return (ccall((:isLessMidpointUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function <″(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:canBeLessUTCDatetimes), Bool,
+    return (ccall((:canBeLessUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function >=(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:mustBeGreaterOrEqualUTCDatetimes), Bool,
+    return (ccall((:mustBeGreaterOrEqualUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function >=′(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:isGreaterOrEqualMidpointUTCDatetimes), Bool,
+    return (ccall((:isGreaterOrEqualMidpointUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function >=″(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:mayBeGreaterOrEqualUTCDatetimes), Bool,
+    return (ccall((:mayBeGreaterOrEqualUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function <=(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:mustBeLessOrEqualUTCDatetimes), Bool,
+    return (ccall((:mustBeLessOrEqualUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function <=′(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:isLessOrEqualMidpointUTCDatetimes), Bool,
+    return (ccall((:isLessOrEqualMidpointUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 function <=″(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:mayBeLessOrEqualUTCDatetimes), Bool,
+    return (ccall((:mayBeLessOrEqualUTCDatetimes,UDTPath), Bool,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 # Relative datetime based on TAI ticks
@@ -429,7 +449,7 @@ function TAIRelDatetime(; gd = 0, d = 0, h = 0, m = 0, s = 0, ns = 0, as = 0,
             println("Over specification")
             return Nullable{TAIRelDatetime}()
         else
-            rel = (ccall(Libdl.dlsym(UDTLib,:createTAIRelDatetime), TAIRelDatetime,
+            rel = (ccall((:createTAIRelDatetime,UDTPath), TAIRelDatetime,
                     (UInt16, UInt32, UInt8, UInt8, UInt8, UInt32, UInt32, Int, Int8, Int8),
                     gd, d, h, m, s, ns, as, ineg, p, u))
         end
@@ -439,16 +459,16 @@ function TAIRelDatetime(; gd = 0, d = 0, h = 0, m = 0, s = 0, ns = 0, as = 0,
             println("Over specification")
             return Nullable{TAIRelDatetime}()
         else
-            rel = (ccall(Libdl.dlsym(UDTLib,:createTAIRelDatetimeFromDayFrac), TAIRelDatetime,
+            rel = (ccall((:createTAIRelDatetimeFromDayFrac,UDTPath), TAIRelDatetime,
                     (Float64, Int8, Int8), dfrac, p, u))
         end
     # Check for valid second plus fraction specification
     elseif (splusfrac != 0.0)
-        rel = (ccall(Libdl.dlsym(UDTLib,:createTAIRelDatetimeFromSecondFrac), TAIRelDatetime,
+        rel = (ccall((:createTAIRelDatetimeFromSecondFrac,UDTPath), TAIRelDatetime,
         (Float64, Int8, Int8), splusfrac, p, u))
     else
         # All calls will give equivalent results
-        rel = (ccall(Libdl.dlsym(UDTLib,:createTAIRelDatetime), TAIRelDatetime,
+        rel = (ccall((:createTAIRelDatetime,UDTPath), TAIRelDatetime,
                 (UInt16, UInt32, UInt8, UInt8, UInt8, UInt32, UInt32, Int, Int8, Int8),
                 gd, d, h, m, s, ns, as, ineg, p, u))
     end
@@ -463,39 +483,39 @@ end
 # Report errors found during construction of a TAIRelDatetime
 function reportTAIRelConstructionError(io::IO,rel::TAIRelDatetime)
     sbuf = Vector{UInt8}(undef,800)
-    buf = ccall(Libdl.dlsym(UDTLib, :reportTAIRelConstructionError), Cstring,
+    buf = ccall((:reportTAIRelConstructionError,UDTPath), Cstring,
             (UInt8, Ptr{UInt8}, Int, Int), rel.relInit, sbuf, 800, 0)
     print(io, unsafe_string(buf),"\n")
 end
 # Pretty print TAIRelDatetime
 function show(io::IO, z::TAIRelDatetime)
     sbuf = Vector{UInt8}(undef,100)
-    buf = ccall(Libdl.dlsym(UDTLib,:asStringTAIRelDatetime), Cstring,
+    buf = ccall((:asStringTAIRelDatetime,UDTPath), Cstring,
             (TAIRelDatetime, Ptr{UInt8}), z, sbuf)
     print(io, unsafe_string(buf))
 end
 # Negate TAIRelDatetime
 function -(x::TAIRelDatetime)
-  return (ccall(Libdl.dlsym(UDTLib,:negateRelDatetime), TAIRelDatetime,
+  return (ccall((:negateRelDatetime,UDTPath), TAIRelDatetime,
                   (TAIRelDatetime, ),x))
 end
 # TAIRelDatetime comparison functions
 function ==(x::TAIRelDatetime, y::TAIRelDatetime)
-  return (ccall(Libdl.dlsym(UDTLib,:isEqualRelDatetimes), Bool,
+  return (ccall((:isEqualRelDatetimes,UDTPath), Bool,
                   (TAIRelDatetime, TAIRelDatetime),x,y))
 end
 function !=(x::TAIRelDatetime, y::TAIRelDatetime)
     return !(x == y)
 end
 function >(x::TAIRelDatetime, y::TAIRelDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:isGreaterRelDatetimes), Bool,
+    return (ccall((:isGreaterRelDatetimes,UDTPath), Bool,
                     (TAIRelDatetime, TAIRelDatetime),x,y))
 end
 function <=(x::TAIRelDatetime, y::TAIRelDatetime)
     return !(x > y)
 end
 function <(x::TAIRelDatetime, y::TAIRelDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:isLessRelDatetimes), Bool,
+    return (ccall((:isLessRelDatetimes,UDTPath), Bool,
                     (TAIRelDatetime, TAIRelDatetime),x,y))
 end
 function >=(x::TAIRelDatetime, y::TAIRelDatetime)
@@ -503,17 +523,17 @@ function >=(x::TAIRelDatetime, y::TAIRelDatetime)
 end
 # Add 2 TAIRelDatetimes
 function +(x::TAIRelDatetime, y::TAIRelDatetime)
-    return (ccall(Libdl.dlsym(UDTLib, :addRelDatetimes), TAIRelDatetime,
+    return (ccall((:addRelDatetimes,UDTPath), TAIRelDatetime,
                     (TAIRelDatetime, TAIRelDatetime),x,y))
 end
 # Subtract 2 TAIRelDatetimes
 function -(x::TAIRelDatetime, y::TAIRelDatetime)
-    return (ccall(Libdl.dlsym(UDTLib, :subtractRelDatetimes), TAIRelDatetime,
+    return (ccall((:subtractRelDatetimes,UDTPath), TAIRelDatetime,
                     (TAIRelDatetime, TAIRelDatetime),x,y))
 end
 # Multiply a TAIRelDatetime by a 32-bit integer
 function *(x::Int, y::TAIRelDatetime)
-    return (ccall(Libdl.dlsym(UDTLib, :intMultRelDatetime), TAIRelDatetime,
+    return (ccall((:intMultRelDatetime,UDTPath), TAIRelDatetime,
                     (Int32, TAIRelDatetime),x,y))
 end
 # Multiply a 32-bit integer by a TAIRelDatetimes
@@ -531,7 +551,7 @@ struct UncertainFloat64 <: Number
 end
 # Construct an UncertainFloat64
 function UncertainFloat64(x::Number; p=0., u=0.)
-    return ccall(Libdl.dlsym(UDTLib,:createUncertainDouble), UncertainFloat64,
+    return ccall((:createUncertainDouble,UDTPath), UncertainFloat64,
                 (Float64, Float64, Float64),x, p, u)
 end
 # Convert an AbstractFloat to an UncertainFloat64
@@ -554,120 +574,120 @@ promote_rule(::Type{UncertainFloat64}, ::Type{UInt64}) = UncertainFloat64
 promote_rule(::Type{UncertainFloat64}, ::Type{UInt128}) = UncertainFloat64
 # Pretty print an UncertainFloat64
 function show(io::IO, z::UncertainFloat64)
-    cbuf = ccall(Libdl.dlsym(UDTLib,:asStringUncertainDouble), Cstring,
+    cbuf = ccall((:asStringUncertainDouble,UDTPath), Cstring,
                     (UncertainFloat64, ),z)
     print(io, beautify(unsafe_string(cbuf)))
     return
 end
 # Negate UncertainFloat64
 function -(x::UncertainFloat64)
-  return (ccall(Libdl.dlsym(UDTLib,:negateUncertainDouble), UncertainFloat64,
+  return (ccall((:negateUncertainDouble,UDTPath), UncertainFloat64,
                   (UncertainFloat64, ),x))
 end
 # UncertainFloat64 comparison functions
 function ==(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:mustEqualUncertainDoubles), Bool,
+    return (ccall((:mustEqualUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function !=(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:mayNotEqualUncertainDoubles), Bool,
+    return (ccall((:mayNotEqualUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function ==′(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:isEqualMidpointUncertainDoubles), Bool,
+    return (ccall((:isEqualMidpointUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function !=′(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:isNotEqualMidpointUncertainDoubles), Bool,
+    return (ccall((:isNotEqualMidpointUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function ==″(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:canEqualUncertainDoubles), Bool,
+    return (ccall((:canEqualUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function !=″(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:cannotEqualUncertainDoubles), Bool,
+    return (ccall((:cannotEqualUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function ==‴(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:isEqualRangeUncertainDoubles), Bool,
+    return (ccall((:isEqualRangeUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function !=‴(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:isNotEqualRangeUncertainDoubles), Bool,
+    return (ccall((:isNotEqualRangeUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function >(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:mustBeGreaterUncertainDoubles), Bool,
+    return (ccall((:mustBeGreaterUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function >′(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:isGreaterMidpointUncertainDoubles), Bool,
+    return (ccall((:isGreaterMidpointUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function >″(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:canBeGreaterUncertainDoubles), Bool,
+    return (ccall((:canBeGreaterUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function <(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:mustBeLessUncertainDoubles), Bool,
+    return (ccall((:mustBeLessUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function <′(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:isLessMidpointUncertainDoubles), Bool,
+    return (ccall((:isLessMidpointUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function <″(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:canBeLessUncertainDoubles), Bool,
+    return (ccall((:canBeLessUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function >=(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:mustBeGreaterOrEqualUncertainDoubles), Bool,
+    return (ccall((:mustBeGreaterOrEqualUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function >=′(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:isGreaterOrEqualMidpointUncertainDoubles), Bool,
+    return (ccall((:isGreaterOrEqualMidpointUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function >=″(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:mayBeGreaterOrEqualUncertainDoubles), Bool,
+    return (ccall((:mayBeGreaterOrEqualUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function <=(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:mustBeLessOrEqualUncertainDoubles), Bool,
+    return (ccall((:mustBeLessOrEqualUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function <=′(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:isLessOrEqualMidpointUncertainDoubles), Bool,
+    return (ccall((:isLessOrEqualMidpointUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 function <=″(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib,:mayBeLessOrEqualUncertainDoubles), Bool,
+    return (ccall((:mayBeLessOrEqualUncertainDoubles,UDTPath), Bool,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 # Add 2 UncertainDoubles
 function +(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib, :addUncertainDoubles), UncertainFloat64,
+    return (ccall((:addUncertainDoubles,UDTPath), UncertainFloat64,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 # Subtract 2 UncertainDoubles
 function -(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib, :subtractUncertainDoubles), UncertainFloat64,
+    return (ccall((:subtractUncertainDoubles,UDTPath), UncertainFloat64,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 # Multiply 2 UncertainDoubles
 function *(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib, :multiplyUncertainDoubles), UncertainFloat64,
+    return (ccall((:multiplyUncertainDoubles,UDTPath), UncertainFloat64,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 # Divide 2 UncertainDoubles
 function Base.:/(x::UncertainFloat64, y::UncertainFloat64)
-    return (ccall(Libdl.dlsym(UDTLib, :divideUncertainDoubles), UncertainFloat64,
+    return (ccall((:divideUncertainDoubles,UDTPath), UncertainFloat64,
                     (UncertainFloat64, UncertainFloat64),x,y))
 end
 # Multiply a TAIRelDatetime by an uncertain floating point value
 function *(x::UncertainFloat64, y::TAIRelDatetime)
-    return (ccall(Libdl.dlsym(UDTLib, :doubleMultRelDatetime), TAIRelDatetime,
+    return (ccall((:doubleMultRelDatetime,UDTPath), TAIRelDatetime,
                     (UncertainFloat64, TAIRelDatetime),x,y))
 end
 # Multiply an uncertain floating point value by a TAIRelDatetime
@@ -685,18 +705,18 @@ function *(x::TAIRelDatetime, y::Float64)
 end
 # Divide a TAIRelDatetime by a TAIRelDatetime
 function Base.:/(x::TAIRelDatetime, y::TAIRelDatetime)
-    return (ccall(Libdl.dlsym(UDTLib, :ratioRelDatetimes), UncertainFloat64,
+    return (ccall((:ratioRelDatetimes,UDTPath), UncertainFloat64,
                     (TAIRelDatetime, TAIRelDatetime),x,y))
 end
 # Difference between 2 UTCDatetimes
 function -(x::UTCDatetime, y::UTCDatetime)
-    return (ccall(Libdl.dlsym(UDTLib,:diffUTCDatetimes), TAIRelDatetime,
+    return (ccall((:diffUTCDatetimes,UDTPath), TAIRelDatetime,
                     (UTCDatetime, UTCDatetime),x,y))
 end
 # Add TAIRelDatetime to UTCDatetime
 #    Set futureAdjust to 1
 function +(x::UTCDatetime, y::TAIRelDatetime)
-    return (ccall(Libdl.dlsym(UDTLib, :addRelToUTCDatetime), UTCDatetime,
+    return (ccall((:addRelToUTCDatetime,UDTPath), UTCDatetime,
                     (UTCDatetime, TAIRelDatetime, UInt8),x,y,1))
 end
 # Add UTCDatetime to TAIRelDatetime
@@ -706,13 +726,13 @@ end
 # Subtract TAIRelDatetime from UTCDatetime
 #    Set futureAdjust to 1
 function -(x::UTCDatetime, y::TAIRelDatetime)
-    return (ccall(Libdl.dlsym(UDTLib, :subtractRelFromUTCDatetime), UTCDatetime,
+    return (ccall((:subtractRelFromUTCDatetime,UDTPath), UTCDatetime,
                     (UTCDatetime, TAIRelDatetime, UInt8),x,y,1))
 end
 # Adjust a UTCDatetime that was saved before leap seconds were added
 #   If futureAdjust is 0 or 1, the calendar fields are preserved.  If it is 2, the instant is preserved.
 function adjust(x::UTCDatetime)
-    return ccall(Libdl.dlsym(UDTLib, :adjustUTCDatetime), UTCDatetime, (UTCDatetime,), x)
+    return ccall((:adjustUTCDatetime,UDTPath), UTCDatetime, (UTCDatetime,), x)
 end
 # Define a struct for date coordinates
 struct DateCoords
@@ -732,7 +752,7 @@ end
 # DateCoords constructors
 #   From month, day, year
 function DateCoords(m::Number, d::Number, y::Number; cal=0, gy=0)
-    y = (ccall(Libdl.dlsym(UDTLib,:createDateCoords), DateCoords,
+    y = (ccall((:createDateCoords,UDTPath), DateCoords,
             (Int8, Int32, UInt8, UInt8, UInt32),gy, y, m, d, cal))
     # Check dateInit
     if y.dateInit != 0
@@ -744,7 +764,7 @@ function DateCoords(m::Number, d::Number, y::Number; cal=0, gy=0)
 end
 #   From year and day of year
 function DateCoords(dayOfYear::Number, y::Number; cal=0, gy=0)
-    y = (ccall(Libdl.dlsym(UDTLib,:createDateCoordsFromDayOfYear), DateCoords,
+    y = (ccall((:createDateCoordsFromDayOfYear,UDTPath), DateCoords,
             (Int8, Int32, UInt32, UInt32),gy, y, dayOfYear, cal))
     # Check dateInit
     if y.dateInit != 0
@@ -756,7 +776,7 @@ function DateCoords(dayOfYear::Number, y::Number; cal=0, gy=0)
 end
 #   From year and weekday rule
 function DateCoords(y::Number, m::Number, w::Number, d::Number; cal=0, gy=0, after=0)
-    y = (ccall(Libdl.dlsym(UDTLib,:createDateCoordsFromWeekdayRule), DateCoords,
+    y = (ccall((:createDateCoordsFromWeekdayRule,UDTPath), DateCoords,
             (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt32),gy, y, m, after, w, d, cal))
     # Check dateInit
     if y.dateInit != 0
@@ -769,34 +789,34 @@ end
 # Pretty print DateCoords
 function show(io::IO, z::DateCoords)
     sbuf = Vector{UInt8}(undef,130)
-    buf = ccall(Libdl.dlsym(UDTLib,:asStringDateCoords), Cstring,
+    buf = ccall((:asStringDateCoords,UDTPath), Cstring,
             (DateCoords, Ptr{UInt8}), z, sbuf)
     print(io, unsafe_string(buf))
 end
 # Report errors found during construction of a DateCoords
 function reportUTCConstructionError(io::IO,date::DateCoords)
     sbuf = Vector{UInt8}(undef,800)
-    buf = ccall(Libdl.dlsym(UDTLib, :reportUTCConstructionError), Cstring,
+    buf = ccall((:reportUTCConstructionError,UDTPath), Cstring,
             (UInt16, Ptr{UInt8}, Int, Int), date.dateInit , sbuf, 800, 0)
     print(io, unsafe_string(buf),"\n")
 end
 # DateCoords comparison functions
 function ==(x::DateCoords, y::DateCoords)
-  return (ccall(Libdl.dlsym(UDTLib,:isEqualDateCoords), Bool,
+  return (ccall((:isEqualDateCoords,UDTPath), Bool,
                   (DateCoords, DateCoords),x,y))
 end
 function !=(x::DateCoords, y::DateCoords)
     return !(x == y)
 end
 function >(x::DateCoords, y::DateCoords)
-    return (ccall(Libdl.dlsym(UDTLib,:isGreaterDateCoords), Bool,
+    return (ccall((:isGreaterDateCoords,UDTPath), Bool,
                     (DateCoords, DateCoords),x,y))
 end
 function <=(x::DateCoords, y::DateCoords)
     return !(x > y)
 end
 function <(x::DateCoords, y::DateCoords)
-    return (ccall(Libdl.dlsym(UDTLib,:isLessDateCoords), Bool,
+    return (ccall((:isLessDateCoords,UDTPath), Bool,
                     (DateCoords, DateCoords),x,y))
 end
 function >=(x::DateCoords, y::DateCoords)
@@ -805,22 +825,22 @@ end
 # Convert DateCoords between calendars
 #   Convert to a date on the UTC Gregorian calendar
 function asGregorian(x::DateCoords)
-    return (ccall(Libdl.dlsym(UDTLib,:convertToUTCGregorian), DateCoords,
+    return (ccall((:convertToUTCGregorian,UDTPath), DateCoords,
                     (DateCoords, ),x))
 end
 #  Convert to a date on the Julian calendar
 function asJulian(x::DateCoords)
-    return (ccall(Libdl.dlsym(UDTLib,:convertToJulian), DateCoords,
+    return (ccall((:convertToJulian,UDTPath), DateCoords,
                     (DateCoords, ),x))
 end
 # Convert to a date on a specified calendar
 function asCalendar(x::DateCoords, y::Number)
-    return (ccall(Libdl.dlsym(UDTLib,:convertToCalendar), DateCoords,
+    return (ccall((:convertToCalendar,UDTPath), DateCoords,
                     (DateCoords, UInt32),x,y))
 end
 # Extract day of year from DateCoords
 function dayOfYear(x::DateCoords)
-    return (ccall(Libdl.dlsym(UDTLib,:dayOfYearFromDate), Int,
+    return (ccall((:dayOfYearFromDate,UDTPath), Int,
                     (DateCoords, ),x))
 end
 # Define a struct for time coordinates.  Only used as part of CalCoords struct.
@@ -853,7 +873,7 @@ end
 #   From month, day, year
 function CalCoords(m::Number, d::Number, y::Number; cal=0, gy=0, h=0,
     min=0, s=0, ns=0, as=0)
-    y = (ccall(Libdl.dlsym(UDTLib,:createCalCoords), CalCoords,
+    y = (ccall((:createCalCoords,UDTPath), CalCoords,
             (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8,
             UInt32, UInt32, UInt32),gy, y, m, d, h, min, s,
             ns, as, cal))
@@ -868,7 +888,7 @@ end
 #   From year and day of year
 function CalCoords(dayOfYear::Number, y::Number; cal=0, gy=0, h=0,
     min=0, s=0, ns=0, as=0)
-    y = (ccall(Libdl.dlsym(UDTLib,:createCalCoordsFromDayOfYear), CalCoords,
+    y = (ccall((:createCalCoordsFromDayOfYear,UDTPath), CalCoords,
             (Int8, Int32, UInt32, UInt8, UInt8, UInt8, UInt32, UInt32, UInt32),
             gy, y, dayOfYear, h, min, s, ns, as, cal))
     # Check ccInit
@@ -882,7 +902,7 @@ end
 #   From year and weekday rule
 function CalCoords(y::Number, m::Number, w::Number, d::Number; cal=0, gy=0, after=0,
     h=0, min=0, s=0, ns=0, as=0)
-    y = (ccall(Libdl.dlsym(UDTLib,:createCalCoordsFromWeekdayRule), CalCoords,
+    y = (ccall((:createCalCoordsFromWeekdayRule,UDTPath), CalCoords,
             (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32,
             UInt32, UInt32),
             gy, y, m, after, w, d, h, min, s, ns, as, cal))
@@ -897,34 +917,34 @@ end
 # Pretty print CalCoords
 function show(io::IO, z::CalCoords)
     sbuf = Vector{UInt8}(undef,130)
-    buf = ccall(Libdl.dlsym(UDTLib,:asStringCalCoords), Cstring,
+    buf = ccall((:asStringCalCoords,UDTPath), Cstring,
             (CalCoords, Ptr{UInt8}), z, sbuf)
     print(io, unsafe_string(buf))
 end
 # Report errors found during construction of a CalCoords
 function reportUTCConstructionError(io::IO,cc::CalCoords)
     sbuf = Vector{UInt8}(undef,800)
-    buf = ccall(Libdl.dlsym(UDTLib, :reportUTCConstructionError), Cstring,
+    buf = ccall((:reportUTCConstructionError,UDTPath), Cstring,
             (UInt16, Ptr{UInt8}, Int, Int), cc.ccInit , sbuf, 800, 0)
     print(io, unsafe_string(buf),"\n")
 end
 # CalCoords comparison functions
 function ==(x::CalCoords, y::CalCoords)
-  return (ccall(Libdl.dlsym(UDTLib,:isEqualCalCoords), Bool,
+  return (ccall((:isEqualCalCoords,UDTPath), Bool,
                   (CalCoords, CalCoords),x,y))
 end
 function !=(x::CalCoords, y::CalCoords)
     return !(x == y)
 end
 function >(x::CalCoords, y::CalCoords)
-    return (ccall(Libdl.dlsym(UDTLib,:isGreaterCalCoords), Bool,
+    return (ccall((:isGreaterCalCoords,UDTPath), Bool,
                     (CalCoords, CalCoords),x,y))
 end
 function <=(x::CalCoords, y::CalCoords)
     return !(x > y)
 end
 function <(x::CalCoords, y::CalCoords)
-    return (ccall(Libdl.dlsym(UDTLib,:isLessCalCoords), Bool,
+    return (ccall((:isLessCalCoords,UDTPath), Bool,
                     (CalCoords, CalCoords),x,y))
 end
 function >=(x::CalCoords, y::CalCoords)
@@ -933,17 +953,17 @@ end
 # Convert CalCoords between calendars
 #   Convert to a datetime on the UTC Gregorian calendar
 function asGregorian(x::CalCoords)
-    return (ccall(Libdl.dlsym(UDTLib,:convertCalToUTCGregorian), CalCoords,
+    return (ccall((:convertCalToUTCGregorian,UDTPath), CalCoords,
                     (CalCoords, ),x))
 end
 #  Convert to a datetime on the Julian calendar
 function asJulian(x::CalCoords)
-    return (ccall(Libdl.dlsym(UDTLib,:convertCalToJulian), CalCoords,
+    return (ccall((:convertCalToJulian,UDTPath), CalCoords,
                     (CalCoords, ),x))
 end
 # Convert to a datetime on a specified calendar
 function asCalendar(x::CalCoords, y::Number)
-    return (ccall(Libdl.dlsym(UDTLib,:convertCalToCalendar), CalCoords,
+    return (ccall((:convertCalToCalendar,UDTPath), CalCoords,
                     (CalCoords, UInt32),x,y))
 end
 # Define a struct for UncertainFloat64s
@@ -971,7 +991,7 @@ end
 # RelCalCoords constructor
 function RelCalCoords(; gy=0, y=0, m=0, d=0, h=0, min=0, s=0, ns=0, as=0, isneg=false, p=99, u=0,
     eom=LDOM)
-    z = ccall(Libdl.dlsym(UDTLib,:createRelCalCoords), RelCalCoords,
+    z = ccall((:createRelCalCoords,UDTPath), RelCalCoords,
             (UInt8, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt8, Int8, Int8, UInt8),
             gy, y, m, d, h, min, s, ns, as, isneg ? 1 : 0, p, u, eom)
     if z.rccInit == 0x40
@@ -980,7 +1000,7 @@ function RelCalCoords(; gy=0, y=0, m=0, d=0, h=0, min=0, s=0, ns=0, as=0, isneg=
     elseif z.rccInit != 0
         sbuf = Vector{UInt8}(undef,800)
         GC.@preserve sbuf begin
-            buf = ccall(Libdl.dlsym(UDTLib, :reportTAIRelConstructionError), Cstring,
+            buf = ccall((:reportTAIRelConstructionError,UDTPath), Cstring,
                 (UInt8, Ptr{UInt8}, Cint, Cint), z.rccInit, sbuf, 800, 0)
             print(stdout, unsafe_string(buf), "\n")
         end
@@ -992,20 +1012,20 @@ end
 function show(io::IO, z::RelCalCoords)
     sbuf = Vector{UInt8}(undef,130)
     GC.@preserve sbuf begin
-        buf = ccall(Libdl.dlsym(UDTLib,:asStringRelCalCoords), Cstring, (RelCalCoords, Ptr{UInt8}), z, sbuf)
+        buf = ccall((:asStringRelCalCoords,UDTPath), Cstring, (RelCalCoords, Ptr{UInt8}), z, sbuf)
         print(io, beautify(unsafe_string(buf)))
     end
 end
 # Negate RelCalCoords
 function -(x::RelCalCoords)
-    return ccall(Libdl.dlsym(UDTLib,:negateRelCalCoords), RelCalCoords, (RelCalCoords,), x)
+    return ccall((:negateRelCalCoords,UDTPath), RelCalCoords, (RelCalCoords,), x)
 end
 # Report an error or return a valid result.  E.g., January 31st plus 1 month does not exist for EOMError.
 function checkRelCalResult(z::T, init) where T
     if init != 0
         sbuf = Vector{UInt8}(undef,800)
         GC.@preserve sbuf begin
-            buf = ccall(Libdl.dlsym(UDTLib, :reportUTCConstructionError), Cstring,
+            buf = ccall((:reportUTCConstructionError,UDTPath), Cstring,
                 (UInt16, Ptr{UInt8}, Cint, Cint), init, sbuf, 800, 0)
             print(stdout, unsafe_string(buf), "\n")
         end
@@ -1015,17 +1035,17 @@ function checkRelCalResult(z::T, init) where T
 end
 # Add RelCalCoords to CalCoords
 function +(x::CalCoords, y::RelCalCoords)
-    z = ccall(Libdl.dlsym(UDTLib,:addRelCalToCalCoords), CalCoords, (CalCoords, RelCalCoords), x, y)
+    z = ccall((:addRelCalToCalCoords,UDTPath), CalCoords, (CalCoords, RelCalCoords), x, y)
     return checkRelCalResult(z, z.ccInit)
 end
 # Subtract CalCoords.  The result is the RelCalCoords to add to y to obtain x.
 function -(x::CalCoords, y::CalCoords)
-    return ccall(Libdl.dlsym(UDTLib,:diffCalCoords), RelCalCoords, (CalCoords, CalCoords), x, y)
+    return ccall((:diffCalCoords,UDTPath), RelCalCoords, (CalCoords, CalCoords), x, y)
 end
 # Add RelCalCoords to UTCDatetime
 #    Set futureAdjust to 1
 function +(x::UTCDatetime, y::RelCalCoords)
-    z = ccall(Libdl.dlsym(UDTLib,:addRelCalToUTCDatetime), UTCDatetime, (UTCDatetime, RelCalCoords, UInt8), x, y, 1)
+    z = ccall((:addRelCalToUTCDatetime,UDTPath), UTCDatetime, (UTCDatetime, RelCalCoords, UInt8), x, y, 1)
     return checkRelCalResult(z, z.taiInit)
 end
 # Add in the opposite order
@@ -1058,7 +1078,7 @@ an offset via an invalid operation
 end
 # UTCOffset constructor
 function UTCOffset(; isneg = 0, d = 0, h = 0, m = 0, s = 0, hnd = 0, typ = "u-s")
-    y = (ccall(Libdl.dlsym(LocLib,:createUTCOffset), UTCOffset,
+    y = (ccall((:createUTCOffset,LocPath), UTCOffset,
             (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, Cstring),isneg, d, h, m, s, hnd, typ))
     # Check dateInit
     if y.uOffInit != 0
@@ -1070,34 +1090,34 @@ function UTCOffset(; isneg = 0, d = 0, h = 0, m = 0, s = 0, hnd = 0, typ = "u-s"
 end
 # Pretty print UTCOffset
 function show(io::IO, z::UTCOffset)
-    buf = ccall(Libdl.dlsym(LocLib,:asStringUTCOffset), Cstring,
+    buf = ccall((:asStringUTCOffset,LocPath), Cstring,
             (UTCOffset,), z)
     print(io, unsafe_string(buf))
 end
 # Report errors found during construction of a UTCOffset
 function reportUTCOffsetConstructionError(io::IO,off::UTCOffset)
     sbuf = Vector{UInt8}(undef,800)
-    buf = ccall(Libdl.dlsym(LocLib, :reportUTCOffsetConstructionError), Cstring,
+    buf = ccall((:reportUTCOffsetConstructionError,LocPath), Cstring,
             (UInt16, Ptr{UInt8}, Int, Int), off.uOffInit , sbuf, 800, 0)
     print(io, unsafe_string(buf),"\n")
 end
 # UTCOffset comparison functions
 function ==(x::UTCOffset, y::UTCOffset)
-  return (ccall(Libdl.dlsym(LocLib,:isEqualUTCOffsets), Bool,
+  return (ccall((:isEqualUTCOffsets,LocPath), Bool,
                   (UTCOffset, UTCOffset),x,y))
 end
 function !=(x::UTCOffset, y::UTCOffset)
     return !(x == y)
 end
 function >(x::UTCOffset, y::UTCOffset)
-    return (ccall(Libdl.dlsym(LocLib,:isGreaterUTCOffsets), Bool,
+    return (ccall((:isGreaterUTCOffsets,LocPath), Bool,
                     (UTCOffset, UTCOffset),x,y))
 end
 function <=(x::UTCOffset, y::UTCOffset)
     return !(x > y)
 end
 function <(x::UTCOffset, y::UTCOffset)
-    return (ccall(Libdl.dlsym(LocLib,:isLessUTCOffsets), Bool,
+    return (ccall((:isLessUTCOffsets,LocPath), Bool,
                     (UTCOffset, UTCOffset),x,y))
 end
 function >=(x::UTCOffset, y::UTCOffset)
@@ -1105,17 +1125,17 @@ function >=(x::UTCOffset, y::UTCOffset)
 end
 # Negate UTCOffset
 function -(x::UTCOffset)
-  return (ccall(Libdl.dlsym(LocLib,:negateUTCOffset), UTCOffset,
+  return (ccall((:negateUTCOffset,LocPath), UTCOffset,
                   (UTCOffset, ),x))
 end
 # Absolute value of a UTCOffset
 function abs(x::UTCOffset)
-  return (ccall(Libdl.dlsym(LocLib,:absValueUTCOffset), UTCOffset,
+  return (ccall((:absValueUTCOffset,LocPath), UTCOffset,
                   (UTCOffset, ),x))
 end
 # Add 2 UTCOffsets
 function +(x::UTCOffset, y::UTCOffset)
-    z = ccall(Libdl.dlsym(LocLib, :addUTCOffsets), UTCOffset,
+    z = ccall((:addUTCOffsets,LocPath), UTCOffset,
                     (UTCOffset, UTCOffset),x,y)
     # Check for invalid operation
     if z.uOffInit != 0
@@ -1127,7 +1147,7 @@ function +(x::UTCOffset, y::UTCOffset)
 end
 # Subtract 2 UTCOffsets
 function -(x::UTCOffset, y::UTCOffset)
-    z = ccall(Libdl.dlsym(LocLib, :subtractUTCOffsets), UTCOffset,
+    z = ccall((:subtractUTCOffsets,LocPath), UTCOffset,
                     (UTCOffset, UTCOffset),x,y)
     # Check for invalid operation
     if z.uOffInit != 0
@@ -1139,7 +1159,7 @@ function -(x::UTCOffset, y::UTCOffset)
 end
 # Offset a CalCoords by a UTCOffset
 function +(x::CalCoords, y::UTCOffset)
-    z = ccall(Libdl.dlsym(LocLib, :offsetCalCoords), CalCoords,
+    z = ccall((:offsetCalCoords,LocPath), CalCoords,
                     (CalCoords, UTCOffset),x,y)
     # Check for invalid operation
     if z.ccInit != 0
@@ -1217,7 +1237,7 @@ end
 function showDatetime(m::Number, d::Number, y::Number; cal=0, gy=0, h=0,
     min=0, s=0, ns=0, as=0, f='w', p=99, u=0, tz="", bora=2)
     sbuf = Vector{UInt8}(undef,130)
-    buf = ccall(Libdl.dlsym(UDTLib,:asStringDatetime), Cstring,
+    buf = ccall((:asStringDatetime,UDTPath), Cstring,
             (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8,
             UInt32, UInt32, UInt32, UInt8, Int8, Int8, Cstring,
             UInt8, Ptr{UInt8}),
@@ -1312,7 +1332,7 @@ end
 #   From month, day, year
 function LocalCalCoordsDT(m::Number, d::Number, y::Number, tz::String, f::Number; cal=0, gy=0, h=0,
     min=0, s=0, ns=0, as=0, ba=0, fa=2)
-    y = (ccall(Libdl.dlsym(LocLib,:createLocalCalCoordsDT), LocalCalCoordsDT,
+    y = (ccall((:createLocalCalCoordsDT,LocPath), LocalCalCoordsDT,
             (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8,
             UInt32, UInt32, UInt32, Ptr{UInt8}, UInt8, UInt8, UInt8),gy, y, m, d, h, min, s,
             ns, as, cal, tz, f, ba, fa))
@@ -1327,51 +1347,51 @@ end
 # Pretty print LocalCalCoordsDT
 function show(io::IO, z::LocalCalCoordsDT)
     sbuf = Vector{UInt8}(undef,130)
-    buf = ccall(Libdl.dlsym(LocLib,:asStringLocalCalCoordsDT), Cstring,
+    buf = ccall((:asStringLocalCalCoordsDT,LocPath), Cstring,
             (LocalCalCoordsDT, Ptr{UInt8}), z, sbuf)
     print(io, beautify(unsafe_string(buf)))
 end
 # Report errors found during construction of a LocalCalCoordsDT
 function reportLCCConstructionError(io::IO,lcc::LocalCalCoordsDT)
     sbuf = Vector{UInt8}(undef,800)
-    buf = ccall(Libdl.dlsym(UDTLib, :reportUTCConstructionError), Cstring,
+    buf = ccall((:reportUTCConstructionError,UDTPath), Cstring,
             (UInt16, Ptr{UInt8}, Int, Int), lcc.lccInit, sbuf, 800, 0)
     print(io, unsafe_string(buf),"\n")
 end
 # LocalCalCoordsDT comparison functions
 function ==(x::LocalCalCoordsDT, y::LocalCalCoordsDT)
-  return (ccall(Libdl.dlsym(LocLib,:isEqualLocalCalCoordsDT), Bool,
+  return (ccall((:isEqualLocalCalCoordsDT,LocPath), Bool,
                   (LocalCalCoordsDT, LocalCalCoordsDT),x,y))
 end
 function !=(x::LocalCalCoordsDT, y::LocalCalCoordsDT)
-  return (ccall(Libdl.dlsym(LocLib,:isNotEqualLocalCalCoordsDT), Bool,
+  return (ccall((:isNotEqualLocalCalCoordsDT,LocPath), Bool,
                   (LocalCalCoordsDT, LocalCalCoordsDT),x,y))
 end
 function >(x::LocalCalCoordsDT, y::LocalCalCoordsDT)
-  return (ccall(Libdl.dlsym(LocLib,:isGreaterLocalCalCoordsDT), Bool,
+  return (ccall((:isGreaterLocalCalCoordsDT,LocPath), Bool,
                   (LocalCalCoordsDT, LocalCalCoordsDT),x,y))
 end
 function <=(x::LocalCalCoordsDT, y::LocalCalCoordsDT)
-  return (ccall(Libdl.dlsym(LocLib,:isLessOrEqualLocalCalCoordsDT), Bool,
+  return (ccall((:isLessOrEqualLocalCalCoordsDT,LocPath), Bool,
                   (LocalCalCoordsDT, LocalCalCoordsDT),x,y))
 end
 function <(x::LocalCalCoordsDT, y::LocalCalCoordsDT)
-  return (ccall(Libdl.dlsym(LocLib,:isLessLocalCalCoordsDT), Bool,
+  return (ccall((:isLessLocalCalCoordsDT,LocPath), Bool,
                   (LocalCalCoordsDT, LocalCalCoordsDT),x,y))
 end
 function >=(x::LocalCalCoordsDT, y::LocalCalCoordsDT)
-  return (ccall(Libdl.dlsym(LocLib,:isGreaterOrEqualLocalCalCoordsDT), Bool,
+  return (ccall((:isGreaterOrEqualLocalCalCoordsDT,LocPath), Bool,
                   (LocalCalCoordsDT, LocalCalCoordsDT),x,y))
 end
 # Difference between 2 LocalCalCoordsDTs
 function -(x::LocalCalCoordsDT, y::LocalCalCoordsDT)
-    return (ccall(Libdl.dlsym(LocLib,:diffLocalCalCoordsDTs), TAIRelDatetime,
+    return (ccall((:diffLocalCalCoordsDTs,LocPath), TAIRelDatetime,
                     (LocalCalCoordsDT, LocalCalCoordsDT),x,y))
 end
 # Add TAIRelDatetime to LocalCalCoordsDT
 #    Set futureAdjust to 1
 function +(x::LocalCalCoordsDT, y::TAIRelDatetime)
-    return (ccall(Libdl.dlsym(LocLib, :addRelToLocalCalCoordsDT), LocalCalCoordsDT,
+    return (ccall((:addRelToLocalCalCoordsDT,LocPath), LocalCalCoordsDT,
                     (LocalCalCoordsDT, TAIRelDatetime, UInt8),x,y,1))
 end
 # Add LocalCalCoordsDT to TAIRelDatetime
@@ -1381,13 +1401,13 @@ end
 # Subtract TAIRelDatetime from LocalCalCoordsDT
 #    Set futureAdjust to 1
 function -(x::LocalCalCoordsDT, y::TAIRelDatetime)
-    return (ccall(Libdl.dlsym(LocLib, :subtractRelFromLocalCalCoordsDT), LocalCalCoordsDT,
+    return (ccall((:subtractRelFromLocalCalCoordsDT,LocPath), LocalCalCoordsDT,
                     (LocalCalCoordsDT, TAIRelDatetime, UInt8),x,y,1))
 end
 # Add RelCalCoords to LocalCalCoordsDT, or subtract it
 #    Set futureAdjust to 1
 function +(x::LocalCalCoordsDT, y::RelCalCoords)
-    z = ccall(Libdl.dlsym(LocLib,:addRelCalToLocalCalCoordsDT), LocalCalCoordsDT, (LocalCalCoordsDT, RelCalCoords, UInt8), x, y, 1)
+    z = ccall((:addRelCalToLocalCalCoordsDT,LocPath), LocalCalCoordsDT, (LocalCalCoordsDT, RelCalCoords, UInt8), x, y, 1)
     return checkRelCalResult(z, z.lccInit)
 end
 +(x::RelCalCoords, y::LocalCalCoordsDT) = y + x
@@ -1396,7 +1416,7 @@ end
 function translateToUniversal(z::LocalCalCoordsDT)
 #    tzIndex = Ref{Cuint}(0)
 #    perIndex = Ref{Cuchar}(0)
-    y = ccall(Libdl.dlsym(LocLib, :translateToUniversal), LocalCalCoordsDT,
+    y = ccall((:translateToUniversal,LocPath), LocalCalCoordsDT,
 #    (LocalCalCoordsDT, Ref{Cuint}, Ref{Cuchar}), z, tzIndex, perIndex)
     (LocalCalCoordsDT,), z)
 #    print(tzIndex[], " ", perIndex[])
@@ -1414,7 +1434,7 @@ function translateFromUniversal(z::LocalCalCoordsDT, tz::String, f::Number)
 #    perIndex = Ref{Cuchar}(0)
     ctz = Cstring
     ctz = tz
-    y = ccall(Libdl.dlsym(LocLib, :translateFromUniversal), LocalCalCoordsDT,
+    y = ccall((:translateFromUniversal,LocPath), LocalCalCoordsDT,
 #    (LocalCalCoordsDT, Cstring, UInt8, Ref{Cuint}, Ref{Cuchar}), z, tz, f, tzIndex, perIndex)
     (LocalCalCoordsDT, Cstring, UInt8), z, tz, f)
 #    print(tzIndex[], " ", perIndex[])
@@ -1444,7 +1464,7 @@ function translate(z::LocalCalCoordsDT; tz="", f=3)
     if f == 3
         f = z.frame
     end
-    y = ccall(Libdl.dlsym(LocLib, :translateLocalCalCoordsDT), LocalCalCoordsDT,
+    y = ccall((:translateLocalCalCoordsDT,LocPath), LocalCalCoordsDT,
     (LocalCalCoordsDT, Cstring, UInt8), z, tz, f)
     # Check lccInit
     if y.lccInit != 0
@@ -1456,12 +1476,12 @@ function translate(z::LocalCalCoordsDT; tz="", f=3)
 end
 #
 function julianUntil(cal::Number, tz::Number, f::Number)
-    return ccall(Libdl.dlsym(LocLib, :julianUntilCoords), LocalCalCoordsDT,
+    return ccall((:julianUntilCoords,LocPath), LocalCalCoordsDT,
     (UInt32, UInt32, UInt8), cal, tz, f)
 end
 #
 function gregorianFrom(cal::Number, tz::Number, f::Number)
-    return ccall(Libdl.dlsym(LocLib, :gregorianFromCoords), LocalCalCoordsDT,
+    return ccall((:gregorianFromCoords,LocPath), LocalCalCoordsDT,
     (UInt32, UInt32, UInt8), cal, tz, f)
 end
 # A LocalDatetime is a compact local date and time, including a time zone, precision, uncertainty and ticks
@@ -1487,7 +1507,7 @@ function checkLocalDatetime(z::LocalDatetime)
     if z.ldtInit != 0
         sbuf = Vector{UInt8}(undef,800)
         GC.@preserve sbuf begin
-            buf = ccall(Libdl.dlsym(UDTLib, :reportUTCConstructionError), Cstring,
+            buf = ccall((:reportUTCConstructionError,UDTPath), Cstring,
                 (UInt16, Ptr{UInt8}, Int, Int), z.ldtInit, sbuf, 800, 0)
             print(stdout, unsafe_string(buf), "\n")
         end
@@ -1499,46 +1519,46 @@ end
 #   From month, day, year.  The frame is wall time, unless specified.
 function LocalDatetime(m::Number, d::Number, y::Number, tz::String, f::Number=2; cal=0, gy=0, h=0,
     min=0, s=0, ns=0, as=0, p=99, u=0, ba=0, fa=1)
-    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib,:createLocalDatetime), LocalDatetime,
+    return checkLocalDatetime(ccall((:createLocalDatetime,LocPath), LocalDatetime,
             (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8,
             UInt32, Cstring, UInt8, UInt8, UInt8), gy, y, m, d, h, min, s, ns, as, p, u,
             cal, tz, f, ba, fa))
 end
 #   From a UTCDatetime
 function LocalDatetime(x::UTCDatetime, tz::String, f::Number=2; cal=0, fa=1)
-    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib,:createLocalDatetimeFromUTCDatetime), LocalDatetime,
+    return checkLocalDatetime(ccall((:createLocalDatetimeFromUTCDatetime,LocPath), LocalDatetime,
             (UTCDatetime, Cstring, UInt8, UInt32, UInt8), x, tz, f, cal, fa))
 end
 #   From a LocalCalCoordsDT
 function LocalDatetime(x::LocalCalCoordsDT; p=99, u=0)
-    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib,:createLocalDatetimeFromLocalCalCoordsDT), LocalDatetime,
+    return checkLocalDatetime(ccall((:createLocalDatetimeFromLocalCalCoordsDT,LocPath), LocalDatetime,
             (LocalCalCoordsDT, Int8, Int8), x, p, u))
 end
 # Convert a LocalDatetime to other types
 function UTCDatetime(x::LocalDatetime)
-    return ccall(Libdl.dlsym(LocLib,:createUTCDatetimeFromLocalDatetime), UTCDatetime, (LocalDatetime,), x)
+    return ccall((:createUTCDatetimeFromLocalDatetime,LocPath), UTCDatetime, (LocalDatetime,), x)
 end
 function LocalCalCoordsDT(x::LocalDatetime)
-    return ccall(Libdl.dlsym(LocLib,:createLocalCalCoordsDTFromLocalDatetime), LocalCalCoordsDT, (LocalDatetime,), x)
+    return ccall((:createLocalCalCoordsDTFromLocalDatetime,LocPath), LocalCalCoordsDT, (LocalDatetime,), x)
 end
 # Pretty print LocalDatetime
 function show(io::IO, z::LocalDatetime)
     sbuf = Vector{UInt8}(undef,130)
     GC.@preserve sbuf begin
-        buf = ccall(Libdl.dlsym(LocLib,:asStringLocalDatetime), Cstring, (LocalDatetime, Ptr{UInt8}), z, sbuf)
+        buf = ccall((:asStringLocalDatetime,LocPath), Cstring, (LocalDatetime, Ptr{UInt8}), z, sbuf)
         print(io, beautify(unsafe_string(buf)))
     end
 end
 # Name of the time zone of a LocalDatetime
 function timeZoneName(z::LocalDatetime)
-    return unsafe_string(ccall(Libdl.dlsym(LocLib,:getLDTTimeZoneName), Cstring, (LocalDatetime,), z))
+    return unsafe_string(ccall((:getLDTTimeZoneName,LocPath), Cstring, (LocalDatetime,), z))
 end
 # Get nanoseconds and attoseconds from a LocalDatetime
 function getNano(z::LocalDatetime)
-    return ccall(Libdl.dlsym(LocLib, :getLDTNanoSecond), UInt32, (LocalDatetime,), z)
+    return ccall((:getLDTNanoSecond,LocPath), UInt32, (LocalDatetime,), z)
 end
 function getAtto(z::LocalDatetime)
-    return ccall(Libdl.dlsym(LocLib, :getLDTAttosecond), UInt32, (LocalDatetime,), z)
+    return ccall((:getLDTAttosecond,LocPath), UInt32, (LocalDatetime,), z)
 end
 # Translate a LocalDatetime to a specified time zone and frame of reference
 #   If either is not specified, it is unchanged
@@ -1549,105 +1569,105 @@ function translate(z::LocalDatetime; tz="", f=3)
     if f == 3
         f = (z.tzFields >> 16) & 3
     end
-    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib, :translateLocalDatetime), LocalDatetime,
+    return checkLocalDatetime(ccall((:translateLocalDatetime,LocPath), LocalDatetime,
             (LocalDatetime, Cstring, UInt8), z, tz, f))
 end
 # Adjust a LocalDatetime that was saved before leap seconds were added or the time zones were changed
 #   If it was created with fa=1, the local time is preserved.  If fa=2, the instant is preserved.
 function adjust(z::LocalDatetime)
-    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib, :adjustLocalDatetime), LocalDatetime, (LocalDatetime,), z))
+    return checkLocalDatetime(ccall((:adjustLocalDatetime,LocPath), LocalDatetime, (LocalDatetime,), z))
 end
 # LocalDatetime comparison functions.  The meanings are the same as for UTCDatetimes.
 #   These compare instants in time, so the time zones can be different.
 function ==(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:mustEqualLocalDatetimes), Cint,
+    return (ccall((:mustEqualLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function !=(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:mayNotEqualLocalDatetimes), Cint,
+    return (ccall((:mayNotEqualLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function ==′(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:isEqualMidpointLocalDatetimes), Cint,
+    return (ccall((:isEqualMidpointLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function !=′(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:isNotEqualMidpointLocalDatetimes), Cint,
+    return (ccall((:isNotEqualMidpointLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function ==″(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:canEqualLocalDatetimes), Cint,
+    return (ccall((:canEqualLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function !=″(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:cannotEqualLocalDatetimes), Cint,
+    return (ccall((:cannotEqualLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function ==‴(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:isEqualRangeLocalDatetimes), Cint,
+    return (ccall((:isEqualRangeLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function !=‴(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:isNotEqualRangeLocalDatetimes), Cint,
+    return (ccall((:isNotEqualRangeLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function >(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:mustBeGreaterLocalDatetimes), Cint,
+    return (ccall((:mustBeGreaterLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function >′(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:isGreaterMidpointLocalDatetimes), Cint,
+    return (ccall((:isGreaterMidpointLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function >″(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:canBeGreaterLocalDatetimes), Cint,
+    return (ccall((:canBeGreaterLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function <(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:mustBeLessLocalDatetimes), Cint,
+    return (ccall((:mustBeLessLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function <′(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:isLessMidpointLocalDatetimes), Cint,
+    return (ccall((:isLessMidpointLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function <″(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:canBeLessLocalDatetimes), Cint,
+    return (ccall((:canBeLessLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function >=(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:mustBeGreaterOrEqualLocalDatetimes), Cint,
+    return (ccall((:mustBeGreaterOrEqualLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function >=′(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:isGreaterOrEqualMidpointLocalDatetimes), Cint,
+    return (ccall((:isGreaterOrEqualMidpointLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function >=″(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:mayBeGreaterOrEqualLocalDatetimes), Cint,
+    return (ccall((:mayBeGreaterOrEqualLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function <=(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:mustBeLessOrEqualLocalDatetimes), Cint,
+    return (ccall((:mustBeLessOrEqualLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function <=′(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:isLessOrEqualMidpointLocalDatetimes), Cint,
+    return (ccall((:isLessOrEqualMidpointLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 function <=″(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:mayBeLessOrEqualLocalDatetimes), Cint,
+    return (ccall((:mayBeLessOrEqualLocalDatetimes,LocPath), Cint,
                     (LocalDatetime, LocalDatetime),x,y)) != 0
 end
 # Difference between 2 LocalDatetimes
 function -(x::LocalDatetime, y::LocalDatetime)
-    return (ccall(Libdl.dlsym(LocLib,:diffLocalDatetimes), TAIRelDatetime,
+    return (ccall((:diffLocalDatetimes,LocPath), TAIRelDatetime,
                     (LocalDatetime, LocalDatetime),x,y))
 end
 # Add TAIRelDatetime to LocalDatetime
 #    Set futureAdjust to 1
 function +(x::LocalDatetime, y::TAIRelDatetime)
-    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib, :addRelToLocalDatetime), LocalDatetime,
+    return checkLocalDatetime(ccall((:addRelToLocalDatetime,LocPath), LocalDatetime,
                     (LocalDatetime, TAIRelDatetime, UInt8),x,y,1))
 end
 # Add LocalDatetime to TAIRelDatetime
@@ -1657,13 +1677,13 @@ end
 # Subtract TAIRelDatetime from LocalDatetime
 #    Set futureAdjust to 1
 function -(x::LocalDatetime, y::TAIRelDatetime)
-    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib, :subtractRelFromLocalDatetime), LocalDatetime,
+    return checkLocalDatetime(ccall((:subtractRelFromLocalDatetime,LocPath), LocalDatetime,
                     (LocalDatetime, TAIRelDatetime, UInt8),x,y,1))
 end
 # Add RelCalCoords to LocalDatetime, or subtract it.  The time of day is kept when the clocks change.
 #    Set futureAdjust to 1
 function +(x::LocalDatetime, y::RelCalCoords)
-    return checkLocalDatetime(ccall(Libdl.dlsym(LocLib,:addRelCalToLocalDatetime), LocalDatetime,
+    return checkLocalDatetime(ccall((:addRelCalToLocalDatetime,LocPath), LocalDatetime,
             (LocalDatetime, RelCalCoords, UInt8), x, y, 1))
 end
 +(x::RelCalCoords, y::LocalDatetime) = y + x

@@ -200,7 +200,7 @@ Checked with 240,000 times, half close to the jumps: all were within 1 attosecon
 
 - **5.13 (fixed: declarations removed)** `isEqualUTCDatetimes`, `isGreaterUTCDatetimes` and four similar functions are still declared (`UltimateDatetime.h:1089-1094`) but now commented out, so C code that calls them will not link. Use the `...Midpoint...` versions, which do the same comparison (from reading).
 - **5.14 (fixed: `offsetCalCoords` added, `Base.abs` imported)** `UltimateDT.jl:1049` calls `offsetCalCoords`, which the DLL does not export, so `CalCoords + UTCOffset` fails (confirmed). It is the only missing function. `abs(UTCOffset)` also fails, because the module does not import `Base.abs` (confirmed).
-- **5.15 (fixed)** Julia files had hard-coded paths. `UltimateDT.jl` now looks for the libraries in its own project folder first: `x64/Debug` on Windows, `build` on Linux and macOS. The demo loads the `UltimateDT.jl` beside it, except for the "- Saved" copy. The code still depends on the `Nullables` package, and there is no `Project.toml`.
+- **5.15 (fixed)** Julia files had hard-coded paths. `UltimateDT.jl` now looks for the libraries in its own project folder first: on Windows, `x64/Release`, or `x64/Debug` if it is newer or the only one; on Linux and macOS, `build`. The demo loads the `UltimateDT.jl` beside it, except for the "- Saved" copy. The code still depends on the `Nullables` package, and there is no `Project.toml`.
 - **5.16 (fixed)** The Linux and macOS build did not compile: `__attribute__` was misspelled in an invalid declaration, and `strcpy_s` and `strnlen_s` only exist on Windows. There was also no build file for Linux.
 - **5.17 (fixed)** The Visual Studio solution maps the x64 **Release** configuration to **Debug**, so a Release build produces Debug DLLs (from reading).
 
@@ -210,7 +210,7 @@ Open `Ultimate Datetime.sln` in Visual Studio, or run:
 
     msbuild "Ultimate Datetime.sln" -p:Configuration=Debug -p:Platform=x64
 
-The projects use whichever Visual Studio compiler and Windows 10/11 SDK is installed; tested with Visual Studio 2022. Debug goes to `x64/Debug`, which is where `UltimateDT.jl` looks, and Release goes to `x64/Release`. Choosing Win32 also builds x64, as Julia needs 64-bit DLLs.
+The projects use whichever Visual Studio compiler and Windows 10/11 SDK is installed; tested with Visual Studio 2022. Debug goes to `x64/Debug` and Release to `x64/Release`. `UltimateDT.jl` uses Release, which is 4 to 9 times faster for time zones, unless Debug is newer. Choosing Win32 also builds x64, as Julia needs 64-bit DLLs.
 
 A failed check in a Debug build shows a dialog box and waits, which can look like a hang when run from a script.
 
@@ -236,6 +236,29 @@ Run with Julia 1.13.6 on a scratch copy whose DLL paths pointed at freshly built
 | JuliaCon 2019 demo | Runs, two wrong outputs | Runs, both correct |
 
 The inline tests also passed in 5 runs with both patches together. A failing test set stops the rest of the script, so these runs used a small runner that continues.
+
+### Speed
+
+Time per operation on an Intel i7-11700, optimized build, for dates from 1975 to 2034 (`assets/benchmark.c`):
+
+| Operation | Time |
+|---|---|
+| Compare two `UTCDatetime` midpoints | 8 ns |
+| Create a `UTCDatetime`, or convert from ticks | 100-150 ns |
+| Compare with uncertainty | 170-200 ns |
+| Create or translate a `LocalDatetime` | 0.25-0.45 us (was 35-70 us) |
+| Add 1 month to a `LocalDatetime` | 0.8 us (was 110-120 us) |
+
+Calling from Julia adds about 10 ns (`assets/benchmark.jl`). `UltimateDT.jl` uses `ccall((:name, UDTPath), ...)`, which finds each function once. `UDTPath` and `LocPath` must stay constants. Looking the functions up with `Libdl.dlsym` in every call, as it did before, added 100-200 ns.
+
+Time zones use three tables in `LocalDatetime.c`:
+- `TimeZoneHash` finds a zone by name. It is built when the library loads.
+- `ConvertedCoords` holds the start and end of every period in standard and universal time. It is built when the library loads.
+- `SavedSegmentLists` holds the daylight saving segments of a zone for a year, from 1900 to 2099. Each is computed the first time it is needed, in all 3 frames of reference, then kept. Threads can share it, as entries are added atomically and never changed. A zone needs roughly 200 KB for 100 years.
+
+The period and segment searches compare dates with `isBeforeCoords`, which requires both to be on the Gregorian calendar and in the same zone and frame. Use `isLessLDTLCC` anywhere else.
+
+`compare_time_zone_versions.c` writes results that must not change between two builds. It gave the same output before and after each step of this work for 3,960,000 cases in all 440 zones. `check_time_zone_threads.c` found no differences with 16 threads.
 
 ### Linux and macOS
 
@@ -382,4 +405,4 @@ The 32-bit tick build was not tried, and nothing was run on macOS. Formatting, u
 - `architecture.mmd`, `local-to-ticks.mmd`: diagram sources
 - `suggested-fixes.patch`: fixes 5.1 to 5.4 and the dormant sign bug; apply with `git apply`
 - `julia-calendar-type.patch`: fix for 5.0; apply with `git apply`
-- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`, `check_adjust_utc_save.c`, `check_adjust_utc_load.c`, `check_adjust_utc_expected.py`, `check_relcal.c`, `check_relcal_expected.py`, `check_relcal_datetimes.c`, `check_early_utc.c`, `check_early_utc_expected.py`, `check_early_atomic.c`, `check_early_atomic_expected.py`, `check_far_calendars.c`: the checks above. For each set of three `adjust` checks, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries
+- `check_ticks_roundtrip.c`, `check_julian_gregorian.c`, `check_2019_features.c`, `check_local_comparisons.c`, `check_calendar_changeovers.c`, `check_country_calendars.c`, `check_zone_offsets.c`, `check_zone_gaps.c`, `check_local_datetime.c`, `check_local_datetime_math.c`, `check_adjust_save.c`, `check_adjust_load.c`, `check_adjust_expected.py`, `check_adjust_utc_save.c`, `check_adjust_utc_load.c`, `check_adjust_utc_expected.py`, `check_relcal.c`, `check_relcal_expected.py`, `check_relcal_datetimes.c`, `check_early_utc.c`, `check_early_utc_expected.py`, `check_early_atomic.c`, `check_early_atomic_expected.py`, `check_far_calendars.c`, `compare_time_zone_versions.c`, `check_time_zone_threads.c`, `benchmark.c`, `benchmark.jl`: the checks above. For each set of three `adjust` checks, build the first with the current library and the second with a changed copy. Compile from the repository root and link the first two libraries

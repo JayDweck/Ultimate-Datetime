@@ -394,6 +394,8 @@ const char * asStringUTCOffset(UTCOffset utc)
 	return buffer;
 }
 
+static uint32_t findTimeZone(const char timezone[]);
+
 LocalCalCoords createLocalCalCoords(int8_t gigayear, int32_t year, uint8_t month,
 	uint8_t dayOfMonth, uint8_t hour, uint8_t minute,
 	uint8_t second, uint32_t nanosecond, uint32_t attosecond,
@@ -413,7 +415,7 @@ LocalCalCoords createLocalCalCoordsFromCalCoords(CalCoords cc, const char timezo
 {
 	// Create a LocalCalCoords from a CalCoords and time zone elements
 	LocalCalCoords lcc;
-	uint32_t i, j;
+	uint32_t i;
 
 	//  Load the cc portion, but do not assume it was initialized correctly
 	lcc.cc = cc;
@@ -430,20 +432,9 @@ LocalCalCoords createLocalCalCoordsFromCalCoords(CalCoords cc, const char timezo
 	}
 	else
 	{
-		for (i = 0; i < numTimeZones; i++)
-		{
-			for (j = 0; j < maxNamesPerTimeZone; j++)
-			{
-				if (strncmp(timezone, TimeZones[i][j], maxTZNameLength) == 0)
-				{
-					// Time zone is valid
-					// Load the time zone name instead of the link to speed searches
-					strcpy_s(lcc.timezone, sizeof(lcc.timezone), TimeZones[i][0]);
-					goto end;
-				}
-			}
-		}
-		end:
+		i = findTimeZone(timezone);
+		// If the time zone is valid, load its name instead of the link
+		if (i < numTimeZones) strcpy_s(lcc.timezone, sizeof(lcc.timezone), TimeZones[i][0]);
 		// Check whether a match was found
 		if (i == numTimeZones)
 		{
@@ -512,7 +503,7 @@ LocalCalCoordsDT createLocalCalCoordsDTFromCalCoords(CalCoords cc, const char ti
 	// Create a LocalCalCoordsDT from a CalCoords and time zone elements
 	LocalCalCoordsDT lcc, lccU;
 	UTCOffset off;
-	uint32_t i, j;
+	uint32_t i;
 
 	//  Load the cc portion, but do not assume it was initialized correctly
 	lcc.cc = cc;
@@ -530,20 +521,9 @@ LocalCalCoordsDT createLocalCalCoordsDTFromCalCoords(CalCoords cc, const char ti
 	}
 	else
 	{
-		for (i = 0; i < numTimeZones; i++)
-		{
-			for (j = 0; j < maxNamesPerTimeZone; j++)
-			{
-				if (strncmp(timezone, TimeZones[i][j], maxTZNameLength) == 0)
-				{
-					// Time zone is valid
-					// Load the time zone name instead of the link to speed searches
-					strcpy_s(lcc.timezone, sizeof(lcc.timezone), TimeZones[i][0]);
-					goto end;
-				}
-			}
-		}
-	end:
+		i = findTimeZone(timezone);
+		// If the time zone is valid, load its name instead of the link
+		if (i < numTimeZones) strcpy_s(lcc.timezone, sizeof(lcc.timezone), TimeZones[i][0]);
 		// Check whether a match was found
 		if (i == numTimeZones)
 		{
@@ -648,7 +628,7 @@ LocalCalCoordsDT createLocalCalCoordsDTFromUTCDatetime(UTCDatetime utc, const ch
 {
 	// Create a LocalCalCoordsDT from a UTCDatetime, time zone elements and calendar
 	LocalCalCoordsDT lcc = { 0 }, lccU;
-	uint32_t i, j;
+	uint32_t i;
 	uint8_t frameInt;
 
 	//  Load the cc portion, but do not assume it was initialized correctly
@@ -670,20 +650,9 @@ LocalCalCoordsDT createLocalCalCoordsDTFromUTCDatetime(UTCDatetime utc, const ch
 	}
 	else
 	{
-		for (i = 0; i < numTimeZones; i++)
-		{
-			for (j = 0; j < maxNamesPerTimeZone; j++)
-			{
-				if (strncmp(timezone, TimeZones[i][j], maxTZNameLength) == 0)
-				{
-					// Time zone is valid
-					// Load the time zone name instead of the link to speed searches
-					strcpy_s(lcc.timezone, sizeof(lcc.timezone), TimeZones[i][0]);
-					goto end;
-				}
-			}
-		}
-	end:
+		i = findTimeZone(timezone);
+		// If the time zone is valid, load its name instead of the link
+		if (i < numTimeZones) strcpy_s(lcc.timezone, sizeof(lcc.timezone), TimeZones[i][0]);
 		// Check whether a match was found
 		if (i == numTimeZones)
 		{
@@ -2970,6 +2939,198 @@ int isLessOrEqualLDTLCC(LocalCalCoordsDT lcc1, LocalCalCoords lcc2)
 	return !isGreaterLDTLCC(lcc1, lcc2);
 }
 
+// Tables to speed up the time zone functions.  They are built when the library is loaded.
+#define timeZoneHashSize 2048 // Must be a power of 2, and much larger than the number of time zones and links
+static uint16_t TimeZoneHash[timeZoneHashSize]; // 1 + index of the time zone * maxNamesPerTimeZone + index of the name
+// The from and until coordinates of every period in standard and universal frames of reference
+static LocalCalCoords * ConvertedCoords = NULL;
+static uint32_t FirstConvertedCoords[numTimeZones]; // Index of the first of these for each time zone
+
+static uint32_t hashTimeZoneName(const char timezone[])
+{
+	uint32_t hash = 2166136261u, i;
+	for (i = 0; i < maxTZNameLength && timezone[i] != '\0'; i++) hash = (hash ^ (uint8_t)timezone[i]) * 16777619u;
+	return (hash ^ (hash >> 16)) & (timeZoneHashSize - 1);
+}
+
+static uint32_t findTimeZone(const char timezone[])
+{
+	// Return the index of the time zone with a specified name or link, or numTimeZones if there is none
+	uint32_t slot = hashTimeZoneName(timezone), entry;
+	while (TimeZoneHash[slot] != 0)
+	{
+		entry = TimeZoneHash[slot] - 1u;
+		if (strncmp(timezone, TimeZones[entry / maxNamesPerTimeZone][entry % maxNamesPerTimeZone], maxTZNameLength) == 0)
+			return entry / maxNamesPerTimeZone;
+		slot = (slot + 1) & (timeZoneHashSize - 1);
+	}
+	return numTimeZones;
+}
+
+static void createTimeZoneHash(void)
+{
+	uint32_t i, j, slot, count = 0;
+	for (i = 0; i < numTimeZones; i++)
+	{
+		for (j = 0; j < maxNamesPerTimeZone; j++)
+		{
+			// If a name is repeated, use the first
+			if (TimeZones[i][j][0] == '\0' || findTimeZone(TimeZones[i][j]) != numTimeZones) continue;
+			// Keep the table at least half empty, so searches are short and always end
+			if (++count > timeZoneHashSize / 2) abort();
+			slot = hashTimeZoneName(TimeZones[i][j]);
+			while (TimeZoneHash[slot] != 0) slot = (slot + 1) & (timeZoneHashSize - 1);
+			TimeZoneHash[slot] = (uint16_t)(1 + i * maxNamesPerTimeZone + j);
+		}
+	}
+}
+
+static LocalCalCoords convertPeriodCoords(uint32_t timezoneIndex, uint32_t period, uint8_t frame, int isUntil)
+{
+	// Convert the from or until coordinates of a period from wall time to standard or universal time
+	const TZPeriod * p = &PeriodTimeZones[timezoneIndex].periods[period];
+	LocalCalCoords coords = offsetLocalCalCoords(isUntil ? p->untilCoords : p->fromCoords,
+		negateUTCOffset(isUntil ? p->endSaved : p->beginSaved));
+	if (frame == 0) coords = offsetLocalCalCoords(coords, negateUTCOffset(p->gMTOffset));
+	return coords;
+}
+
+static const LocalCalCoords * periodCoords(uint32_t timezoneIndex, uint32_t period, uint8_t frame, int isUntil)
+{
+	// Return the from or until coordinates of a period in a specified frame of reference
+	if (frame == 2) return (isUntil ? &PeriodTimeZones[timezoneIndex].periods[period].untilCoords :
+		&PeriodTimeZones[timezoneIndex].periods[period].fromCoords);
+	return &ConvertedCoords[FirstConvertedCoords[timezoneIndex] + 4 * period + 2 * frame + isUntil];
+}
+
+static int compareCoords(const CalCoords * cc1, const CalCoords * cc2)
+{
+	// Compare CalCoords on the Gregorian calendar.  Return a value less than, equal to, or greater than 0.
+	if (cc1->date.year != cc2->date.year || cc1->date.gigayear != cc2->date.gigayear)
+	{
+		if (cc1->date.gigayear != cc2->date.gigayear) return (cc1->date.gigayear < cc2->date.gigayear ? -1 : 1);
+		return (cc1->date.year < cc2->date.year ? -1 : 1);
+	}
+	if (cc1->date.month != cc2->date.month) return cc1->date.month - cc2->date.month;
+	if (cc1->date.dayOfMonth != cc2->date.dayOfMonth) return cc1->date.dayOfMonth - cc2->date.dayOfMonth;
+	if (cc1->time.hour != cc2->time.hour) return cc1->time.hour - cc2->time.hour;
+	if (cc1->time.minute != cc2->time.minute) return cc1->time.minute - cc2->time.minute;
+	if (cc1->time.second != cc2->time.second) return cc1->time.second - cc2->time.second;
+	if (cc1->time.nanosecond != cc2->time.nanosecond) return (cc1->time.nanosecond < cc2->time.nanosecond ? -1 : 1);
+	if (cc1->time.attosecond != cc2->time.attosecond) return (cc1->time.attosecond < cc2->time.attosecond ? -1 : 1);
+	return 0;
+}
+
+static int isBeforeCoords(const LocalCalCoordsDT * lcc1, const LocalCalCoords * lcc2)
+{
+	// Determine whether lcc1 < lcc2.  Both must be in the same time zone and frame, on the Gregorian calendar.
+	return compareCoords(&lcc1->cc, &lcc2->cc) < 0;
+}
+
+static void createConvertedCoords(void)
+{
+	uint32_t i, j, k, count = 0;
+	LocalCalCoords * coords;
+	for (i = 0; i < numTimeZones; i++)
+	{
+		FirstConvertedCoords[i] = count;
+		count += 4 * PeriodTimeZones[i].numPeriods;
+	}
+	coords = (LocalCalCoords *)malloc(count * sizeof(LocalCalCoords));
+	if (coords == NULL) abort(); // The time zone functions require these
+	for (i = 0; i < numTimeZones; i++)
+		for (j = 0; j < PeriodTimeZones[i].numPeriods; j++)
+			for (k = 0; k < 4; k++)
+				coords[FirstConvertedCoords[i] + 4 * j + k] = convertPeriodCoords(i, j, (uint8_t)(k / 2), k % 2);
+	ConvertedCoords = coords;
+}
+
+// The bracketing segments of a year require the effective dates of the daylight savings time rules, which take much
+//	longer to compute than the rest of a translation.  Save them the first time they are used for a period and year.
+//	Several threads can use this at the same time, since saved segments are never changed or removed.
+#define firstSavedYear 1900
+#define numSavedYears 200
+typedef struct SavedSegments
+{
+	struct SavedSegments * next; // Another period in the same year
+	uint32_t period;
+	uint32_t numSegments;
+	PeriodSegment segments[1]; // Allocated with numSegments elements for each frame of reference
+} SavedSegments;
+#if (defined (WIN32) || defined (_WIN32) || defined (__WIN32)) && !defined (__CYGWIN__)
+static void * volatile SavedSegmentLists[numTimeZones][numSavedYears];
+#define loadPointer(p) InterlockedCompareExchangePointer(p, NULL, NULL)
+#define replacePointer(p, oldValue, newValue) (InterlockedCompareExchangePointer(p, newValue, oldValue) == (oldValue))
+#else
+static void * SavedSegmentLists[numTimeZones][numSavedYears];
+#define loadPointer(p) __atomic_load_n(p, __ATOMIC_ACQUIRE)
+#define replacePointer(p, oldValue, newValue) __sync_bool_compare_and_swap(p, oldValue, newValue)
+#endif
+
+static void convertSegments(const BracketingSegments * brackSeg, UTCOffset gMTOffset, uint8_t frame, PeriodSegment segments[])
+{
+	// Convert the from and until coordinates of segments from wall time to a specified frame of reference
+	uint32_t i;
+	UTCOffset off;
+	for (i = 0; i < brackSeg->numSegments; i++)
+	{
+		segments[i] = brackSeg->segments[i];
+		if (frame == 2) continue;
+		off = negateUTCOffset(segments[i].sToW);
+		segments[i].fromCoords = offsetLocalCalCoords(segments[i].fromCoords, off);
+		segments[i].untilCoords = offsetLocalCalCoords(segments[i].untilCoords, off);
+		if (frame == 1) continue;
+		off = negateUTCOffset(gMTOffset);
+		segments[i].fromCoords = offsetLocalCalCoords(segments[i].fromCoords, off);
+		segments[i].untilCoords = offsetLocalCalCoords(segments[i].untilCoords, off);
+	}
+}
+
+static const PeriodSegment * findBracketingSegments(uint32_t timezoneIndex, uint32_t period, uint32_t year, uint8_t frame,
+	int32_t * numSegments, const PeriodSegment ** wallSegments, PeriodSegment buffer[])
+{
+	// Return the bracketing segments for a period and year, in a specified frame of reference and in wall time,
+	//	creating them if they have not been saved.  The buffer must have 2 * maxPeriodSegments elements.  It is
+	//	used for years that are not saved.
+	BracketingSegments brackSeg;
+	SavedSegments * first = NULL, * saved;
+	uint8_t i;
+	int isSavedYear = (year >= firstSavedYear && year < firstSavedYear + numSavedYears);
+	if (isSavedYear)
+	{
+		first = (SavedSegments *)loadPointer(&SavedSegmentLists[timezoneIndex][year - firstSavedYear]);
+		for (saved = first; saved != NULL; saved = saved->next)
+		{
+			if (saved->period == period)
+			{
+				*numSegments = (int32_t)saved->numSegments;
+				*wallSegments = &saved->segments[2 * saved->numSegments];
+				return &saved->segments[frame * saved->numSegments];
+			}
+		}
+	}
+	brackSeg = createBracketingSegments(PeriodTimeZones[timezoneIndex].periods[period], year);
+	*numSegments = brackSeg.numSegments;
+	convertSegments(&brackSeg, PeriodTimeZones[timezoneIndex].periods[period].gMTOffset, frame, buffer);
+	if (frame == 2) *wallSegments = buffer;
+	else
+	{
+		convertSegments(&brackSeg, PeriodTimeZones[timezoneIndex].periods[period].gMTOffset, 2, &buffer[maxPeriodSegments]);
+		*wallSegments = &buffer[maxPeriodSegments];
+	}
+	if (!isSavedYear) return buffer;
+	saved = (SavedSegments *)malloc(sizeof(SavedSegments) + 3 * brackSeg.numSegments * sizeof(PeriodSegment));
+	if (saved == NULL) return buffer;
+	saved->next = first;
+	saved->period = period;
+	saved->numSegments = brackSeg.numSegments;
+	for (i = 0; i < 3; i++) convertSegments(&brackSeg, PeriodTimeZones[timezoneIndex].periods[period].gMTOffset, i,
+		&saved->segments[i * brackSeg.numSegments]);
+	// If another thread has saved segments at the same time, discard these
+	if (!replacePointer(&SavedSegmentLists[timezoneIndex][year - firstSavedYear], (void *)first, (void *)saved)) free(saved);
+	return buffer;
+}
+
 int createTimeZonePeriods(void)
 {
 	// Create the time zone periodss array from the rules and timezones arrays
@@ -2987,6 +3148,7 @@ int createTimeZonePeriods(void)
 		lccUntilCoordsJ, lccFromCoordsJP1;
 	UTCOffset stow, gMTOffset, stowBefore, stowZero, begJump;
 
+	createTimeZoneHash();
 	// Create a zero stow UTCOffset for convenience
 	stowZero = createUTCOffset(0, 0, 0, 0, 0, 0, "s-w");
 
@@ -4038,6 +4200,7 @@ int createTimeZonePeriods(void)
 			}
 		}
 	} // End of time zone for loop
+	createConvertedCoords();
 	return 1;
 }
 
@@ -4379,12 +4542,12 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 {
 	// Compute the time zone related fields for a LocalCalCoordsDT
 	//	Called after initial input validation has been performed
-	LocalCalCoords fromCoords[maxTimeZonePeriods], untilCoords[maxTimeZonePeriods], 
-		lastPeriodUntil, nextPeriodFrom;
-	LocalCalCoordsDT lccInput, lccWall;
-	BracketingSegments brackSeg, brackSegU;
-	UTCOffset gMTOff;
-	uint32_t i, pTZInd;
+	const LocalCalCoords * lastPeriodUntil, * nextPeriodFrom;
+	LocalCalCoordsDT lccInput, lccWall, lccStandard;
+	const PeriodSegment * segments, * wallSegments;
+	PeriodSegment segmentBuffer[2 * maxPeriodSegments];
+	int32_t numSegments;
+	uint32_t pTZInd;
 	int32_t j, pMin, pMax, pMid, perInd, segInd;
 	//
 	//  Save the input value of lcc
@@ -4408,33 +4571,11 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 		lcc.cc = convertCalToUTCGregorian(lcc.cc);
 	}
 	// 
-	//  Create arrays of untilCoords and fromCoords for the periods of the time zone.
-	//   Convert the untilCoords and fromCoords to the frame of reference of the LocalCalCoords
-	//   to facilitate comparison.
+	//  Compare with the untilCoords and fromCoords of the periods of the time zone, in the frame of reference
+	//	 of the LocalCalCoords.
 	//
 	// No need to check for invalid timezone as we assume this was done prior to calling this function
 	pTZInd = lcc.timezoneIndex;
-	for (i = 0; i < PeriodTimeZones[pTZInd].numPeriods; ++i)
-	{
-		fromCoords[i] = PeriodTimeZones[pTZInd].periods[i].fromCoords;
-		untilCoords[i] = PeriodTimeZones[pTZInd].periods[i].untilCoords;
-		// Translate to standard frame of reference, if necessary
-		if (lcc.frame != 2)
-		{
-			fromCoords[i] = offsetLocalCalCoords(fromCoords[i],
-				negateUTCOffset(PeriodTimeZones[pTZInd].periods[i].beginSaved));
-			untilCoords[i] = offsetLocalCalCoords(untilCoords[i],
-				negateUTCOffset(PeriodTimeZones[pTZInd].periods[i].endSaved));
-		}
-		// Translate to universal frame of reference, if necessary
-		if (lcc.frame == 0)
-		{
-			fromCoords[i] = offsetLocalCalCoords(fromCoords[i],
-				negateUTCOffset(PeriodTimeZones[pTZInd].periods[i].gMTOffset));
-			untilCoords[i] = offsetLocalCalCoords(untilCoords[i],
-				negateUTCOffset(PeriodTimeZones[pTZInd].periods[i].gMTOffset));
-		}
-	}
 	//  Locate the period into which this LocalCalCoords falls
 	//     Need to consider 2 cases, based on bOrA value
 	//
@@ -4457,7 +4598,7 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 		while (pMin <= pMax)
 		{
 			pMid = (pMax + pMin) / 2;
-			if (isGreaterOrEqualLDTLCC(lcc, fromCoords[pMid])) pMin = max(pMid, pMin + 1);
+			if (!isBeforeCoords(&lcc, periodCoords(pTZInd, pMid, lcc.frame, 0))) pMin = max(pMid, pMin + 1);
 			else pMax = min(pMid, pMax - 1);
 		}
 		// The search is complete
@@ -4480,7 +4621,7 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 		//  Determine whether the datetime is invalid - i.e., falls in a jump between periods -
 		//	 for standard and wall frames of reference
 		//		Check whether lcc >= untilCoords
-		if (isGreaterOrEqualLDTLCC(lcc, untilCoords[perInd]))
+		if (!isBeforeCoords(&lcc, periodCoords(pTZInd, perInd, lcc.frame, 1)))
 		{
 			//  This is an invalid datetime
 			lccInput.lccInit |= InvalidDatetime;
@@ -4500,12 +4641,12 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 		{
 			//  There is a previous period
 			//   Th untilCoords array already has been translated to the appropriate frame of reference
-			lastPeriodUntil = untilCoords[perInd - 1];
+			lastPeriodUntil = periodCoords(pTZInd, perInd - 1, lcc.frame, 1);
 			//  If lccInput is before lastPeriodUntil, it falls within an ambiguous
 			//	 period.  Set bOrA to A.
 			//
 			// The following function supports comparisons with different calendars
-			if (isLessLDTLCC(lccInput, lastPeriodUntil))
+			if (isBeforeCoords(&lccInput, lastPeriodUntil))
 			{
 				// Falls within an ambiguous period.  This time is after the jump.
 				lccInput.bOrA = 2;
@@ -4536,7 +4677,7 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 		while (pMin <= pMax)
 		{
 			pMid = (pMax + pMin) / 2;
-			if (isLessLDTLCC(lcc, untilCoords[pMid])) pMax = min(pMid, pMax - 1);
+			if (isBeforeCoords(&lcc, periodCoords(pTZInd, pMid, lcc.frame, 1))) pMax = min(pMid, pMax - 1);
 			else pMin = max(pMid, pMin + 1);
 		}
 		// The search is complete
@@ -4563,7 +4704,7 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 			{
 				//  Determine whether the datetime is invalid - i.e., falls in a jump between periods
 				//		Check whether lcc < fromCoords
-				if (isLessLDTLCC(lcc, fromCoords[perInd]))
+				if (isBeforeCoords(&lcc, periodCoords(pTZInd, perInd, lcc.frame, 0)))
 				{
 					//  This is an invalid datetime
 					lccInput.lccInit |= InvalidDatetime;
@@ -4583,10 +4724,10 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 				{
 					//  There is a next period
 					//	 The fromCoords array already has been translated to the appropriate frame of reference
-					nextPeriodFrom = fromCoords[perInd + 1];
+					nextPeriodFrom = periodCoords(pTZInd, perInd + 1, lcc.frame, 0);
 					//  If lccInput is >= nextPeriodFrom, it falls within an ambiguous
 					//	 period.  Set bOrA to B.
-					if (isGreaterOrEqualLDTLCC(lccInput, nextPeriodFrom))
+					if (!isBeforeCoords(&lccInput, nextPeriodFrom))
 					{
 						// Falls within an ambiguous period.  This time is before the jump.
 						if (lccInput.bOrA == 1)
@@ -4629,30 +4770,11 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 	//  To compute the remaining parameters, need to analyze the bracketing segments
 	//	  for lcc.year
 	//
-	//  Create the bracketing period segments for the year of lcc
+	//  Find the bracketing period segments for the year of lcc, in its frame of reference and in wall time
 	//
-	brackSeg = createBracketingSegments(PeriodTimeZones[pTZInd].periods[perInd],
-			max(lcc.cc.date.year, PeriodTimeZones[pTZInd].periods[perInd].fromCoords.cc.date.year));
-	brackSegU = brackSeg;
-	//  Translate the segments into the appropriate frame of reference
-	gMTOff = PeriodTimeZones[pTZInd].periods[perInd].gMTOffset;
-	for (i = 0; i < brackSegU.numSegments; ++i)
-	{
-		if (lcc.frame != 2)
-		{
-			brackSegU.segments[i].fromCoords = offsetLocalCalCoords(brackSegU.segments[i].fromCoords,
-				negateUTCOffset(brackSegU.segments[i].sToW));
-			brackSegU.segments[i].untilCoords = offsetLocalCalCoords(brackSegU.segments[i].untilCoords,
-				negateUTCOffset(brackSegU.segments[i].sToW));
-		}
-		if (lcc.frame == 0)
-		{
-			brackSegU.segments[i].fromCoords = offsetLocalCalCoords(brackSegU.segments[i].fromCoords,
-				negateUTCOffset(gMTOff));
-			brackSegU.segments[i].untilCoords = offsetLocalCalCoords(brackSegU.segments[i].untilCoords,
-				negateUTCOffset(gMTOff));
-		}
-	}
+	segments = findBracketingSegments(pTZInd, perInd,
+		max(lcc.cc.date.year, PeriodTimeZones[pTZInd].periods[perInd].fromCoords.cc.date.year), lcc.frame,
+		&numSegments, &wallSegments, segmentBuffer);
 	//  Locate the segment into which this LocalCalCoords falls
 	//     Need to consider 2 cases, based on bOrA value
 	//
@@ -4660,16 +4782,16 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 	{
 		//  Specified as an after jump value, so compare to fromCoords
 		//   Find the largest fromCoords where lcc >= fromCoords
-		for (j = 0; j < brackSegU.numSegments; ++j)
+		for (j = 0; j < numSegments; ++j)
 		{
-			if (isLessLDTLCC(lcc, brackSegU.segments[j].fromCoords))
+			if (isBeforeCoords(&lcc, &segments[j].fromCoords))
 			{
 				// The previous segment contains lcc, unless j == 0
 				if (j > 0)
 				{
 					//  The segment that contains lcc is j-1
 					//   Make sure lcc does not fall into an invalid region
-					if (isGreaterOrEqualLDTLCC(lcc, brackSegU.segments[j - 1].untilCoords))
+					if (!isBeforeCoords(&lcc, &segments[j - 1].untilCoords))
 					{
 						// Invalid time range
 						lccInput.lccInit |= InvalidDatetime;
@@ -4693,13 +4815,13 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 		// lcc.bOrA == 1 or 0
 		// Specified as before jump value or not specified
 		// Find the smallest untilCoords where lcc < untilCoords
-		for (j = 0; j < brackSegU.numSegments; ++j)
+		for (j = 0; j < numSegments; ++j)
 		{
-			if (isLessLDTLCC(lcc, brackSegU.segments[j].untilCoords))
+			if (isBeforeCoords(&lcc, &segments[j].untilCoords))
 			{
 				// The current segment contains lcc
 				//  Make sure lcc does not fall within an invalid region
-				if (isLessLDTLCC(lcc, brackSegU.segments[j].fromCoords))
+				if (isBeforeCoords(&lcc, &segments[j].fromCoords))
 				{
 					// Invalid time range
 					lccInput.lccInit |= InvalidDatetime;
@@ -4713,10 +4835,10 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 					//	overlap in the beginning of the region, the algorithm would have identified
 					//  the earlier segment as the target segment.
 					//
-					if (j < brackSegU.numSegments - 1)
+					if (j < numSegments - 1)
 					{
 						// There is a next segment
-						if (isGreaterOrEqualLDTLCC(lcc, brackSegU.segments[j + 1].fromCoords))
+						if (!isBeforeCoords(&lcc, &segments[j + 1].fromCoords))
 						{
 							// In an ambiguous region.
 							lccInput.lccInit |= MissingBOrA;
@@ -4727,8 +4849,8 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 				break;
 			}
 		}
-		//  If j == brackSegU.numSegments, we are in an invalid region at the end of the year
-		if (j == brackSegU.numSegments)
+		//  If j == numSegments, we are in an invalid region at the end of the year
+		if (j == numSegments)
 		{
 			// Should not get here, as the last segment extends to the end of 1/1/n+1
 			lccInput.lccInit |= InvalidDatetime;
@@ -4737,7 +4859,7 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 		segInd = j;
 	}
 	// The bracketing segment has been located
-	lccInput.sToWMinutes = brackSegU.segments[segInd].sToW.hours * 60 + brackSegU.segments[segInd].sToW.minutes;
+	lccInput.sToWMinutes = segments[segInd].sToW.hours * 60 + segments[segInd].sToW.minutes;
 	lccInput.timezoneIndex = pTZInd;
 	lccInput.periodIndex = perInd;
 	// Establish ambigW and ambigS for wall frame of reference.
@@ -4757,7 +4879,7 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 			if (perInd > 0)
 			{
 				// There is a previous period
-				if (isLessLDTLCC(lccInput, PeriodTimeZones[pTZInd].periods[perInd - 1].untilCoords))
+				if (isBeforeCoords(&lccInput, &PeriodTimeZones[pTZInd].periods[perInd - 1].untilCoords))
 				{
 					// The lcc is in an ambiguous region created by an overlap with the previous period
 					//	Set bOrA to A
@@ -4768,8 +4890,7 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 			if (perInd < PeriodTimeZones[pTZInd].numPeriods - 1)
 			{
 				// There is a next period
-				if (isGreaterOrEqualLDTLCC(lccInput,
-					PeriodTimeZones[pTZInd].periods[perInd + 1].fromCoords))
+				if (!isBeforeCoords(&lccInput, &PeriodTimeZones[pTZInd].periods[perInd + 1].fromCoords))
 				{
 					// The lcc is in an ambiguous region created by an overlap with the next period
 					//	Set bOrA to B
@@ -4782,7 +4903,7 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 			if (segInd > 0)
 			{
 				// There is a previous segment
-				if (isLessLDTLCC(lccInput, brackSegU.segments[segInd - 1].untilCoords))
+				if (isBeforeCoords(&lccInput, &segments[segInd - 1].untilCoords))
 				{
 					// The lcc is in an ambiguous region created by an overlap with the previous segment
 					lccInput.ambigW = 1;
@@ -4790,10 +4911,10 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 				}
 			}
 			// Check for an overlap at the end of the segment
-			if (segInd < brackSegU.numSegments - 1)
+			if (segInd < numSegments - 1)
 			{
 				// There is a next segment
-				if (isGreaterOrEqualLDTLCC(lccInput, brackSegU.segments[segInd + 1].fromCoords))
+				if (!isBeforeCoords(&lccInput, &segments[segInd + 1].fromCoords))
 				{
 					// The lcc is in an ambiguous region created by an overlap with the next segment
 					lccInput.ambigW = 1;
@@ -4810,14 +4931,12 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 		}
 		// Now determine ambigS
 		//  Standard time ambiguities only can occur at the beginning and end of the period
+		lccStandard = offsetLocalCalCoordsDT(lccInput, negateUTCOffset(segments[segInd].sToW));
 		if (perInd > 0)
 		{
 			// There is a previous period
 			//  Perform the comparison in the standard frame of reference
-			if (isLessLDTLCC(
-				offsetLocalCalCoordsDT(lccInput, negateUTCOffset(brackSegU.segments[segInd].sToW)),
-				offsetLocalCalCoords(PeriodTimeZones[pTZInd].periods[perInd - 1].untilCoords,
-					negateUTCOffset(PeriodTimeZones[pTZInd].periods[perInd - 1].endSaved))))
+			if (isBeforeCoords(&lccStandard, periodCoords(pTZInd, perInd - 1, 1, 1)))
 			{
 				// The lcc is in an ambiguous region created by an overlap with the previous period
 				lccInput.ambigS = 1;
@@ -4828,10 +4947,7 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 		{
 			// There is a next period
 			//  Perform the comparison in the standard frame of reference
-			if (isGreaterOrEqualLDTLCC(
-				offsetLocalCalCoordsDT(lccInput, negateUTCOffset(brackSegU.segments[segInd].sToW)),
-				offsetLocalCalCoords(PeriodTimeZones[pTZInd].periods[perInd + 1].fromCoords,
-					negateUTCOffset(PeriodTimeZones[pTZInd].periods[perInd + 1].beginSaved))))
+			if (!isBeforeCoords(&lccStandard, periodCoords(pTZInd, perInd + 1, 1, 0)))
 			{
 				// The lcc is in an ambiguous region created by an overlap with the next period
 				lccInput.ambigS = 1;
@@ -4848,6 +4964,7 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 	// Establish ambigW for standard frame of reference
 	if (lcc.frame == 1)
 	{
+		lccWall = offsetLocalCalCoordsDT(lccInput, segments[segInd].sToW);
 		//  Check for overlap at the beginning and end of the segment
 		//
 		//   Requires special check for beginning of first segment and end of last segment
@@ -4857,9 +4974,7 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 		{
 			// There is a previous period
 			//  Perform the comparison in the wall frame of reference
-			if (isLessLDTLCC(
-				offsetLocalCalCoordsDT(lccInput, brackSegU.segments[segInd].sToW),
-				PeriodTimeZones[pTZInd].periods[perInd - 1].untilCoords))
+			if (isBeforeCoords(&lccWall, &PeriodTimeZones[pTZInd].periods[perInd - 1].untilCoords))
 			{
 				// The lcc is in an ambiguous region created by an overlap with the previous period
 				lccInput.ambigW = 1;
@@ -4869,9 +4984,7 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 		if (perInd < PeriodTimeZones[pTZInd].numPeriods - 1)
 		{
 			// There is a next period
-			if (isGreaterOrEqualLDTLCC(
-				offsetLocalCalCoordsDT(lccInput, brackSegU.segments[segInd].sToW), 
-				PeriodTimeZones[pTZInd].periods[perInd + 1].fromCoords))
+			if (!isBeforeCoords(&lccWall, &PeriodTimeZones[pTZInd].periods[perInd + 1].fromCoords))
 			{
 				// The lcc is in an ambiguous region created by an overlap with the next period
 				lccInput.ambigW = 1;
@@ -4883,10 +4996,7 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 		if (segInd > 0)
 		{
 			// There is a previous segment
-			if (isLessLDTLCC(
-				offsetLocalCalCoordsDT(lccInput, brackSegU.segments[segInd].sToW),
-				offsetLocalCalCoords(brackSegU.segments[segInd - 1].untilCoords,
-				brackSegU.segments[segInd - 1].sToW)))
+			if (isBeforeCoords(&lccWall, &wallSegments[segInd - 1].untilCoords))
 			{
 				// The lcc is in an ambiguous region created by an overlap with the previous segment
 				//				lccInput.bOrA = 2;
@@ -4895,13 +5005,10 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 			}
 		}
 		// Check for an overlap at the end of the segment
-		if (segInd < brackSegU.numSegments - 1)
+		if (segInd < numSegments - 1)
 		{
 			// There is a next segment
-			if (isGreaterOrEqualLDTLCC(
-				offsetLocalCalCoordsDT(lccInput, brackSegU.segments[segInd].sToW),
-				offsetLocalCalCoords(brackSegU.segments[segInd + 1].fromCoords,
-					brackSegU.segments[segInd + 1].sToW)))
+			if (!isBeforeCoords(&lccWall, &wallSegments[segInd + 1].fromCoords))
 			{
 				// The lcc is in an ambiguous region created by an overlap with the next segment
 				lccInput.ambigW = 1;
@@ -4919,14 +5026,12 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 	{
 		// Begin with ambigS
 		//  Standard time ambiguities only can occur at the beginning and end of the period
+		lccStandard = offsetLocalCalCoordsDT(lccInput, PeriodTimeZones[pTZInd].periods[perInd].gMTOffset);
 		if (perInd > 0)
 		{
 			// There is a previous period
 			//  Perform the comparison in the standard frame of reference
-			if (isLessLDTLCC(
-				offsetLocalCalCoordsDT(lccInput, PeriodTimeZones[pTZInd].periods[perInd ].gMTOffset),
-				offsetLocalCalCoords(PeriodTimeZones[pTZInd].periods[perInd - 1].untilCoords,
-					negateUTCOffset(PeriodTimeZones[pTZInd].periods[perInd - 1].endSaved))))
+			if (isBeforeCoords(&lccStandard, periodCoords(pTZInd, perInd - 1, 1, 1)))
 			{
 				// The lcc is in an ambiguous region created by an overlap with the previous period
 				lccInput.ambigS = 1;
@@ -4938,10 +5043,7 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 		{
 			// There is a next period
 			//  Perform the comparison in the standard frame of reference
-			if (isGreaterOrEqualLDTLCC(
-				offsetLocalCalCoordsDT(lccInput, PeriodTimeZones[pTZInd].periods[perInd].gMTOffset),
-				offsetLocalCalCoords(PeriodTimeZones[pTZInd].periods[perInd + 1].fromCoords,
-					negateUTCOffset(PeriodTimeZones[pTZInd].periods[perInd + 1].beginSaved))))
+			if (!isBeforeCoords(&lccStandard, periodCoords(pTZInd, perInd + 1, 1, 0)))
 			{
 				// The lcc is in an ambiguous region created by an overlap with the next period
 				lccInput.ambigS = 1;
@@ -4956,15 +5058,12 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 			lccInput.ambigS = 0;
 		}
 		// Now determine ambigW
-		lccWall = offsetLocalCalCoordsDT(lccInput, PeriodTimeZones[pTZInd].periods[perInd].gMTOffset);
-		lccWall = offsetLocalCalCoordsDT(lccWall, brackSegU.segments[segInd].sToW);
+		lccWall = offsetLocalCalCoordsDT(lccStandard, segments[segInd].sToW);
 		if (perInd > 0)
 		{
 			// There is a previous period
 			//  Perform the comparison in the wall frame of reference
-			if (isLessLDTLCC(
-				lccWall,
-				PeriodTimeZones[pTZInd].periods[perInd - 1].untilCoords))
+			if (isBeforeCoords(&lccWall, &PeriodTimeZones[pTZInd].periods[perInd - 1].untilCoords))
 			{
 				// The lcc is in an ambiguous region created by an overlap with the previous period
 				lccInput.ambigW = 1;
@@ -4975,9 +5074,7 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 		if (perInd < PeriodTimeZones[pTZInd].numPeriods - 1)
 		{
 			// There is a next period
-			if (isGreaterOrEqualLDTLCC(
-				lccWall,
-				PeriodTimeZones[pTZInd].periods[perInd + 1].fromCoords))
+			if (!isBeforeCoords(&lccWall, &PeriodTimeZones[pTZInd].periods[perInd + 1].fromCoords))
 			{
 				// The lcc is in an ambiguous region created by an overlap with the next period
 				lccInput.ambigW = 1;
@@ -4990,12 +5087,7 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 		if (segInd > 0)
 		{
 			// There is a previous segment
-			if (isLessLDTLCC(
-				lccWall,
-				offsetLocalCalCoords(
-					offsetLocalCalCoords(brackSegU.segments[segInd - 1].untilCoords,
-						PeriodTimeZones[pTZInd].periods[perInd].gMTOffset),
-					brackSegU.segments[segInd - 1].sToW)))
+			if (isBeforeCoords(&lccWall, &wallSegments[segInd - 1].untilCoords))
 			{
 				// The lcc is in an ambiguous region created by an overlap with the previous segment
 				//				lccInput.bOrA = 2;
@@ -5005,15 +5097,10 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 			}
 		}
 		// Check for an overlap at the end of the segment
-		if (segInd < brackSegU.numSegments - 1)
+		if (segInd < numSegments - 1)
 		{
 			// There is a next segment
-			if (isGreaterOrEqualLDTLCC(
-				lccWall,
-				offsetLocalCalCoords(
-					offsetLocalCalCoords(brackSegU.segments[segInd + 1].fromCoords,
-						PeriodTimeZones[pTZInd].periods[perInd].gMTOffset),
-					brackSegU.segments[segInd + 1].sToW)))
+			if (!isBeforeCoords(&lccWall, &wallSegments[segInd + 1].fromCoords))
 			{
 				// The lcc is in an ambiguous region created by an overlap with the next segment
 				lccInput.ambigW = 1;
@@ -5036,10 +5123,11 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 	//	Calendar is maintained in translation - i.e., not converted to proleptic UTC Gregorian
 	//   Return the index of the period in the PeroidTimeZones array through the
 	//	  argument list to efficiently provide the value to createLocalDatetimeFromLocalCalCoords
-	LocalCalCoords fromCoords[maxTimeZonePeriods], untilCoords[maxTimeZonePeriods];
 	LocalCalCoordsDT lccInput;
-	BracketingSegments brackSeg;
-	uint32_t i, pTZInd;
+	const PeriodSegment * segments, * wallSegments;
+	PeriodSegment segmentBuffer[2 * maxPeriodSegments];
+	int32_t numSegments;
+	uint32_t pTZInd;
 	int32_t j, pMin, pMax, pMid, perInd, segInd;
 	//
 	//  An invalid input may not have a usable time zone, so return it with its error code
@@ -5064,40 +5152,14 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 	if (lcc.frame != 0)
 	{
 		// 
-		//  Create arrays of untilCoords and fromCoords for the periods of the time zone.
-		//   Convert the untilCoords and fromCoords to the frame of reference of the LocalCalCoords
-		//   to facilitate comparison.
+		//  Compare with the untilCoords and fromCoords of the periods of the time zone, in the frame of
+		//   reference of the LocalCalCoords.
 		//
 		//  Find the index of the timezone in the PTimeZones array
 		//
-		for (i = 0; i < numTimeZones; ++i)
-		{
-			for (j = 0; j < PeriodTimeZones[i].numNames; ++j)
-			{
-				if (strncmp(lcc.timezone, PeriodTimeZones[i].names[j], maxTZNameLength) == 0)
-				{
-					// Found a match
-					pTZInd = i;
-					break;
-				}
-			}
-			if (j < PeriodTimeZones[i].numNames) break;
-		}
+		pTZInd = findTimeZone(lcc.timezone);
 //		*timezoneIndex = i;
 		// No need to check for invalid timezone as we assume this was done when LocalCalCoords was created
-		for (i = 0; i < PeriodTimeZones[pTZInd].numPeriods; ++i)
-		{
-			fromCoords[i] = PeriodTimeZones[pTZInd].periods[i].fromCoords;
-			untilCoords[i] = PeriodTimeZones[pTZInd].periods[i].untilCoords;
-			// Translate to standard frame of reference, if necessary
-			if (lcc.frame == 1)
-			{
-				fromCoords[i] = offsetLocalCalCoords(fromCoords[i],
-					negateUTCOffset(PeriodTimeZones[pTZInd].periods[i].beginSaved));
-				untilCoords[i] = offsetLocalCalCoords(untilCoords[i],
-					negateUTCOffset(PeriodTimeZones[pTZInd].periods[i].endSaved));
-			}
-		}
 		//  Locate the period into which this LocalCalCoords falls
 		//     Need to consider 2 cases, based on bOrA value
 		//
@@ -5112,7 +5174,7 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 			while (pMin <= pMax)
 			{
 				pMid = (pMax + pMin) / 2;
-				if (isGreaterOrEqualLDTLCC(lcc, fromCoords[pMid])) pMin = max(pMid, pMin + 1);
+				if (!isBeforeCoords(&lcc, periodCoords(pTZInd, pMid, lcc.frame, 0))) pMin = max(pMid, pMin + 1);
 				else pMax = min(pMid, pMax - 1);
 			}
 			// The search is complete
@@ -5120,7 +5182,7 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 			else perInd = pMid;
 			//  Determine whether the datetime is invalid - i.e., falls in a jump between periods
 			//		Check whether lcc >= untilCoords
-			if (isGreaterOrEqualLDTLCC(lcc, untilCoords[perInd]))
+			if (!isBeforeCoords(&lcc, periodCoords(pTZInd, perInd, lcc.frame, 1)))
 			{
 				//  This is an invalid datetime
 				lccInput.lccInit |= InvalidDatetime;
@@ -5137,7 +5199,7 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 			while (pMin <= pMax)
 			{
 				pMid = (pMax + pMin) / 2;
-				if (isLessLDTLCC(lcc, untilCoords[pMid])) pMax = min(pMid, pMax - 1);
+				if (isBeforeCoords(&lcc, periodCoords(pTZInd, pMid, lcc.frame, 1))) pMax = min(pMid, pMax - 1);
 				else pMin = max(pMid, pMin + 1);
 			}
 			// The search is complete
@@ -5161,7 +5223,7 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 			{
 				//  Determine whether the datetime is invalid - i.e., falls in a jump between periods
 				//		Check whether lcc < fromCoords
-				if (isLessLDTLCC(lcc, fromCoords[perInd]))
+				if (isBeforeCoords(&lcc, periodCoords(pTZInd, perInd, lcc.frame, 0)))
 				{
 					//  This is an invalid datetime
 					lccInput.lccInit |= InvalidDatetime;
@@ -5177,7 +5239,7 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 					// There is a previous period
 					//	Check whether lcc < the previous untilCoords
 					lcc.bOrA = 1;
-					if (isLessLocalCalCoords(lcc, untilCoords[perInd - 1]))
+					if (isLessLocalCalCoords(lcc, periodCoords(pTZInd, perInd - 1, lcc.frame, 1)))
 					{
 					//  There is an overlap.
 					//	 This is an invalid datetime due to ambiguity
@@ -5189,7 +5251,7 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 					{
 						// There is a next period
 						//  Check whether lcc is >= the next fromCoords
-						if (isGreaterOrEqualLDTLCC(lcc, fromCoords[perInd + 1]))
+						if (!isBeforeCoords(&lcc, periodCoords(pTZInd, perInd + 1, lcc.frame, 0)))
 						{
 							//  There is an overlap.
 							//	 This is an invalid datetime due to ambiguity
@@ -5211,8 +5273,9 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 		//	This is a wall time.
 		//  Create the bracketing period segments for the year of lcc
 		//
-		brackSeg = createBracketingSegments(PeriodTimeZones[pTZInd].periods[perInd],
-			max(lcc.cc.date.year, PeriodTimeZones[pTZInd].periods[perInd].fromCoords.cc.date.year));
+		segments = findBracketingSegments(pTZInd, perInd,
+			max(lcc.cc.date.year, PeriodTimeZones[pTZInd].periods[perInd].fromCoords.cc.date.year), 2, &numSegments,
+			&wallSegments, segmentBuffer);
 		//  Locate the segment into which this LocalCalCoords falls
 		//     Need to consider 2 cases, based on bOrA value
 		//
@@ -5220,16 +5283,16 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 		{
 			//  Specified as an after jump value, so compare to fromCoords
 			//   Find the largest fromCoords where lcc >= fromCoords
-			for (j = 0; j < brackSeg.numSegments; ++j)
+			for (j = 0; j < numSegments; ++j)
 			{
-				if (isLessLDTLCC(lcc, brackSeg.segments[j].fromCoords))
+				if (isBeforeCoords(&lcc, &segments[j].fromCoords))
 				{
 					// The previous segment contains lcc, unless j == 0
 					if (j > 0)
 					{
 						//  The segment that contains lcc is j-1
 						//   Make sure lcc does not fall into an invalid region
-						if (isGreaterOrEqualLDTLCC(lcc, brackSeg.segments[j - 1].untilCoords))
+						if (!isBeforeCoords(&lcc, &segments[j - 1].untilCoords))
 						{
 							// Invalid time range
 							lccInput.lccInit |= InvalidDatetime;
@@ -5253,13 +5316,13 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 			// lcc.bOrA == 1 or 0
 			// Specified as before jump value or not specified
 			// Find the smallest untilCoords where lcc < untilCoords
-			for (j = 0; j < brackSeg.numSegments; ++j)
+			for (j = 0; j < numSegments; ++j)
 			{
-				if (isLessLDTLCC(lcc, brackSeg.segments[j].untilCoords))
+				if (isBeforeCoords(&lcc, &segments[j].untilCoords))
 				{
 					// The current segment contains lcc
 					//  Make sure lcc does not fall within an invalid region
-					if (isLessLDTLCC(lcc, brackSeg.segments[j].fromCoords))
+					if (isBeforeCoords(&lcc, &segments[j].fromCoords))
 					{
 						// Invalid time range
 						lccInput.lccInit |= InvalidDatetime;
@@ -5273,10 +5336,10 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 						//	overlap in the beginning of the region, the algorithm would have identified
 						//  the earlier segment as the target segment.
 						//
-						if (j < brackSeg.numSegments - 1)
+						if (j < numSegments - 1)
 						{
 							// There is a next segment
-							if (isGreaterOrEqualLDTLCC(lcc, brackSeg.segments[j + 1].fromCoords))
+							if (!isBeforeCoords(&lcc, &segments[j + 1].fromCoords))
 							{
 								// In an ambiguous region.
 								lccInput.lccInit |= MissingBOrA;
@@ -5287,8 +5350,8 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 					break;
 				}
 			}
-			//  If j == brackSeg.numSegments, we are in an invalid region at the end of the year
-			if (j == brackSeg.numSegments)
+			//  If j == numSegments, we are in an invalid region at the end of the year
+			if (j == numSegments)
 			{
 				// Should not get here, as the last segment extends to the end of 1/1/n+1
 				lccInput.lccInit |= InvalidDatetime;
@@ -5298,7 +5361,7 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 		}
 		// Now that the bracketing segment has been located, translate to universal frame of reference
 		lccInput = offsetLocalCalCoordsDT(lccInput,
-			negateUTCOffset(brackSeg.segments[segInd].sToW));
+			negateUTCOffset(segments[segInd].sToW));
 		lccInput = offsetLocalCalCoordsDT(lccInput,
 			negateUTCOffset(PeriodTimeZones[pTZInd].periods[perInd].gMTOffset));
 	}
@@ -5396,8 +5459,7 @@ LocalCalCoordsDT translateFromUniversal(LocalCalCoordsDT lcc, const char timezon
 	LocalCalCoordsDT lccInput;
 //	BracketingSegments brackSeg, brackSegU;
 //	UTCOffset gMTOff;
-	uint32_t i, pTZInd;
-	uint8_t j; //, pMin, pMax, pMid, perInd, segInd;
+	uint32_t i;
 	//
 	//  Save the input value of lcc
 	//
@@ -5414,19 +5476,7 @@ LocalCalCoordsDT translateFromUniversal(LocalCalCoordsDT lcc, const char timezon
 	//
 	// Check the validity of the time zone
 	//
-	for (i = 0; i < numTimeZones; ++i)
-	{
-		for (j = 0; j < PeriodTimeZones[i].numNames; ++j)
-		{
-			if (strncmp(timezone, PeriodTimeZones[i].names[j], maxTZNameLength) == 0)
-			{
-				// Found a match
-				pTZInd = i;
-				break;
-			}
-		}
-		if (j < PeriodTimeZones[i].numNames) break;
-	}
+	i = findTimeZone(timezone);
 	lccInput.timezoneIndex = i;
 	if (i == numTimeZones)
 	{
