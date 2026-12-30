@@ -10,6 +10,44 @@ permissions:
   contents: read
 
 jobs:
+  memory:
+    # Python runs random operations while GCC checks for memory errors, and for operations that C does not define
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    name: Memory checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Build with the checks
+        run: |
+          export CFLAGS="-g -fno-omit-frame-pointer -fsanitize=address,undefined,float-cast-overflow"
+          sh build.sh
+          python -m pip install ./python tzdata
+      - name: Run random operations
+        env:
+          PYTHONMALLOC: malloc
+          ASAN_OPTIONS: detect_leaks=0
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: |
+          export LD_PRELOAD="$(gcc -print-file-name=libasan.so) $(gcc -print-file-name=libubsan.so)"
+          result=0
+          for implementation in compiled ctypes; do
+            for seed in 1 2; do
+              ULTIMATE_DATETIME_IMPLEMENTATION=$implementation python -X faulthandler python/tests/same_answers.py 3000 $seed > output.txt 2> errors.txt || result=1
+              echo "$implementation, seed $seed: $(wc -l < output.txt) results"
+              if grep -qE "runtime error|AddressSanitizer|Fatal" errors.txt; then
+                result=1
+                tail -n 2 output.txt
+                grep -E "runtime error" errors.txt | sort | uniq -c
+                head -n 60 errors.txt
+              fi
+            done
+          done
+          exit $result
+
   test:
     # The push has already tested a pull request from a branch of this repository
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository

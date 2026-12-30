@@ -9,7 +9,7 @@ SCRIPT = Path(__file__).resolve().parent / "same_answers.py"
 
 def start(implementation, count, seed):
     environment = dict(os.environ, ULTIMATE_DATETIME_IMPLEMENTATION=implementation, PYTHONIOENCODING="utf-8")
-    return subprocess.Popen([sys.executable, str(SCRIPT), str(count), str(seed)], env=environment, stdout=subprocess.PIPE,
+    return subprocess.Popen([sys.executable, "-X", "faulthandler", str(SCRIPT), str(count), str(seed)], env=environment, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, universal_newlines=True, encoding="utf-8")
 
 
