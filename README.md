@@ -150,6 +150,10 @@ For many dates at once, `ultimate_datetime.arrays` works on [whole NumPy arrays]
 
 In these three and in [Python](MANUAL.md#15-python), `==` means the same value, and the uncertain comparisons are functions, such as `a.can_equal(b)`.
 
+## Storing times in PostgreSQL
+
+[postgres/](postgres/README.md) is an extension for PostgreSQL 16 or later. Its types hold exact times, with leap seconds and attoseconds, and have indexes, arithmetic and grouping for time series. It is new, and is not in a release yet.
+
 ## Main types
 
 | Type | What it is |

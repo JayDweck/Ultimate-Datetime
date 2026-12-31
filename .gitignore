@@ -251,3 +251,10 @@ python/ultimate_datetime/*.so
 r/src/*.o
 r/src/*.so
 r/src/*.dll
+
+# PostgreSQL
+postgres/*.o
+postgres/*.so
+postgres/*.dylib
+postgres/results/
+postgres/regression.*
