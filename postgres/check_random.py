@@ -10,6 +10,9 @@ import subprocess
 import sys
 from fractions import Fraction
 
+# On Linux, this folder can have ultimate_datetime.so, which is the PostgreSQL extension and not the Python package
+sys.path.pop(0)
+
 from ultimate_datetime import DatetimeError, TAIRelDatetime, UTCDatetime
 
 E18 = 10 ** 18

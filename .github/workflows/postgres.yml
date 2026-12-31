@@ -34,13 +34,13 @@ jobs:
           sudo apt-get install -y -q postgresql-${{ matrix.version }} postgresql-server-dev-${{ matrix.version }}
       - name: Build and test
         run: |
-          export PG_CONFIG=/usr/lib/postgresql/${{ matrix.version }}/bin/pg_config
-          export PGPORT=$(pg_lsclusters -h | awk '$1 == ${{ matrix.version }} { print $3 }')
+          BIN=/usr/lib/postgresql/${{ matrix.version }}/bin
+          export PG_CONFIG=$BIN/pg_config PATH="$BIN:$PATH" PGHOST=/tmp PGPORT=5499
+          $BIN/initdb -D "$RUNNER_TEMP/data" -U "$USER" -A trust -E UTF8 --locale=C
+          $BIN/pg_ctl -D "$RUNNER_TEMP/data" -l "$RUNNER_TEMP/log.txt" -o "-k /tmp -p $PGPORT" -w start
           cd postgres
           make PG_CONFIG=$PG_CONFIG
           sudo make install PG_CONFIG=$PG_CONFIG
-          sudo pg_ctlcluster ${{ matrix.version }} main start || true
-          sudo -u postgres psql -p $PGPORT -c "CREATE ROLE $USER SUPERUSER LOGIN"
           make installcheck PG_CONFIG=$PG_CONFIG || { cat regression.diffs; exit 1; }
           cd .. && sh build.sh && python -m pip install ./python
           python postgres/check_random.py 30000 1 -d postgres
