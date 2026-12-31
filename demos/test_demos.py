@@ -1,9 +1,9 @@
 """Start the demonstrations, and check that every language gives the same answers and that the pages work.
 
     python demos/test_demos.py                 Test every language that is installed
-    python demos/test_demos.py python cpp      Test some: python, r, cpp or julia, which must then be there
+    python demos/test_demos.py python cpp      Test some: c, cpp, csharp, python, r or julia, which must then be there
 
-Build the C++ one first: see README.md.  The pages need Edge or Chrome, and are skipped without one unless
+It builds those in C, C++ and C#, and also tests launcher.py.  The pages need Edge or Chrome, and are skipped without one unless
 DEMO_BROWSER is set to required."""
 import concurrent.futures
 import json
@@ -12,14 +12,14 @@ import os
 import random
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
 import time
-import urllib.parse
 import urllib.request
 from pathlib import Path
+
+from launcher import LANGUAGES, Missing, Program
 
 HERE = Path(__file__).resolve().parent
 TEXT = json.loads((HERE / "web" / "text.json").read_text(encoding="utf-8"))
@@ -29,60 +29,16 @@ UNITS = ["seconds", "minutes", "hours", "days", "weeks", "months", "years"]
 PAGES = ["tour", "zones", "arithmetic", "uncertainty", "calendars", "leaps", "timeline", "speed"]
 
 
-JULIA_ERRORS = {"Before / after specification": "The clocks went back, so this local time happened twice",
+LIBRARY_ERRORS = {"Before / after specification": "The clocks went back, so this local time happened twice",
                 "is within a skipped period": "The clocks went forward and skipped this local time"}
 
 
-def find_program(language):
-    if language == "python":
-        return [sys.executable, str(HERE / "python_demo.py")]
-    if language == "cpp":
-        build = HERE.parent / "build" / "demos"
-        found = [path for path in (build / "Release" / "cpp_demo.exe", build / "Release" / "cpp_demo") if path.is_file()]
-        return [str(found[0])] if found else None
-    if language == "julia":
-        path = shutil.which("julia")
-        return [path, "--startup-file=no", str(HERE / "julia_demo.jl")] if path else None
-    installed = sorted(Path(os.environ.get("ProgramFiles", "/none")).glob("R/R-*/bin/Rscript.exe"))
-    path = shutil.which("Rscript") or (str(installed[-1]) if installed else None)
-    return [path, str(HERE / "r_demo.R")] if path else None
-
-
-class Demo:
-    def __init__(self, language, program):
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            self.port = s.getsockname()[1]
-        self.language = language
-        self.log = tempfile.TemporaryFile()
-        self.process = subprocess.Popen(program + ["--port", str(self.port), "--serve"], stdout=self.log, stderr=self.log)
-        self.address = "http://127.0.0.1:%d/" % self.port + ("custom/ultimate_datetime/" if language == "r" else "")
-
-    def wait(self):
-        for _ in range(300):
-            try:
-                return self.ask("ping")
-            except OSError:
-                if self.process.poll() is not None:
-                    break
-                time.sleep(0.2)
-        self.log.seek(0)
-        sys.exit("%s did not start:\n%s" % (self.language, self.log.read().decode("utf-8", "replace")))
-
-    def stop(self):
-        if sys.platform == "win32":  # Rscript starts another program, which must also stop
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(self.process.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        else:
-            self.process.kill()
-        self.process.wait()
-
-    def ask(self, question, **values):
-        url = self.address + "api/" + question + ("?" + urllib.parse.urlencode(values) if values else "")
-        with urllib.request.urlopen(url, timeout=60) as reply:
-            answer = json.loads(reply.read().decode("utf-8"))
+class Demo(Program):
+    def question(self, name, **values):
+        answer = json.loads(self.ask(name, values).decode("utf-8"))
         assert answer.pop("ms") >= 0
         if "problem" in answer:
-            sys.exit("%s cannot answer %s: %s" % (self.language, url, answer["problem"]))
+            sys.exit("%s cannot answer %s %s: %s" % (self.language, name, values, answer["problem"]))
         return answer
 
 
@@ -124,10 +80,10 @@ def simplify(value, name=""):
         return value
     if isinstance(value, str):
         value = value.lower() if value in ("True", "False", "TRUE", "FALSE") else value
-        for part, meaning in JULIA_ERRORS.items():
+        for part, meaning in LIBRARY_ERRORS.items():
             if part in value:
                 return meaning
-        # The other languages explain more than Julia, which prints the text of the C library
+        # The other languages explain more than C and Julia, which use the text of the library
         return re.sub(r"\.  (Use occurrence|The largest uncertainty).*", "", value)
     return float(value)
 
@@ -135,6 +91,8 @@ def simplify(value, name=""):
 def same(a, b):
     if isinstance(a, float) and isinstance(b, float):
         return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-6)
+    if {a, b} in ({"1", "true"}, {"0", "false"}) if isinstance(a, str) and isinstance(b, str) else False:  # C has numbers
+        return True
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(same(a[key], b[key]) for key in a)
     if isinstance(a, list) and isinstance(b, list):
@@ -149,12 +107,12 @@ def find_browser():
     return next((str(path) for path in paths if path.is_file()), None)
 
 
-def check_page(browser, demo, page):
+def check_page(browser, address, page):
     """Open a page and press all of its buttons.  Return a problem or None."""
     profile = tempfile.mkdtemp()
     try:
         command = [browser, "--headless=new", "--disable-gpu", "--no-first-run", "--no-sandbox", "--user-data-dir=" + profile, "--window-size=1240,840",
-                   "--virtual-time-budget=60000", "--dump-dom", demo.address + "#%s/test" % page]
+                   "--virtual-time-budget=60000", "--dump-dom", address + "#%s/test" % page]
         html = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120).stdout.decode("utf-8", "replace")
     finally:
         shutil.rmtree(profile, ignore_errors=True)
@@ -167,27 +125,27 @@ def check_page(browser, demo, page):
 
 
 def main():
-    chosen = sys.argv[1:] or ["python", "r", "cpp", "julia"]
-    programs = {language: find_program(language) for language in chosen}
-    for language in [language for language, program in programs.items() if program is None]:
-        if sys.argv[1:]:
-            sys.exit("%s was not found" % language)
-        print("%s: skipped, since it was not found" % language)
-        del programs[language]
-    demos = [Demo(language, program) for language, program in programs.items()]
-    failures = 0
+    demos, failures = [], 0
+    for language in sys.argv[1:] or LANGUAGES:
+        try:
+            demos.append(Demo(language))
+        except Missing as error:
+            if sys.argv[1:]:
+                sys.exit(str(error))
+            print("Skipped: %s" % error)
+    launcher = None
     try:
-        for demo in demos:
-            demo.wait()
+        with concurrent.futures.ThreadPoolExecutor(len(demos)) as pool:
+            list(pool.map(Demo.start, demos))
         ways = [(demo.language, demo, {}) for demo in demos]
         python = next((demo for demo in demos if demo.language == "python"), None)
         if python:
-            versions = python.ask("info")["implementations"]
+            versions = python.question("info")["implementations"]
             ways = [("python, " + v, python, {"implementation": v}) for v in versions] + [way for way in ways if way[1] is not python]
         seed = int(os.environ.get("DEMO_SEED", 1))
         asked = questions(int(os.environ.get("DEMO_COUNT", 60)), random.Random(seed))
         with concurrent.futures.ThreadPoolExecutor(len(ways)) as pool:
-            answers = list(pool.map(lambda way: [simplify(way[1].ask(name, **values, **way[2])) for name, values in asked], ways))
+            answers = list(pool.map(lambda way: [simplify(way[1].question(name, **values, **way[2])) for name, values in asked], ways))
         for (name, _, _), other in zip(ways[1:], answers[1:]):
             for question, one, two in zip(asked, answers[0], other):
                 if not same(one, two):
@@ -196,36 +154,43 @@ def main():
                         print("DIFFERENT: %s\n  %s: %s\n  %s: %s" % (question, ways[0][0], json.dumps(one)[:1500], name, json.dumps(two)[:1500]))
         print("%d questions, answered by: %s" % (len(asked), "; ".join(way[0] for way in ways)))
         for demo in demos:  # These depend on the clock
-            events, now = demo.ask("timeline")["events"], demo.ask("now", zone="Asia/Tokyo")["time"]
+            events, now = demo.question("timeline")["events"], demo.question("now", zone="Asia/Tokyo")["time"]
             assert len(events) == len(TEXT["events"]) and now[8] == "Asia/Tokyo" and abs(now[0] - time.gmtime().tm_year) <= 1
-            assert [round(e["years"]) for e in events[:3]] == [round(e["years"]) for e in demos[0].ask("timeline")["events"][:3]]
-            assert [(e["text"], e["tai"]) for e in events] == [(e["text"], e["tai"]) for e in demos[0].ask("timeline")["events"]]
+            assert [round(e["years"]) for e in events[:3]] == [round(e["years"]) for e in demos[0].question("timeline")["events"][:3]]
+            assert [(e["text"], e["tai"]) for e in events] == [(e["text"], e["tai"]) for e in demos[0].question("timeline")["events"]]
             for name in ("index.html", "style.css", "app.js", "text.json"):
                 with urllib.request.urlopen(demo.address + name.replace("index.html", ""), timeout=60) as reply:
                     if reply.read() != (HERE / "web" / name).read_bytes():
                         failures += 1
                         print("%s sent a different %s" % (demo.language, name))
-            assert len(demo.ask("tour")["steps"]) == STEPS and "error" in demo.ask("now", zone="Nowhere")
+            assert len(demo.question("tour")["steps"]) == STEPS and "error" in demo.question("now", zone="Nowhere")
         browser = find_browser()
         if browser is None:
             if os.environ.get("DEMO_BROWSER") == "required":
                 sys.exit("No browser was found")
             print("The pages were not tested, since there is no browser")
         else:
-            checks = [(demo, page) for demo in demos for page in PAGES if page != "speed" or demo is python]
+            # The launcher presses every button in every language, so one page of each program is enough
+            checks = [(demo.language, demo.address, page) for i, demo in enumerate(demos) for page in (PAGES if not python or demo is python else [PAGES[i % 7]])
+                      if page != "speed" or demo is python]
+            if python:  # The test presses the button for each language too
+                launcher = Demo("python")
+                launcher.command = [sys.executable, str(HERE / "launcher.py")]
+                launcher.start()
+                launcher.question("info")
+                checks += [("launcher", launcher.address, page) for page in PAGES]
             with concurrent.futures.ThreadPoolExecutor(min(6, os.cpu_count() or 2)) as pool:
-                for (demo, page), problem in zip(checks, pool.map(lambda check: check_page(browser, *check), checks)):
+                for (name, _, page), problem in zip(checks, pool.map(lambda check: check_page(browser, *check[1:]), checks)):
                     if problem:
                         failures += 1
-                        print("%s, page %s: %s" % (demo.language, page, problem))
+                        print("%s, page %s: %s" % (name, page, problem))
             print("%d pages opened, and all of their buttons pressed" % len(checks))
         for demo in demos:
             if demo.process.poll() is not None:
                 failures += 1
-                demo.log.seek(0)
-                print("%s stopped with the code %#x:\n%s" % (demo.language, demo.process.returncode & 0xFFFFFFFF, demo.log.read().decode("utf-8", "replace")))
+                print("%s stopped with the code %#x:\n%s" % (demo.language, demo.process.returncode & 0xFFFFFFFF, demo.output()))
     finally:
-        for demo in demos:
+        for demo in demos + [launcher] * bool(launcher):
             demo.stop()
     sys.exit("%d failures" % failures if failures else 0)
 

@@ -4,35 +4,12 @@
 //   cpp_demo --port 8123 --serve   Only answer questions, for a test or another browser
 //
 // README.md says how to build it.
-#ifdef _WIN32
-#define NOMINMAX
-#define WIN32_LEAN_AND_MEAN
-#include <winsock2.h>
-#include <windows.h>
-#include <shellapi.h>
-using Socket = SOCKET;
-#else
-#include <csignal>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <unistd.h>
-using Socket = int;
-#endif
+#include "server.h"
 #include "ultimate_datetime.hpp"
-#include <atomic>
-#include <chrono>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
-#include <fstream>
 #include <functional>
-#include <iostream>
-#include <iterator>
 #include <map>
-#include <optional>
 #include <sstream>
-#include <thread>
 using namespace ultimate_datetime;
 
 // Text -------------------------------------------------------------------------------------------------------------------
@@ -86,9 +63,16 @@ static std::vector<std::string> split(const std::string & value, char separator)
 
 // The answers ------------------------------------------------------------------------------------------------------------
 
-using Values = std::map<std::string, std::string>;
+// The values from the page
+class Question {
+public:
+	explicit Question(const Values & values) : values_(values) {}
+	std::string at(const char * name) const { return getValue(&values_, name); }
+private:
+	const Values & values_;
+};
 
-static std::string info(const Values &)
+static std::string info(const Question &)
 {
 	std::vector<std::string> names;
 	for (const std::string & zone : timeZones()) names.push_back(quote(zone));
@@ -108,7 +92,7 @@ static std::string run(const char * code, const std::function<std::string()> & f
 #define SHOW(...) steps.push_back(run(#__VA_ARGS__, [&] { return text(__VA_ARGS__); }));
 #define SET(name, ...) auto name = __VA_ARGS__; steps.push_back(step("auto " #name " = " #__VA_ARGS__, text(name), false));
 
-static std::string tour(const Values &)
+static std::string tour(const Question &)
 {
 	std::vector<std::string> steps;
 	SET(meet, LocalDatetime({ 2019, 7, 23, 10 }, "America/New_York", Options().precision(Precision::Minute, 1)))
@@ -184,7 +168,7 @@ template <class T> double difference(const T & b, const T & a)
 }
 static int order(const DateCoords & a, const DateCoords & b) { return (a > b) - (a < b); }
 
-static std::string now(const Values & values)
+static std::string now(const Question & values)
 {
 	try
 	{
@@ -200,7 +184,7 @@ static std::string now(const Values & values)
 	catch (const DatetimeError & error) { return failure(error.what()); }
 }
 
-static std::string zones(const Values & values)
+static std::string zones(const Question & values)
 {
 	try
 	{
@@ -223,7 +207,7 @@ static std::string zones(const Values & values)
 	catch (const DatetimeError & error) { return object({ { "error", quote(error.what()) }, { "repeated", "false" } }); }
 }
 
-static std::string arithmetic(const Values & values)
+static std::string arithmetic(const Question & values)
 {
 	std::int64_t n = std::stoll(values.at("n"));
 	std::string unit = values.at("unit");
@@ -257,7 +241,7 @@ static std::string arithmetic(const Values & values)
 		{ "repeatedA", repeatedA ? "true" : "false" }, { "repeatedB", repeatedB ? "true" : "false" } });
 }
 
-static std::string compare(const Values & values)
+static std::string compare(const Question & values)
 {
 	try
 	{
@@ -275,7 +259,7 @@ static std::string compare(const Values & values)
 	catch (const DatetimeError & error) { return failure(error.what()); }
 }
 
-static std::string calendar(const Values & values)
+static std::string calendar(const Question & values)
 {
 	std::vector<DateCoords> dates;
 	Calendar which = Calendar(std::stoul(values.at("calendar")));
@@ -301,7 +285,7 @@ static std::string calendar(const Values & values)
 		{ "weekday", std::to_string(static_cast<int>(date.dayOfWeek())) }, { "dayOfYear", std::to_string(date.dayOfYear()) }, { "others", list(others) } });
 }
 
-static std::string leaps(const Values &)
+static std::string leaps(const Question &)
 {
 	std::vector<std::string> found;
 	for (int year = 1972; year < 2030; year++) for (int month : { 6, 12 })
@@ -323,7 +307,7 @@ static std::string leaps(const Values &)
 	return object({ { "leaps", list(found) } });
 }
 
-static std::string timeline(const Values &)
+static std::string timeline(const Question &)
 {
 	UTCDatetime today = UTCDatetime::now(Precision::Second, 1);
 	std::vector<std::string> events;
@@ -354,168 +338,23 @@ static std::string timeline(const Values &)
 	return object({ { "events", list(events) } });
 }
 
-static std::string ping(const Values &) { return "{}"; }
+static std::string ping(const Question &) { return "{}"; }
 
-// The server and the window ----------------------------------------------------------------------------------------------
-
-static double seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-static std::atomic<double> stopAt{ HUGE_VAL };
-
-static std::string decode(const std::string & value)
+static char * answer(const char * name, const Values * values)
 {
-	std::string result;
-	for (size_t i = 0; i < value.size(); i++)
-	{
-		if (value[i] == '%' && i + 2 < value.size())
-		{
-			result += static_cast<char>(std::strtol(value.substr(i + 1, 2).c_str(), nullptr, 16));
-			i += 2;
-		}
-		else result += value[i] == '+' ? ' ' : value[i];
-	}
-	return result;
-}
-
-static std::string answer(const std::string & name, const std::string & query)
-{
-	static const std::map<std::string, std::function<std::string(const Values &)>> answers = { { "ping", ping }, { "info", info }, { "tour", tour }, { "now", now },
+	static const std::map<std::string, std::string (*)(const Question &)> answers = { { "ping", ping }, { "info", info }, { "tour", tour }, { "now", now },
 		{ "zones", zones }, { "arithmetic", arithmetic }, { "compare", compare }, { "calendar", calendar }, { "leaps", leaps }, { "timeline", timeline } };
-	double start = seconds();
 	std::string result;
 	try
 	{
-		Values values;
-		for (const std::string & pair : split(query, '&'))
-		{
-			size_t equals = pair.find('=');
-			if (equals != std::string::npos) values[decode(pair.substr(0, equals))] = decode(pair.substr(equals + 1));
-		}
-		result = answers.at(name)(values);
+		auto found = answers.find(name);
+		if (found == answers.end()) return nullptr;
+		result = found->second(Question(*values));
 	}
 	catch (const std::exception & error) { result = object({ { "problem", quote(error.what()) } }); }
-	result.pop_back();
-	return result + (result == "{" ? "" : ",") + "\"ms\":" + number((seconds() - start) * 1000) + "}";
+	char * copy = static_cast<char *>(std::malloc(result.size() + 1));
+	if (copy != nullptr) std::memcpy(copy, result.c_str(), result.size() + 1);
+	return copy;
 }
 
-static void closeSocket(Socket connection)
-{
-#ifdef _WIN32
-	closesocket(connection);
-#else
-	close(connection);
-#endif
-}
-
-static void serve(Socket connection, const std::string & web)
-{
-	std::string request;
-	char buffer[4096];
-	while (request.find("\r\n\r\n") == std::string::npos && request.size() < 65536)
-	{
-		int count = static_cast<int>(recv(connection, buffer, sizeof(buffer), 0));
-		if (count <= 0) return closeSocket(connection); // The browser opens some connections that it does not use
-		request.append(buffer, static_cast<size_t>(count));
-	}
-	std::vector<std::string> words = split(request.substr(0, request.find("\r\n")), ' ');
-	std::string address = words.size() > 1 ? words[1] : "/", path = address.substr(0, address.find('?')), body, status = "200 OK", kind = "application/json";
-	static const std::map<std::string, std::pair<std::string, std::string>> files = { { "/", { "index.html", "text/html" } }, { "/style.css", { "style.css", "text/css" } },
-		{ "/app.js", { "app.js", "text/javascript" } }, { "/text.json", { "text.json", "application/json" } } };
-	stopAt = HUGE_VAL;
-	if (path == "/api/quit") stopAt = seconds() + 3; // The page is closing.  Stop soon, unless there is another request, such as when it is reloaded.
-	else if (files.count(path) != 0)
-	{
-		std::ifstream file(web + "/" + files.at(path).first, std::ios::binary);
-		body.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-		kind = files.at(path).second;
-	}
-	else if (path.rfind("/api/", 0) == 0) body = answer(path.substr(5), path.size() < address.size() ? address.substr(path.size() + 1) : "");
-	else status = "404 Not Found";
-	std::string reply = "HTTP/1.1 " + status + "\r\nContent-Type: " + kind + "; charset=utf-8\r\nContent-Length: " + std::to_string(body.size()) +
-		"\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" + body;
-	for (size_t sent = 0; sent < reply.size();)
-	{
-		int count = static_cast<int>(send(connection, reply.data() + sent, static_cast<int>(reply.size() - sent), 0));
-		if (count <= 0) break;
-		sent += static_cast<size_t>(count);
-	}
-	closeSocket(connection);
-}
-
-// Use Edge or Chrome to show the page in its own window, or else the usual browser
-static void openWindow(const std::string & address)
-{
-#ifdef _WIN32
-	std::string arguments = "--app=" + address + " --window-size=1240,840";
-	for (const char * browser : { "msedge.exe", "chrome.exe" })
-		if (reinterpret_cast<INT_PTR>(ShellExecuteA(nullptr, "open", browser, arguments.c_str(), nullptr, SW_SHOWNORMAL)) > 32) return;
-	ShellExecuteA(nullptr, "open", address.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-#else
-#ifdef __APPLE__
-	std::string command = "open -na 'Google Chrome' --args --app=" + address + " --window-size=1240,840 2>/dev/null || open " + address;
-#else
-	std::string command = "for b in google-chrome chromium microsoft-edge; do if command -v $b >/dev/null; then $b --app=" + address +
-		" --window-size=1240,840 >/dev/null 2>&1 & exit; fi; done; xdg-open " + address + " &";
-#endif
-	if (std::system(command.c_str()) != 0) std::cout << "Open that address in a browser." << std::endl;
-#endif
-}
-
-int main(int count, char ** arguments)
-{
-	int port = 0;
-	bool always = false;
-	std::string web = WEB_FOLDER;
-	for (int i = 1; i < count; i++)
-	{
-		std::string argument = arguments[i];
-		if (argument == "--serve") always = true;
-		else if (argument == "--port" && i + 1 < count) port = std::atoi(arguments[++i]);
-		else if (argument == "--web" && i + 1 < count) web = arguments[++i];
-	}
-	if (!std::ifstream(web + "/index.html"))
-	{
-		std::cerr << "The pages were not found in " << web << ".  Give their folder with --web." << std::endl;
-		return 1;
-	}
-#ifdef _WIN32
-	WSADATA data;
-	if (WSAStartup(MAKEWORD(2, 2), &data) != 0) return 1;
-#else
-	std::signal(SIGPIPE, SIG_IGN); // The browser can close a connection at any time
-#endif
-	Socket server = socket(AF_INET, SOCK_STREAM, 0);
-	sockaddr_in place = {};
-	place.sin_family = AF_INET;
-	place.sin_addr.s_addr = htonl(INADDR_LOOPBACK); // Only from this computer
-	place.sin_port = htons(static_cast<unsigned short>(port));
-	if (bind(server, reinterpret_cast<sockaddr *>(&place), sizeof(place)) != 0 || listen(server, 16) != 0)
-	{
-		std::cerr << "Port " << port << " is not available" << std::endl;
-		return 1;
-	}
-#ifdef _WIN32
-	int size = sizeof(place);
-#else
-	socklen_t size = sizeof(place);
-#endif
-	getsockname(server, reinterpret_cast<sockaddr *>(&place), &size);
-	std::string address = "http://127.0.0.1:" + std::to_string(ntohs(place.sin_port)) + "/";
-	std::cout << "The demonstration is at " << address << "\nIt stops when you close its window, or press Ctrl+C here." << std::endl;
-	std::thread([=]
-	{
-		for (;;)
-		{
-			Socket connection = accept(server, nullptr, nullptr);
-#ifdef _WIN32
-			if (connection == INVALID_SOCKET) continue;
-#else
-			if (connection < 0) continue;
-#endif
-			std::thread(serve, connection, web).detach();
-		}
-	}).detach();
-	if (!always) openWindow(address);
-	while (always || seconds() < stopAt) std::this_thread::sleep_for(std::chrono::milliseconds(200));
-	std::cout.flush();
-	std::_Exit(0); // Without waiting for the other threads
-}
+int main(int count, char ** arguments) { return runDemonstration(count, arguments, WEB_FOLDER, answer); }

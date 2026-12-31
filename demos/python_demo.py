@@ -300,14 +300,18 @@ class Handler(BaseHTTPRequestHandler):
         if not url.path.startswith("/api/"):
             return self.reply(404, "text/plain", b"Not found")
         values = dict(parse_qsl(url.query, keep_blank_values=True))
+        self.reply(200, "application/json", self.answer(url.path[5:], values))
+
+    def answer(self, name, values):
+        """The answer to a question, as JSON.  launcher.py replaces this."""
         start = time.perf_counter()
         try:
             u = VERSIONS[values.pop("implementation", next(iter(VERSIONS)))]
-            answer = ANSWERS[url.path[5:]](u, **values)
+            answer = ANSWERS[name](u, **values)
         except Exception as error:
             answer = {"problem": "%s: %s" % (type(error).__name__, error)}
         answer["ms"] = (time.perf_counter() - start) * 1000
-        self.reply(200, "application/json", json.dumps(answer).encode())
+        return json.dumps(answer).encode()
 
     def do_POST(self):
         """The page is closing.  Stop soon, unless there is another request, such as when it is reloaded."""
@@ -347,12 +351,21 @@ def open_window(address):
 
 def main():
     global VERSIONS
-    parser = argparse.ArgumentParser(description="The Python demonstration of Ultimate Datetime")
+    options = read_options("The Python demonstration of Ultimate Datetime")
+    VERSIONS = load_versions()
+    run(options, Handler)
+
+
+def read_options(description):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--serve", action="store_true", help="do not open a window")
-    options = parser.parse_args()
-    VERSIONS = load_versions()
-    server = Server(("127.0.0.1", options.port), Handler)
+    return parser.parse_args()
+
+
+def run(options, handler):
+    """Serve the pages until the window closes"""
+    server = Server(("127.0.0.1", options.port), handler)
     address = "http://127.0.0.1:%d/" % server.server_address[1]
     print("The demonstration is at %s\nIt stops when you close its window, or press Ctrl+C here." % address, flush=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()

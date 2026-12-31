@@ -1,6 +1,16 @@
 # Demonstrations
 
-These programs show what Ultimate Datetime can do. They are the same in Python, R, C++ and Julia, and each one uses its own language for every date:
+These programs show what Ultimate Datetime can do. They are the same in C, C++, C#, Python, R and Julia, and each one uses its own language for every date.
+
+## All of the languages in one window
+
+On Windows, double-click `demos\launcher.bat`. Anywhere, run this in the project folder, after you [build the C library](../MANUAL.md#build-the-c-library):
+
+```sh
+python demos/launcher.py
+```
+
+The buttons at the top left change the language, and stay on the same page. The time that each answer took is at the bottom left. The launcher needs Python 3.9 or later. It starts each of the other languages when you first choose it, and turns off any that are not installed. It builds the programs in C, C++ and C# for you, which takes about half a minute the first time.
 
 | Page | What it shows |
 |---|---|
@@ -15,30 +25,33 @@ These programs show what Ultimate Datetime can do. They are the same in Python, 
 
 ![The time zones page, with a clock for each city](picture.png)
 
-## Start one
+## One language
 
-Run these in the project folder, after you [build the C library](../MANUAL.md#build-the-c-library). R also needs its package, and Julia needs `Nullables`.
+These need only their own language. R also needs its package, and Julia needs `Nullables`.
 
 | Language | Command |
 |---|---|
+| C on Windows | Double-click `demos\c_demo.bat`, which builds it with Visual Studio and starts it |
+| C++ on Windows | Double-click `demos\cpp_demo.bat`, which does the same |
+| C and C++ on Linux and macOS | See below |
+| C# | `dotnet run --project demos/csharp -c Release` |
 | Python | `python demos/python_demo.py` |
 | R | `Rscript demos/r_demo.R`, or `source("demos/r_demo.R")` in R |
 | Julia | `julia demos/julia_demo.jl` |
-| C++ on Windows | Double-click `demos\cpp_demo.bat`, which builds it with Visual Studio and starts it |
-| C++ on Linux and macOS | See below |
-| C# on Windows | `dotnet run --project csharp/Demo -c Release`, a [separate program](../csharp/README.md#demonstration) with similar pages |
 
 ```sh
 cmake -S demos -B build/demos
 cmake --build build/demos
-./build/demos/Release/cpp_demo
+./build/demos/Release/c_demo      # or cpp_demo
 ```
+
+There is also [another in C#](../csharp/README.md#demonstration), with similar pages, that uses WPF.
 
 The program opens its own window with Edge or Chrome, or a page in your browser if you have neither. It stops when you close the window. The pages come from the program itself, and nothing uses the internet or can be reached from another computer.
 
 ## Python's two versions
 
-The switch at the top left changes between the compiled and `ctypes` versions of the Python package. The answers are the same. The time that each answer took is at the bottom left, and the Speed page compares the two. If you have no C compiler, only `ctypes` is there.
+The switch below the languages changes between the compiled and `ctypes` versions of the Python package. The answers are the same. The Speed page compares the two. If you have no C compiler, only `ctypes` is there.
 
 ## Test
 

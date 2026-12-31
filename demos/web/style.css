@@ -13,6 +13,10 @@ nav .foot { font-size: 11px; }
 #menu button { display: block; width: 100%; padding: 10px 18px; margin: 0; border: 0; border-left: 3px solid transparent; border-radius: 0; background: none; color: #dce4ef; text-align: left; font-size: 14px; }
 #menu button:hover { background: #263a57; }
 #menu button[aria-current] { background: #304766; border-color: #4fd1c5; color: white; }
+#languages { margin: 0 14px 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+#languages button { margin: 0; padding: 6px 2px; background: none; border-color: #44597a; color: #dce4ef; }
+#languages button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: white; }
+#languages small { grid-column: 1 / -1; }
 #switch { margin: 0 14px 16px; }
 #switch div { display: flex; border: 1px solid #44597a; border-radius: 6px; overflow: hidden; }
 #switch button { flex: 1; margin: 0; border: 0; border-radius: 0; background: none; color: #dce4ef; padding: 6px 4px; }
@@ -114,6 +118,8 @@ svg text { fill: var(--muted); font-size: 11px; }
 .speed .compiled { background: var(--accent-soft); }
 .speed .ctypes { background: var(--second-soft); }
 
+#starting { position: fixed; inset: 0 0 0 210px; background: rgba(244, 246, 250, .85); display: grid; place-content: center; text-align: center; font-size: 20px; }
+#starting p { font-size: 14px; color: var(--muted); margin: 6px 0; }
 #problem { position: fixed; left: 230px; right: 20px; bottom: 20px; background: var(--wrong); color: white; border-radius: 8px; padding: 12px 16px; }
 @media (max-width: 900px) {
   body { flex-direction: column; height: auto; }

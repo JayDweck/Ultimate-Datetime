@@ -1,8 +1,9 @@
-// The pages of the demonstrations.  All of the dates come from the program that serves this page: see ../README.md.
+// The pages of the demonstrations.  All of the dates come from the program that serves this page, or from the one for
+// the chosen language when the launcher serves it: see ../README.md.
 "use strict";
 
 const page = document.getElementById("page");
-let info, text, waiting = 0, implementation = "", redraw = () => {}, leave = () => {};
+let info, text, waiting = 0, implementation = "", language = "", redraw = () => {}, leave = () => {};
 
 // Create an element.  Attributes that begin with "on" are event handlers.
 function h(tag, attributes, ...children) {
@@ -31,7 +32,7 @@ function show(message) {
 }
 
 async function ask(name, parameters = {}) {
-  const query = new URLSearchParams(implementation ? { ...parameters, implementation } : parameters);
+  const query = new URLSearchParams({ ...parameters, ...(implementation && { implementation }), ...(language && { language }) });
   let answer;
   waiting++;
   try {
@@ -150,7 +151,7 @@ function examples(...list) {
 // The pages --------------------------------------------------------------------------------------------------------
 
 async function tourPage() {
-  heading("Guided tour", `Each step runs the ${info.language} code that it shows.  Use the buttons, or Page Up and Page Down.`);
+  heading("Guided tour", "Each step runs the code that it shows.  Use the buttons, or Page Up and Page Down.");
   const steps = [], list = h("ul", {}), chapter = h("div", { class: "result", style: "font-size:14px" }), title = h("div", { class: "text" });
   const code = h("div", { class: "source code" }), label = h("div", { class: "label" }), result = h("div", { class: "result" }), position = h("span");
   const back = h("button", { onclick: () => go(current - 1) }, "Back"), next = h("button", { class: "primary", onclick: () => go(current + 1) }, "Next");
@@ -541,11 +542,12 @@ async function speedPage() {
 // Start ------------------------------------------------------------------------------------------------------------
 
 const PAGES = [["tour", "Guided tour", tourPage], ["zones", "Time zones", zonesPage], ["arithmetic", "Arithmetic", arithmeticPage], ["uncertainty", "Uncertainty", uncertaintyPage],
-  ["calendars", "Calendars", calendarsPage], ["leaps", "Leap seconds", leapSecondsPage], ["timeline", "Timeline", timelinePage]];
+  ["calendars", "Calendars", calendarsPage], ["leaps", "Leap seconds", leapSecondsPage], ["timeline", "Timeline", timelinePage],
+  ["speed", "Speed", speedPage]];
 
 // The address can end with #page.  With #page/test, press all of its buttons, one at a time.
 async function open() {
-  const [name, test] = location.hash.slice(1).split("/"), chosen = PAGES.find(entry => entry[0] === name) || PAGES[0];
+  const [name, test] = location.hash.slice(1).split("/"), chosen = PAGES.find(entry => entry[0] === name && (name !== "speed" || info.implementations)) || PAGES[0];
   leave();
   leave = () => {};
   redraw = () => {};
@@ -556,8 +558,8 @@ async function open() {
     page.querySelectorAll("button")[i].click();
     await settle();
   }
-  for (const button of test ? [...document.querySelectorAll("#switch button")].reverse() : []) {
-    button.click();
+  for (let i = 0; test && i < document.querySelectorAll("#languages button, #switch button").length; i++) {
+    document.querySelectorAll("#languages button, #switch button")[i].click();
     await settle();
   }
   document.body.dataset.ready = chosen[0];
@@ -566,6 +568,7 @@ async function open() {
 function drawSwitch() {
   const area = document.getElementById("switch");
   area.hidden = !info.implementations;
+  area.replaceChildren();
   if (!info.implementations) return;
   const missing = !info.implementations.includes("compiled");
   area.replaceChildren(h("div", { role: "group", "aria-label": "Version of the Python package" }, ["compiled", "ctypes"].map(name =>
@@ -576,17 +579,67 @@ function drawSwitch() {
     } }, name))), h("small", {}, missing ? "The compiled version was not built." : "Version of the Python package"));
 }
 
-async function start() {
-  [info, text] = [await ask("info"), await (await fetch("text.json")).json()];
-  document.title = `Ultimate Datetime in ${info.language}`;
-  document.getElementById("language").textContent = info.language + " demonstration";
-  document.getElementById("zones").append(...info.zones.map(zone => h("option", { value: zone })));
-  if (info.implementations) {
-    implementation = info.implementations[0];
-    PAGES.push(["speed", "Speed", speedPage]);
-    drawSwitch();
+// The launcher has a button for each language.  Some may not be installed.
+function drawLanguages() {
+  const area = document.getElementById("languages"), missing = languages.filter(entry => entry.missing);
+  area.hidden = !languages.length;
+  area.replaceChildren(...languages.map(entry => h("button", { "aria-pressed": String(entry.id === language), disabled: !!entry.missing, title: entry.missing || undefined,
+    onclick: () => choose(entry.id) }, entry.name)), ...(missing.length ? [h("small", {}, missing.map(entry => entry.missing).join("  "))] : []));
+}
+
+async function choose(id) {
+  if (id === language) return;
+  const before = [language, implementation], entry = languages.find(item => item.id === id), starting = document.getElementById("starting");
+  [language, implementation] = [id, ""];
+  waiting++;
+  if (!entry.started) {
+    starting.replaceChildren(`Starting ${entry.name}...`, h("p", {}, entry.note || ""));
+    starting.hidden = false;
   }
+  try {
+    const answer = await ask("info");
+    if (language !== id) return; // Another one was chosen while this one started
+    if (answer.error) {
+      entry.missing = answer.error;
+      throw new Error(answer.error);
+    }
+    entry.started = true;
+    use(answer);
+    if (location.hash.startsWith("#speed") && !info.implementations) location.hash = "tour";
+    else await redraw();
+  } catch (error) {
+    if (language === id) [language, implementation] = before;
+    show(error.message);
+    drawLanguages();
+  } finally {
+    starting.hidden = true;
+    waiting--;
+  }
+}
+
+function use(answer) {
+  info = answer;
+  implementation = info.implementations ? info.implementations[0] : "";
+  document.title = languages.length ? "Ultimate Datetime" : `Ultimate Datetime in ${info.language}`;
+  document.getElementById("language").textContent = info.language + " demonstration";
+  document.getElementById("zones").replaceChildren(...info.zones.map(zone => h("option", { value: zone })));
+  document.querySelector("#menu [data-page=speed]").hidden = !info.implementations;
+  drawSwitch();
+  drawLanguages();
+}
+
+let languages = [];
+
+async function start() {
+  const [answer, words] = [await ask("info"), await (await fetch("text.json")).json()];
+  text = words;
   document.getElementById("menu").append(...PAGES.map(([name, title]) => h("button", { "data-page": name, onclick: () => { location.hash = name; } }, title)));
+  if (answer.languages) {
+    languages = answer.languages;
+    language = answer.chosen;
+    languages.find(entry => entry.id === language).started = true;
+  }
+  use(answer);
   window.addEventListener("hashchange", open);
   // The program stops soon after the window closes, unless something asks again, such as when the page is reloaded
   window.addEventListener("pagehide", () => navigator.sendBeacon("api/quit"));

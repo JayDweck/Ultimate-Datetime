@@ -435,10 +435,12 @@ Checked with random values from the Big Bang to the year 87 billion on 6 calenda
 
 All follow the design of the Python package.
 
-`demos` has demonstrations in Python, R, C++ and Julia, which share the pages in `demos/web`. Each program is a small web server that only answers this computer. It calculates every date with its own library, and returns JSON. The names of the questions are in `ANSWERS` in `python_demo.py`, and are the same in each. None needs a package beyond the library.
+`demos` has demonstrations in C, C++, C#, Python, R and Julia, which share the pages in `demos/web`. Each program is a small web server that only answers this computer. It calculates every date with its own library, and returns JSON. The names of the questions are in `ANSWERS` in `python_demo.py`, and are the same in each. None needs a package beyond the library.
 
-- `demos/test_demos.py` asks every language the same random questions, compares the answers, then opens each page in a browser and presses its buttons. A change to an answer must be made in all four.
+- `demos/test_demos.py` asks every language the same random questions, compares the answers, then opens each page in a browser and presses its buttons. A change to an answer must be made in all six.
 - The words of the tour are in `web/text.json`, and the code for each step is in each program, in the same order.
+- `launcher.py` shows them all in one window. It starts each program when its language is first chosen, builds those in C, C++ and C# if their source has changed, and passes on the questions.
+- `server.h` is the web server for C and C++. They include the C++ runtime, since a first version that read files with `std::ifstream` crashed on the Windows computers of GitHub, probably because an older runtime was installed there.
 - The Python one imports the package twice, compiled and `ctypes`, as separate modules.
 - R uses the web server of its help pages, `tools:::.httpd.handlers.env`, since its own sockets would listen to other computers.
 - The page tells the program when it closes, and the program then stops after 3 seconds.

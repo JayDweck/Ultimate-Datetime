@@ -134,7 +134,7 @@ For many dates at once, `ultimate_datetime.arrays` works on [whole NumPy arrays]
 
 ## Demonstrations
 
-Programs in C#, Python, R, C++ and Julia show clocks around the world, calendars with missing days, leap seconds, uncertain times and a timeline of the universe. For example, `python demos/python_demo.py`. See [demos](demos/README.md).
+`python demos/launcher.py` shows clocks around the world, calendars with missing days, leap seconds, uncertain times and a timeline of the universe. Buttons change between C, C++, C#, Python, R and Julia. On Windows, double-click `demos\launcher.bat`. See [demos](demos/README.md).
 
 ![The time zones page, with a clock for each city](demos/picture.png)
 

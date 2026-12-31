@@ -174,9 +174,7 @@ jobs:
           DEMO_BROWSER: ${{ runner.os != 'macOS' && matrix.os != 'ubuntu-24.04-arm' && 'required' || '' }}
         run: |
           export R_LIBS="$RUNNER_TEMP/rlib"
-          cmake -S demos -B build/demos -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/demos --config Release
-          python demos/test_demos.py python r cpp julia
+          python demos/test_demos.py c cpp csharp python r julia
 
       - name: Run the examples in the manual, for every language
         timeout-minutes: 10
