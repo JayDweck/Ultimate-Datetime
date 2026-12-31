@@ -169,6 +169,7 @@ internal static class Program
         Check(DateCoords.FromWeekdayRule(2019, 11, 4, DayOfWeek.Thursday) == new DateCoords(2019, 11, 28));
         Check(DateCoords.FromWeekdayRule(2019, 5, DateCoords.LastWeek, DayOfWeek.Monday) == new DateCoords(2019, 5, 27));
         Throws<DatetimeException>(() => DateCoords.FromWeekdayRule(2019, 11, 5, DayOfWeek.Monday));
+        Throws<DatetimeException>(() => DateCoords.FromWeekdayRule(2019, 3, DateCoords.LastWeek, DayOfWeek.Tuesday, 27));
         Throws<DatetimeException>(() => new DateCoords(1752, 9, 5, Calendar.Britain));
         Text(new DateCoords(-43, 3, 15), "15-Mar-44 BCE");
         Throws<DatetimeException>(() => new DateCoords(1958, 12, 26, (Calendar)19588218));

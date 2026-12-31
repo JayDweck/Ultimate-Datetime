@@ -388,6 +388,9 @@ static void regressionChecks(FILE *ofp)
 	}
 	d = createDateCoordsFromWeekdayRule(0, 3901, 2, 1, 1, 2, 39010131);
 	reportCheck(ofp, d.dateInit != 0, "A weekday rule in a month that a calendar change skips");
+	reportCheck(ofp, dayOfMonthFromWeekdayRule(0, 2019, 3, 26, 6, 2, 0) == 26 && dayOfMonthFromWeekdayRule(0, 2019, 3, 0, 6, 2, 0) == 26 &&
+		dayOfMonthFromWeekdayRule(0, 2019, 3, 27, 6, 2, 0) == 0 && createDateCoordsFromWeekdayRule(0, 2019, 3, 29, 6, 2, 0).dateInit == InvalidDayOfMonth,
+		"The last Tuesday of a month, on or after a day");
 	reportCheck(ofp, createUTCDatetime(-13, -826151188, 12, 24, 20, 0, 0, 0, 0, 99, 0, 0, 1).taiInit != 0 && createUTCDatetime(100, 0, 1, 1, 0, 0, 0, 0, 0, 99, 0, 0, 1).taiInit != 0 &&
 		createUTCDatetime(99, 999999999, 12, 31, 23, 59, 59, 999999999, 999999999, 99, 0, 0, 1).taiInit == 0 &&
 		createLocalDatetime(100, 0, 1, 1, 5, 0, 0, 0, 0, 99, 0, 0, "Asia/Tokyo", 2, 0, 1).ldtInit == 0, "The beginning and end of time");
@@ -426,6 +429,12 @@ static void regressionChecks(FILE *ofp)
 		reportCheck(ofp, strcmp(asStringUncertainDouble(sum[0]), "1.10 +/- 0.01") == 0 && strcmp(asStringUncertainDouble(sum[1]), "1.10 +/- 0.01") == 0, "1 + (0.1 +/- 0.01) is 1.10 +/- 0.01");
 		reportCheck(ofp, sum[2].value == 0.75 && sum[3].value == -0.75 && sum[2].precision * sum[2].uncertainty < 1.e-15, "1 - 0.25 is 0.75");
 		reportCheck(ofp, sum[4].value == 3. && sum[4].uncertainty == 0. && sum[5].value == 130. && sum[5].precision == 10. && sum[5].uncertainty == 2., "1 + 2 is exact, and 7 + (120 +/- 20) is 130 +/- 20");
+		sum[0] = addUncertainDoubles(createUncertainDouble(891., 1., 1.), createUncertainDouble(-800., 100., 2.));
+		sum[1] = createUncertainDouble(-0.5, 1., 2.);
+		sum[2] = createUncertainDouble(0.49, 1., 2.);
+		sum[3] = createUncertainDouble(0.7e-30, 1e-30, 2.);
+		reportCheck(ofp, sum[0].value == 100. && sum[0].precision == 100. && sum[0].uncertainty == 2.01 && sum[1].value == -1. && sum[2].value == 0. &&
+			fabs(sum[3].value - 1e-30) < 1e-45, "A value less than its precision is rounded to the nearest");
 		reportCheck(ofp, strcmp(asStringUncertainDouble(createUncertainDouble(NAN, 0., 0.)), "Not a number") == 0, "The text of a value that is not a number");
 	}
 

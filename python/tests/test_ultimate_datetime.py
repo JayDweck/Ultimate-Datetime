@@ -253,11 +253,19 @@ class TestCalendars(unittest.TestCase):
         self.assertEqual(DateCoords(1712, 2, 30, calendar=Calendar.SWEDISH).to_gregorian(), DateCoords(1712, 3, 11))
         self.assertEqual(str(DateCoords(-43, 3, 15)), "15-Mar-44 BCE")
 
+    def test_small_uncertain_numbers(self):
+        total = UncertainFloat(891, precision=1, uncertainty=1) + UncertainFloat(-800, precision=100, uncertainty=2)
+        self.assertEqual((total.value, total.precision), (100, 100))
+        self.assertAlmostEqual(total.error, 201)
+
     def test_weekday_rules(self):
         self.assertEqual(DateCoords.from_weekday_rule(2019, 11, 4, Weekday.THURSDAY), DateCoords(2019, 11, 28))
         self.assertEqual(DateCoords.from_weekday_rule(2019, 5, LAST, Weekday.MONDAY), DateCoords(2019, 5, 27))
         self.assertEqual(DateCoords.from_weekday_rule(2020, 11, 1, Weekday.TUESDAY, after=2), DateCoords(2020, 11, 3))
         self.assertRaises(DatetimeError, DateCoords.from_weekday_rule, 2019, 11, 5, Weekday.MONDAY)
+        # The last Tuesday is the 26th
+        self.assertEqual(DateCoords.from_weekday_rule(2019, 3, LAST, Weekday.TUESDAY, after=26), DateCoords(2019, 3, 26))
+        self.assertRaises(DatetimeError, DateCoords.from_weekday_rule, 2019, 3, LAST, Weekday.TUESDAY, after=27)
 
     def test_python_dates(self):
         random.seed(3)

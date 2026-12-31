@@ -259,6 +259,8 @@ Dividing one length of time by another gives an uncertain number. You can also c
 - Any other number gets the uncertainty of a floating point number, about 16 digits.
 - An exact number does not make a result less precise: 1 + (0.1 ± 0.01) is 1.10 ± 0.01.
 
+**The uncertainty of a quotient is an estimate.** It adds the two relative uncertainties, which is accurate when they are small. (10 ± 1) / (2 ± 1) is 5 ± 3, but the quotient can be anything from 3 to 11. The same applies to dividing one length of time by another.
+
 ---
 
 ## 4. Calendars
@@ -289,7 +291,7 @@ Some countries' last Julian dates, to use as the calendar:
 
 Many dates are defined by a weekday, such as the fourth Thursday in November. A rule has a year, month, week and weekday. The week is 1 to 5, or 6 for the last. It can also have the earliest day of the month to consider: US election day is the first Tuesday from 2 November.
 
-If there is no such date, such as a fifth Monday in a month with four, it is an error.
+If there is no such date, such as a fifth Monday in a month with four, it is an error. So is a last Tuesday from the 29th on, if the last Tuesday is the 26th.
 
 ---
 

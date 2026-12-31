@@ -161,6 +161,7 @@ static void calendars()
 	CHECK(DateCoords::fromWeekdayRule(2019, 11, 4, Weekday::Thursday) == DateCoords(2019, 11, 28));
 	CHECK(DateCoords::fromWeekdayRule(2019, 5, LastWeek, Weekday::Monday) == DateCoords(2019, 5, 27));
 	THROWS(DatetimeError, DateCoords::fromWeekdayRule(2019, 11, 5, Weekday::Monday));
+	THROWS(DatetimeError, DateCoords::fromWeekdayRule(2019, 3, LastWeek, Weekday::Tuesday, 27));
 	THROWS(DatetimeError, DateCoords(1752, 9, 5, Calendar::Britain));
 	TEXT(DateCoords(-43, 3, 15), "15-Mar-44 BCE");
 	THROWS(DatetimeError, DateCoords(1958, 12, 26, static_cast<Calendar>(19588218)));

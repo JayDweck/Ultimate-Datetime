@@ -6518,10 +6518,10 @@ UncertainDouble createUncertainDouble(double ivalue, double iprecision, double i
 		uncertainty /= redfact;
 	}
 
-	//  If the magnitude of the precision is greater than the magnitude of the value, 
-	//	  the value is effectively noise.  As such, change the value to 0.
+	//  If the value is less than the precision, round it to the precision or to 0, whichever is nearer.  This was always 0,
+	//	  which could leave out part of the range, e.g., 891 +/- 1 - 800 +/- 200 was 0 +/- 200 instead of 100 +/- 200.
 	//
-	if (value != 0. && (floor(log10(fabs(value))) < floor(log10(precision)))) value = 0.;
+	if (value != 0. && (floor(log10(value)) < floor(log10(precision)))) value = (value / precision >= 0.5 ? precision : 0.);
 
 	//  Adjust the value based on the precision
 	//	Powers of 10 below 1 are not exact, but their inverses are, so use those to avoid an error in the last digit.
@@ -9048,7 +9048,7 @@ uint8_t dayOfMonthFromWeekdayRule(int8_t gigayear, int32_t year, uint8_t month, 
 			dayOfWeek - 4
 
 		dayOfWeek is based on 0 = Sunday
-		weekNumber == 6 indicates Last
+		weekNumber == 6 indicates Last, which must also be on or after onOrAfterDayOfMonth
 		weekNumbers from 1 to 4 are valid for all days of the week for all months, while weekNumber == 5 is only
 		valid for certain days of the week.
 	 */
@@ -9148,7 +9148,10 @@ uint8_t dayOfMonthFromWeekdayRule(int8_t gigayear, int32_t year, uint8_t month, 
 		//	 January, we would only have 1 or 2 valid days in February 
 		//
 		if (daysBack >= numValidDays) return 0;
-		else return validDays[numValidDays - daysBack - 1];
+		// The last such day can be before the earliest day to consider, e.g., the last Tuesday of March 2019, which is the
+		//	26th, on or after the 29th
+		if (validDays[numValidDays - daysBack - 1] < onOrAfterDayOfMonth) return 0;
+		return validDays[numValidDays - daysBack - 1];
 	}
 
 	// Find the day of the week of the day of the offset
