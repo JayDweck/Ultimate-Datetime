@@ -171,6 +171,11 @@ internal static class Program
         Throws<DatetimeException>(() => DateCoords.FromWeekdayRule(2019, 11, 5, DayOfWeek.Monday));
         Throws<DatetimeException>(() => new DateCoords(1752, 9, 5, Calendar.Britain));
         Text(new DateCoords(-43, 3, 15), "15-Mar-44 BCE");
+        Throws<DatetimeException>(() => new DateCoords(1958, 12, 26, (Calendar)19588218));
+        Throws<DatetimeException>(() => new DateCoords(1958, 12, 26).ToCalendar((Calendar)19588218));
+        Throws<DatetimeException>(() => new DateCoords(1000000100, 2, 29));
+        Check(new DateCoords(1000000100, 3, 1).DayOfWeek == DayOfWeek.Monday && new DateCoords(2000001935, 7, 23) == new DateCoords(2000001935, 7, 23).ToJulian());
+        Text(new UTCDatetime(2019, 7, 23) + new RelCalCoords(months: 1, precision: Precision.Month, uncertainty: 1), "Aug-2019 ± 1 month UTC");
         CalCoords jan31 = new(2019, 1, 31), c = new(1752, 9, 2, 9, calendar: Calendar.Britain);
         Check(jan31 + new RelCalCoords(months: 1) == new CalCoords(2019, 2, 28) && jan31 + new RelCalCoords(months: 1, endOfMonth: EndOfMonth.NDONM) == new CalCoords(2019, 3, 3));
         Throws<DatetimeException>(() => jan31 + new RelCalCoords(months: 1, endOfMonth: EndOfMonth.Error));

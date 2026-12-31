@@ -60,10 +60,10 @@ UInt32MultResult uInt32Mult (uint32_t f1, uint32_t f2)
 	// Result is f1H*f2H*2^32 + (f1L*f2H + f2L*f1H)*2^16 + f1L*f2L
 
 	// Form the partial products
-	a = f1H*f2H;
-	b = f1L*f2H;
-	c = f2L*f1H;
-	d = f1L*f2L;
+	a = (uint32_t)f1H*f2H;
+	b = (uint32_t)f1L*f2H;
+	c = (uint32_t)f2L*f1H;
+	d = (uint32_t)f1L*f2L;
 
 	// Divide b, c and d into 16-bit components
 	bL = Lower16(b);
@@ -82,7 +82,7 @@ UInt32MultResult uInt32Mult (uint32_t f1, uint32_t f2)
 	// The upper 16 bits of two16th contribute to res.high, while
 	//	the lower 16 bits contribute to res.low
 	res.high += Upper16(two16th);
-	res.low = Lower16(two16th) + dL;
+	res.low = ((uint32_t)Lower16(two16th) << 16) + dL;
 
 	return res;
 }
@@ -2583,8 +2583,8 @@ const char * asStringDatetime(int8_t inGigayear, int32_t inYear, uint8_t inMonth
 		y2.dayOfMonth = inDayOfMonth;
 		y2.calendar = calendar;
 		y2.dateInit = 0;
-		//	 If gigayear > 0, calendar is blank
-		if (gigayear > 0) calString = gregorian;
+		//	 If gigayear > 0, only the Julian calendar is different
+		if (gigayear > 0) calString = (calendar == 1 ? julian : gregorian);
 		//
 		//	Up to earliest transition date, calendar is blank
 		//
@@ -2818,6 +2818,11 @@ const char * asStringUTCDatetime(UTCDatetime u1, char stringUTC[], uint32_t cale
 	//
 	// Call asStringDatetime, setting frame and borA consistent with UTC
 	//
+	if (y2.dateInit != 0)
+	{
+		strcpy(stringUTC, "Invalid calendar");
+		return stringUTC;
+	}
 	return asStringDatetime(y2.gigayear, y2.year, y2.month, y2.dayOfMonth, u1.hour, u1.minute,
 		u1.second, getUTCNanosecond(u1), getUTCAttosecond(u1), calendar,
 		0, u1.precision, u1.uncertainty, "", 2, stringUTC);
@@ -3768,6 +3773,7 @@ uint32_t monthDayToDayOfYear(uint8_t month, uint8_t day, uint8_t numLeapDays)
 		0,307,308,309,310,311,312,313,314,315,316,317,318,319,320,321,322,323,324,325,326,327,328,329,330,331,332,333,334,335,336,0,
 		0,337,338,339,340,341,342,343,344,345,346,347,348,349,350,351,352,353,354,355,356,357,358,359,360,361,362,363,364,365,366,367
 	};
+	if (month > 12 || day > 31) return 0; // Not a date
 	switch (numLeapDays)
 	{
 	case 0:
@@ -4059,622 +4065,6 @@ int cumLeapSecondsAdj(TAITicks adjt1)
 	// Cannot get here
 	return 0;
 }
-
-//UTCDatetime calcTicks_old(UTCDatetime utc, uint32_t nanosecond, uint32_t attosecond)
-//{
-//	// Return a copy of utc, calculating tai and updating futureAdjust and taiInit, as necessary
-//	//  This function is called on the initial creation of a UTCDatetime or when 
-//	//		futureAdjust == 1.
-//	 UTCDatetime u2 = utc;
-//	 int dayOfYear;  // day of Year
-//	 int isLeapYr;
-//	 uint32_t gigaseconds;
-//	 uint32_t megaseconds, kiloseconds;
-//	 uint32_t seconds;
-//	 uint32_t tempseconds;
-//	 uint32_t full4Year;
-//	 uint32_t fullGigaYears, full1KYears, full100Years, full1200Years;
-//	 int firstYear;
-//	 int remYears, carry, borrow;
-//	 int cumLeapSecs = 0;
-//	 uint32_t borrowGiga;
-//
-//	 int32_t oct4 = monthDayToDayOfYear(10, 4, 0);
-//	 static const uint32_t secondsIn4JulianYears = 126230400; // 1461 * secondsPerDay; 
-//	 static const uint32_t lengthOfCreation = 561600; // 6 * secondsPerDay + secondsPerDay / 2;
-//
-//	 // Julian year initializations - 4 year cycle with one leap year every 4 years
-//	 //   There are 2 different year lengths, but every 4 year cycle is the same length
-//
-//	 // In order to avoid theese calculations being performed on every call, the variables need to be static.
-//	 //		However, calculations can not be performed on the initialization of static variables, so
-//	 //			just assign to a precomputed value.
-//
-//	 //uint32_t gigaSecsInJulianGigaYear = secondsIn4JulianYears / 4; // Value is an integer since seconds in 4 years is multiple of 400 - 31,557,600
-//	 //
-//	 //uint32_t gigaSecsInJulian1KYear = gigaSecsInJulianGigaYear / 1000000; // Value is truncated - 31(.5576)
-//	 //uint32_t megaSecsInJulian1KYear = (gigaSecsInJulianGigaYear - 1000000*gigaSecsInJulian1KYear)/1000;  // Remaining number of mega seconds, truncated - 557(.6)
-//	 //uint32_t kiloSecsInJulian1KYear = gigaSecsInJulianGigaYear - 1000000*gigaSecsInJulian1KYear - 1000*megaSecsInJulian1KYear; // Remaining number of kilosecs - 600
-//
-//	 //uint32_t gigaSecsInJulian100Year = gigaSecsInJulianGigaYear / 10000000; // Value is truncated - 3(.15576)
-//	 //uint32_t megaSecsInJulian100Year = (gigaSecsInJulianGigaYear - 10000000*gigaSecsInJulian100Year)/10000;  // Remaining number of mega seconds, truncated
-//																										  //	155(.76)
-//	 //uint32_t kiloSecsInJulian100Year = (gigaSecsInJulianGigaYear - 10000000*gigaSecsInJulian100Year - 
-//	 //										10000*megaSecsInJulian100Year) / 10; // Remaining number of kilosecs
-//																				 //   760
-//	 static const uint32_t gigaSecsInJulianGigaYear = 31557600;
-//	 static const uint32_t gigaSecsInJulian1KYear = 31;
-//	 static const uint32_t megaSecsInJulian1KYear = 557;
-//	 static const uint32_t kiloSecsInJulian1KYear = 600;
-//	 static const uint32_t gigaSecsInJulian100Year = 3;
-//	 static const uint32_t megaSecsInJulian100Year = 155;
-//	 static const uint32_t kiloSecsInJulian100Year = 760;
-//
-//	 /* Gregorian year initializations - 400 year cycle with leap years every 4 years except centuries not divisible by 400
-//	    As for Julian years, there are 2 different year lenghts, however the cycle is 400 years, not 4 years
-//	 		Given that the number of seconds in 400 years > 12e9, we need a slightly different approach than that used for
-//	 		Julian years.  Specifically, we will consider an "average" Gregorian year, which has 365.2425 days, so has
-//			a length of 31,556,952 seconds. */
-//
-//	 //uint32_t secondsInAverageGregorianYear = (303*365 + 97*366)*864/4; // 31,556,952
-//	 //uint32_t gigaSecsInGregorianGigaYear = secondsInAverageGregorianYear; // Value is an integer
-//	 //	A Gregorian 1KYear is not an acceptable unit, since it is not a multiple of 400.  As
-//	 //		such, use Grigroian 1200 Year.
-//	 //  Number of seconds in Gregorian1200Year is 1200 * 31,556,952 = 37,868,342,400
-//	 //uint32_t gigaSecsInGregorian1200Year = 37
-//	 //uint32_t megaSecsInGregorian1200Year = 868
-//	 //uint32_t kiloSecsInGregorian1200Year = 342
-//	 //uint32_t secsInGregorian1200Year = 400
-//
-//	// The following computation is for a 100 year period without a leap year in the initial year
-//	 //uint32_t secondsInGregorianCentury = (76*365+ 24*366) * 86400; // 3,155,673,600
-//	 //uint32_t gigaSecsInGregorian100Year = secondsInGregorianCentury / e9; // Value is truncated - 3(.1556736)
-//	 //uint32_t megaSecsInGregorian100Year = (secondsInGregorianCentury - e9*gigaSecsInGregorian100Year)/1000000;
-//																				  // Remaining number of mega seconds, truncated - 155(.6736)
-//	 //uint32_t kiloSecsInGregorian100Year = (secondsInGregorianCentury - e9*gigaSecsInGregorian100Year 
-//	 //										- 1000000*megaSecsInGregorian100Year) / 1000; // Remaining number of kilosecs, truncated - 673(.6)
-//	 //uint32_t secsInGregorian100Year = secondsInGregorianCentury - e9*gigaSecsInGregorian100Year 
-//	 //										- 1000000*megaSecsInGregorian100Year - 1000*kiloSecsInGregorian100Year; // Remaining number of seconds - 600
-//	 
-////	 static const uint32_t secondsInAverageGregorianYear = 31556952;
-//	 static const uint32_t gigaSecsInGregorianGigaYear = 31556952;
-//
-//	 static const uint32_t gigaSecsInGregorian1200Year = 37;
-//	 static const uint32_t megaSecsInGregorian1200Year = 868;
-//	 static const uint32_t kiloSecsInGregorian1200Year = 342;
-//	 static const uint32_t secsInGregorian1200Year = 400;
-//
-//	// The following computation is for a 100 year period without a leap year in the initial year
-////	 static const uint32_t secondsInGregorianCentury = 3155673600;
-//	 static const uint32_t gigaSecsInGregorian100Year = 3;
-//	 static const uint32_t megaSecsInGregorian100Year = 155;
-//	 static const uint32_t kiloSecsInGregorian100Year = 673;
-//	 static const uint32_t secsInGregorian100Year = 600;
-//
-//
-//	 TAIRelTicks r1, r1adj;
-//
-//	 // Initialize tai
-//	 u2.tai = Creation;
-//	 // For any datetime outside the leap second period, futureAdjust = 0.
-//	 //  Initialize to zero, and reset if necessary.
-//	 u2.futureAdjust = 0;
-//
-//	 // If all of the fields are valid, perform the calculations
-//	if (utc.taiInit == 0)
-//	{
-//		// TAIticks has not been computed for this UTCDatetime
-//
-//		// Datetime is after the Big Bang based on having passed the checks
-//		//	in createUTCDatetime
-//
-//		//  Detemine the period
-//		if (utc.gigayear == -13 && utc.year == bbYear)
-//		{
-//			// Within the Creation period
-//			if (utc.dayOfMonth == 25)
-//			{
-//				gigaseconds = 0;
-//				seconds = (utc.hour - 12) * 3600 + utc.minute * 60 + utc.second;
-//				u2.tai = createTicks(gigaseconds, seconds, nanosecond, attosecond);
-//				return u2;
-//			}
-//			else
-//			{
-//				// Between the 26th and 31st
-//				gigaseconds = 0;
-//				seconds = secondsPerDay / 2 + (utc.dayOfMonth - 26) * secondsPerDay + 
-//					utc.hour * 3600 + utc.minute * 60 + utc.second;
-//				u2.tai = createTicks(gigaseconds, seconds, nanosecond, attosecond);
-//				return u2;
-//			}
-//		}
-//		if  ((utc.gigayear < 0) || 
-//			(utc.gigayear == 0 && utc.year < -4712))  // Before 4713 BCE
-//		{
-//			// Within the Prehistoric period
-//			/*  Julian calendar has 4 year repeating periods, each of length 3*365 + 366 = 1461 days
-//			     Begin by determining the number of gigaseconds contained in the gigayears. */
-//			fullGigaYears = utc.gigayear + 13;
-//			borrow = 0;
-//			if (utc.year <= bbYear) // Period starts 1 Jan -13,826,151,187.
-//			{						//   To be a full billion years, must be
-//				 fullGigaYears --;	// at least within -12,826,151,187.
-//				 borrow = e9;
-//			}
-//			gigaseconds = gigaSecsInJulianGigaYear * fullGigaYears;
-//
-//			// Determine the number of 1K year periods remaining
-//			//  The numbers of giga, mega and kilo in 1K year is each < 1000.
-//			//		Therefore, can multiply each by 1e6, without an overflow
-//
-//			full1KYears = (utc.year + borrow - bbYear - 1) / 1000;
-//			gigaseconds += full1KYears * gigaSecsInJulian1KYear;
-//			megaseconds = full1KYears * megaSecsInJulian1KYear;
-//			kiloseconds = full1KYears * kiloSecsInJulian1KYear;
-//			remYears = utc.year + borrow - bbYear - 1 - 1000*full1KYears;
-//
-//			// Determine the number of 100 year periods remaining
-//			full100Years = remYears / 100;
-//			gigaseconds += full100Years * gigaSecsInJulian100Year;
-//			megaseconds += full100Years * megaSecsInJulian100Year;
-//			kiloseconds += full100Years * kiloSecsInJulian100Year;
-//			remYears -= 100*full100Years;
-//
-//			// Perform carries
-//			carry = kiloseconds / 1000;
-//			megaseconds += carry;
-//			kiloseconds -= carry*1000;
-//
-//			carry = megaseconds / 1000;
-//			gigaseconds += carry;
-//			megaseconds -= carry*1000;
-//
-//			// Compute seconds from megaseconds and kiloseconds
-//			tempseconds = megaseconds * 1000000 + kiloseconds * 1000;  // Max value is 999,999,000
-//
-//			// Determine the number of 4 year periods remaining
-//			full4Year = remYears / 4;
-//			remYears -= 4*full4Year;
-//
-//			// Less than a century remains, so the number of seconds fits in 32 bits
-//			//   The 4th year in the cycle is a leap year, so all remaining years are non leap
-//			seconds = full4Year * secondsIn4JulianYears + remYears * secondsInNonLeap;
-//
-//			// Perform carry
-//			carry = seconds/e9;
-//			gigaseconds += carry;
-//			seconds -= (uint32_t)carry * e9;
-//
-//			// Add in tempseconds 
-//			seconds += tempseconds;
-//
-//			// Remaining number of seconds is not enough to require any more carries.
-//			//	The createTicks function can take seconds > 1e9
-//
-//			// Add in the day of year, hours, minutes and seconds
-//			//  If there are 3 years remaining, the date is within a leap year
-//			isLeapYr = numLeapDays(utc.gigayear, utc.year, utc.calendar);
-//			dayOfYear = monthDayToDayOfYear(utc.month, utc.dayOfMonth, isLeapYr);
-//			seconds += (dayOfYear - 1) * secondsPerDay+ utc.hour * 3600 + utc.minute * 60 + utc.second
-//						+ lengthOfCreation;
-//
-//			// Perform carry
-//			carry = seconds/e9;
-//			gigaseconds += carry;
-//			seconds -= (uint32_t)carry * e9;
-//
-//			u2.tai = createTicks(gigaseconds, seconds, nanosecond, attosecond);
-//			return u2;
-//		}
-//		// 1582 is not a leap year
-//		dayOfYear = monthDayToDayOfYear(utc.month, utc.dayOfMonth, 0);
-//		if ( (utc.gigayear == 0 && utc.year < 1582)  ||  // Before 1582
-//			 (utc.gigayear == 0 && utc.year == 1582 && dayOfYear <= oct4) || // Before change to Gregorian calendar
-//			 (utc.gigayear == 0 && utc.year < 1923 && utc.calendar == 1) ) // Latest usage of Julian calendar
-//		{
-//			// Within the Julian period - 4713 BCE is a leap year
-//			remYears = utc.year + 4712;
-//
-//			// Determine the number of 100 year periods remaining
-//			full100Years = remYears / 100;
-//			gigaseconds = full100Years * gigaSecsInJulian100Year;
-//			megaseconds = full100Years * megaSecsInJulian100Year;
-//			kiloseconds = full100Years * kiloSecsInJulian100Year;
-//			remYears -= 100*full100Years;
-//
-//			// Perform carries
-//			carry = kiloseconds / 1000;
-//			megaseconds += carry;
-//			kiloseconds -= carry*1000;
-//
-//			carry = megaseconds / 1000;
-//			gigaseconds += carry;
-//			megaseconds -= carry*1000;
-//
-//			// Compute seconds from megaseconds and kiloseconds
-//			tempseconds = megaseconds * 1000000 + kiloseconds * 1000;  // Max value is 999,999,000
-//
-//			// Determine the number of 4 year periods remaining
-//			full4Year = remYears / 4;
-//			remYears -= 4*full4Year;
-//
-//			// Less than a century remains, so the number of seconds fits in 32 bits
-//			seconds = full4Year * secondsIn4JulianYears + remYears * secondsInNonLeap;
-//			// The first remaining year is a leap year, since 4713 BCE is a leap year
-//			if (remYears > 0) seconds += secondsPerDay;
-//
-//			// Perform carry
-//			carry = seconds/e9;
-//			gigaseconds += carry;
-//			seconds -= (uint32_t)carry * e9;
-//
-//			// Add in tempseconds 
-//			seconds += tempseconds;
-//
-//			// Remaining number of seconds is not enough to require any more carries.
-//			//	The createTicks function can take seconds > 1e9
-//
-//			// Add in the day of year, hours, minutes and seconds
-//			//  If there are no years remaining, the date is within a leap year
-//			isLeapYr = numLeapDays(utc.gigayear, utc.year, utc.calendar);
-//			dayOfYear = monthDayToDayOfYear(utc.month, utc.dayOfMonth, isLeapYr);
-//			seconds += (dayOfYear - 1) * secondsPerDay + utc.hour * 3600 + utc.minute * 60 + utc.second;
-//
-//			// Create a relative ticks value then add to the start date of the period
-//			u2.tai = addRelTicksToTicks(Julian,   createRelTicks(gigaseconds, seconds, nanosecond, attosecond, 0));
-//			return u2;
-//		}
-//		if (utc.gigayear == 0 && utc.year < 2400)
-//		{
-//			/* Within the Gregorian period.  Starting 1600, the calendar repeats in
-//				400 year cycles.  The mapping to TAI also repeats in 400 year cycles,
-//				except for the discontinuties introduced between 1 Jan 1958 and 1 Jan 1972, then
-//				after 1 Jan 1972 with leap seconds.  As of the date this code was written, Jan, 2015,
-//				the last known leap second was 30 Jun 2015.  Thus, the last block of 400 years
-//				to have discontinuities is from 2000 - 2399.  Treat the period after that
-//				separately.  */
-//			// Check for the invalid period
-//			//if (utc.year == 1582 && utc.month == 10 && utc.dayOfMonth > 4 && utc.dayOfMonth < 15
-//			//		&& utc.calendar != 1)
-//			//{
-//			//	// Invalid date - calendar skips from Oct 4 to Oct 15, 1582.  Set to zero.
-//			//	u2.tai = createTicks(0, 0, 0, 0);
-//			//	u2.taiInit = 1; // Indicate tai has been initialized to avoid needless recalcs
-//			//	return u2;
-//			//}
-//
-//			//  Handle the end of 1582
-//			if (utc.year == 1582)
-//			{
-//				dayOfYear = monthDayToDayOfYear(utc.month, utc.dayOfMonth, 0);
-//				gigaseconds = 0;
-//				seconds = (dayOfYear - monthDayToDayOfYear(10, 15, 0)) * secondsPerDay+ utc.hour * 3600 + utc.minute * 60 + utc.second;
-//
-//				// Create a relative ticks value then add to the start date of the period
-//				u2.tai = addRelTicksToTicks(Gregorian,   createRelTicks(gigaseconds, seconds, nanosecond, attosecond, 0));
-//				return u2;
-//			}
-//			//  Handle the end of the 16th century
-//			if (utc.year < 1600)
-//			{
-//				remYears = utc.year - 1583;
-//				full4Year = remYears / 4;
-//				remYears -= 4*full4Year;
-//				// The second year in the period is a leap year
-//				seconds = full4Year * secondsIn4JulianYears + remYears * secondsInNonLeap; // 17 years of seconds < 1e9
-//				if (remYears > 1) seconds += secondsPerDay;
-//
-//				isLeapYr = numLeapDays(utc.gigayear, utc.year, utc.calendar); // There are no intervening centuries in this period
-//				seconds +=  (monthDayToDayOfYear(utc.month, utc.dayOfMonth, isLeapYr) - 1) * secondsPerDay +
-//								utc.hour * 3600 + utc.minute * 60 + utc.second;
-//				// Add in the seconds from Oct 15, 1582 through Oct 31, 1582 so Gregorian can be used as starting point
-//				gigaseconds = 0;
-//				seconds += 78*secondsPerDay;
-//
-//				// Create a relative ticks value then add to the start date of the period
-//				u2.tai = addRelTicksToTicks(Gregorian,   createRelTicks(gigaseconds, seconds, nanosecond, attosecond, 0));
-//				return u2;
-//			}
-//			else
-//			{
-//				// Find the number of centuries
-//				remYears = utc.year - 1600;
-//				full100Years = remYears / 100;
-//				gigaseconds = full100Years * gigaSecsInJulian100Year;
-//				megaseconds = full100Years * megaSecsInJulian100Year;
-//				kiloseconds = full100Years * kiloSecsInJulian100Year;
-//				remYears -= 100*full100Years;
-//				// Perform carries
-//				carry = kiloseconds / 1000;
-//				megaseconds += carry;
-//				kiloseconds -= carry*1000;
-//
-//				carry = megaseconds / 1000;
-//				gigaseconds += carry;
-//				megaseconds -= carry*1000;
-//
-//				// Compute seconds from megaseconds and kiloseconds
-//				tempseconds = megaseconds * 1000000 + kiloseconds * 1000;  // Max value is 999,999,000
-//
-//				// During this time period, only the first and fifth centuies are full length.
-//				//		The others are 1 day short.
-//				if (full100Years > 1)
-//				{
-//					tempseconds -= (full100Years - 1) * secondsPerDay;
-//				}
-//				if (full100Years >= 5)
-//				{
-//					tempseconds += secondsPerDay;
-//				}
-//				// Find the number of 4 year periods remaining
-//				full4Year = remYears / 4;
-//				seconds = full4Year * secondsIn4JulianYears;
-//
-//				// The first 4 year period is 1 day short, unless the start of that period is a multiple of 400
-//				if (full4Year > 0 && ( (utc.year / 100) % 4 != 0) ) seconds -= secondsPerDay;
-//				remYears -= 4*full4Year;
-//				// All remaining years, except, possibly the first is a non leap year
-//				// The first remaining year is a leap year, unless it is a multiple of 100 but not of 400
-//				seconds += remYears * secondsInNonLeap;
-//				if (remYears > 0)
-//				{
-//						firstYear = utc.year - remYears;
-//						if (numLeapDays(utc.gigayear, firstYear, utc.calendar)) seconds += secondsPerDay;
-//				}
-//
-//				// Perform carry
-//				carry = seconds/e9;
-//				gigaseconds += carry;
-//				seconds -= (uint32_t)carry * e9;
-//
-//				// Add in tempseconds 
-//				seconds += tempseconds;
-//
-//				// Remaining number of seconds is not enough to require any more carries.
-//				//	The createTicks function can take seconds > 1e9
-//
-//				// Add in the day of year, hours, minutes and seconds
-//				//  If there are no years remaining, the date is within a leap year
-//				isLeapYr = numLeapDays(utc.gigayear, utc.year, utc.calendar); // There are no intervening centuries in this period
-//				dayOfYear = monthDayToDayOfYear(utc.month, utc.dayOfMonth, isLeapYr);
-//				seconds += (dayOfYear - 1) * secondsPerDay + utc.hour * 3600 + utc.minute * 60 + utc.second;
-//
-//				// Create a relative ticks value then add to the start date of the period
-//				u2.tai = addRelTicksToTicks(Start1600,   createRelTicks(gigaseconds, seconds, nanosecond, attosecond, 0));
-//
-//				// Handle the early atomic period
-//				if (utc.year > 1957 && utc.year < 1961)
-//				{
-//					/* Correct for the drift.  Need to add a fraction of 1.422818 seconods
-//						to every second.  The amount to be added is 15 nanoseconds for each full
-//						second elapsed.  The time is effectively
-//						added at the start of the next second.  So, for the first second, there is
-//						no adjustment, while the second second has an adjustment of 15 nanoseconds.
-//						This will result in a jump of 2.402 milliseconds at the end of the interval. */
-//					r1 = diffTicks(u2.tai, EarlyAtomic);
-//					r1adj = adjustRelTicks(r1, 15);
-//					u2.tai = addRelTicksToTicks(EarlyAtomic, r1adj);
-//				}
-//				// Handle the first part of the early UTC period
-//				if (utc.year > 1960 && utc.year < 1968)
-//				{
-//					/* Correct for the drift.  Need to add a fraction of 5.3021952 seconds
-//						to every second.  The amount to be addedd is 24 nanoseconds for each full
-//						second elapsed.  The time is effectively
-//						added at the start of the next second.  So, for the first second, there is
-//						no adjustment, while the second second has an adjustment of 24 nanoseconds.
-//						This will result in a jump of 11.4688 milliseconds at the end of the interval.
-//
-//						Since tai is unadjusted, i.e., does not consider the 1.422818 seconds
-//						that were added for the early atomic period, use an unadjusted
-//						value of EarlyUTC to calculate the elapsed seconds.*/
-//		
-//					r1 = diffTicks(u2.tai, EarlyUTC);
-//					r1adj = adjustRelTicks(r1, 24);
-//					u2.tai = addRelTicksToTicks(EarlyUTC, r1adj);
-//
-//					// Create a relative tick value for the adjustment from 1 Jan 1958 to 1 Jan 1961
-//					r1 = createRelTicks(0, 1, 422818000, 0, 0);
-//					//  Add this realtive tick value to tai
-//					u2.tai = addRelTicksToTicks(u2.tai, r1);
-//				}
-//				// Handle the second part of the early UTC period
-//				if (utc.year > 1967 && utc.year < 1972)
-//				{
-//					/* Correct for the drift.  Need to add a fraction of 3.15576 seconds
-//						to every second.  The amount to be addedd is 25 nanoseconds for each full
-//						second elapsed.  The time is effectively
-//						added at the start of the next second.  So, for the first second, there is
-//						no adjustment, while the second second has an adjustment of 24 nanoseconds.
-//						This will result in a jump of  0.107758 seconds at the end of the interval,
-//						which is what occurred in practice.
-//
-//						Since tai is unadjusted, i.e., does not consider the 1.422818 seconds
-//						that were added for the early atomic period, use an unadjusted
-//						value of EarlyUTC to calculate the elapsed seconds.*/
-//		
-//					r1 = diffTicks(u2.tai, EarlyUTC2);
-//					r1adj = adjustRelTicks(r1, 25);
-//					u2.tai = addRelTicksToTicks(EarlyUTC2, r1adj);
-//
-//					// Create a relative tick value for the adjustment from 1 Jan 1958 to 1 Jan 1968
-//					r1 = createRelTicks(0, 6, 736482000, 0, 0);
-//					//  Add this realtive tick value to tai
-//					u2.tai = addRelTicksToTicks(u2.tai, r1);
-//				}
-//				// Handle the leap second period
-//				if (utc.year >= 1972)
-//				{
-//					/* Add a relative ticks value = 10 + elapsed leap seconds
-//						 The current tai is unadjusted for the discontinuities.
-//						 The leap second table contains both adusted and 
-//						 unadjusted values.  The adjustment is determined by
-//						 comparing tai to the unadjusted value.
-//						 
-//						 We must account for the fact that the
-//						 unadjusted tai for a leap second, 
-//						 e.g., 30 Jun 2012 23:59:60 UTC, is the
-//						 same as for the second after the leap second,
-//						 e.g., 1 Jul 2012 00:00:00 UTC. */
-//					cumLeapSecs = cumLeapSecondsUnadj(u2.tai, utc.second == 60);
-//					// Create a relative tick value for the adjustment.
-//					if (cumLeapSecs >= 0)
-//					{
-//						// Adjust by 10 seconds for 1958 - 1972 plus the number of leap seconds
-//						//	  If utc.second == 60, and this is not a leap second, cumleapsecs
-//						//		is incremented by 1e9.
-//						seconds = 10 + cumLeapSecs % e9;
-//						// If the datetime is after the last leap second, futureAdjust must be 1 or 2
-//						if (cumLeapSecs >= 2*e9) 
-//						{
-//							if (utc.futureAdjust == 0)
-//							{
-//								// Future adjustment specification error
-//								u2.taiInit |= InvalidFutureAdjust;
-//								u2.tai = Creation;
-//								return u2;
-//							}
-//							else
-//							{
-//								// Preserve the value - either 1 or 2
-//								u2.futureAdjust = utc.futureAdjust;
-//							}
-//						}
-//					}
-//					else
-//					{
-//						// This is a leap second.  Cumulative leap seconds is 
-//						//	- (cumleapseconds + 1).  One has been added, since
-//						//	  we can't have a value of -0, which would be the
-//						//    value at the first leap second if we didn't add 1.
-//						seconds = 10 - cumLeapSecs - 1;
-//					}
-//					// Create a relative tick value for the adjustment
-//					r1 = createRelTicks(0, seconds, 0, 0, 0);
-//					//  Add this realtive tick value to tai
-//					u2.tai = addRelTicksToTicks(u2.tai, r1);
-//				}
-//				return u2;
-//			}
-//		}
-//		if (utc.gigayear > 0 || (utc.gigayear == 0 && utc.year >= 2400))
-//		{
-//			// Post Leap Second period
-//			/*	Leap seconds are determined 6 months in advance.  The first leap second
-//				  for this period won't be determined until at least 2399, so no reason
-//				  to check for intervening leap seconds.  As there are no discontinuities,
-//				  we can assume 400 year cycles */
-//			fullGigaYears = utc.gigayear;
-//			borrowGiga = 0;
-//			if (fullGigaYears > 0 && utc.year < 2400)
-//			{
-//				fullGigaYears --; // Subtract 1 if year < 2400
-//				borrowGiga++;
-//			}
-//			gigaseconds = gigaSecsInGregorianGigaYear * fullGigaYears;
-//
-//			// Determine the number of 1K year periods remaining
-//			//  The numbers of giga, mega and kilo in 1K year is each < 1000.
-//			//		Therefore, can multiply each by 1e6, without an overflow
-//
-//			full1200Years = (utc.year + borrowGiga*e9 - 2400) / 1200;
-//			gigaseconds += full1200Years * gigaSecsInGregorian1200Year;
-//			megaseconds = full1200Years * megaSecsInGregorian1200Year;
-//			kiloseconds = full1200Years * kiloSecsInGregorian1200Year;
-//			seconds = full1200Years * secsInGregorian1200Year;
-//			remYears = utc.year + borrowGiga*e9 - 2400 - 1200*full1200Years;
-//
-//			// Determine the number of 100 year periods remaining
-//			full100Years = remYears / 100;
-//			gigaseconds += full100Years * gigaSecsInGregorian100Year;
-//			megaseconds += full100Years * megaSecsInGregorian100Year;
-//			kiloseconds += full100Years * kiloSecsInGregorian100Year;
-//			seconds += full100Years * secsInGregorian100Year;
-//
-//			// Since we are starting from 2400, the 1st, 5th and
-//			//	9th centuries need an extra day, since they
-//			//  begin with leap years
-//			seconds += (full100Years / 4) * secondsPerDay;
-//			if ( (full100Years % 4) > 0) seconds += secondsPerDay;
-//
-//			remYears -= 100*full100Years;
-//
-//			// Perform carries
-//			carry = seconds / 1000;
-//			kiloseconds += carry;
-//			seconds -= carry*1000;
-//
-//			carry = kiloseconds / 1000;
-//			megaseconds += carry;
-//			kiloseconds -= carry*1000;
-//
-//			carry = megaseconds / 1000;
-//			gigaseconds += carry;
-//			megaseconds -= carry*1000;
-//
-//			// Compute seconds from megaseconds, kiloseconds and seconds
-//			tempseconds = megaseconds * 1000000 + kiloseconds * 1000 + seconds;  // Max value is 999,999,000
-//
-//			// Determine the number of 4 year periods remaining
-//			full4Year = remYears / 4;
-//			remYears -= 4*full4Year;
-//			seconds = full4Year * secondsIn4JulianYears;
-//			// Adjust for Gregorian convention
-//			if (full4Year > 0)  // If there are no full4year periods, adjustment is made in next section
-//			{
-//				// Determine whether the century preceding the date was a multiple of 400
-//				if ( (utc.year / 100) % 4 != 0 ) seconds -= secondsPerDay;
-//			}
-//			
-//			// The first year in the 4 year cycle is a leap year, unless
-//			//	it is a multiple of 100, but not of 400.
-//			// Determine whether the first remaining year is a leap year.
-//			if (remYears > 0)
-//			{
-//				seconds += remYears * secondsInNonLeap;
-//				firstYear = utc.year - (utc.year % 4);
-//				isLeapYr = numLeapDays(utc.gigayear, firstYear, 0);
-//				if (isLeapYr) seconds += secondsPerDay;
-//			}
-//
-//			// Perform carry
-//			carry = seconds/e9;
-//			gigaseconds += carry;
-//			seconds -= (uint32_t)carry * e9;
-//
-//			// Add in tempseconds 
-//			seconds += tempseconds;
-//
-//			// Remaining number of seconds is not enough to require any more carries.
-//			//	The createTicks function can take seconds > 1e9
-//
-//			// Add in the day of year, hours, minutes and seconds
-//			//  If there are 3 years remaining, the date is within a leap year
-//			isLeapYr = numLeapDays(utc.gigayear, utc.year, utc.calendar);
-//			dayOfYear = monthDayToDayOfYear(utc.month, utc.dayOfMonth, isLeapYr);
-//			seconds += (dayOfYear - 1) * secondsPerDay+ utc.hour * 3600 + utc.minute * 60 + utc.second;
-//
-//			// Perform carry
-//			carry = seconds/e9;
-//			gigaseconds += carry;
-//			seconds -= (uint32_t)carry * e9;
-//
-//			// Create a relative tick value representing the time since 2400
-//			r1 = createRelTicks(gigaseconds, seconds, nanosecond, attosecond, 0);
-//			// Add the period up to 2400
-//			u2.tai = addRelTicksToTicks(PostLeapSecond, r1);
-//			return u2;
-//		}
-//		// Can't get here.
-//		return u2;
-//	}
-//	else
-//	{
-//		// Invalid specification of UTCDatetime
-//		return u2;
-//	}
-//}
 
 UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecond)
 {
@@ -5274,6 +4664,17 @@ int isSkipped(uint32_t year, uint8_t month, uint8_t dayOfMonth, uint32_t calenda
 		isLessDateCoords_NC(y1, firstGregorianDate(calendar)));
 }
 
+int isValidCalendar(uint32_t calendar)
+{
+	// Determine whether a calendar is 0, 1, 2 or the last Julian date of a country, e.g., 17520902
+	uint32_t year = calendar / 10000, month = calendar / 100 % 100, day = calendar % 100, daysInMonth = 31;
+	if (calendar <= 2) return 1;
+	if (calendar < MinCalendar || calendar > MaxCalendar || month < 1 || month > 12) return 0;
+	if (month == 4 || month == 6 || month == 9 || month == 11) daysInMonth = 30;
+	if (month == 2) daysInMonth = (year % 4 == 0 ? 29 : 28); // It is a Julian date
+	return day >= 1 && day <= daysInMonth;
+}
+
 uint16_t checkDateCoordsElements(int8_t gigayear, int32_t year, uint8_t month,
 	uint8_t dayOfMonth, uint32_t calendar)
 {
@@ -5301,11 +4702,10 @@ uint16_t checkDateCoordsElements(int8_t gigayear, int32_t year, uint8_t month,
 	if ((month == 4 || month == 6 || month == 9 || month == 11) &&
 		(dayOfMonth > 30)) init |= InvalidDayOfMonth;
 	// Check for valid calendar
-	if (calendar == 0 || calendar == 1 || calendar == 2 ||
-		(calendar >= MinCalendar && calendar <= MaxCalendar))
+	if (isValidCalendar(calendar))
 	{
 		// February - there can be 0, 1 or 2 leap days
-		if ((month == 2) && (dayOfMonth > 28 + numLeapDays(0, year, calendar))) init |= InvalidDayOfMonth;
+		if ((month == 2) && (dayOfMonth > 28 + numLeapDays(gigayear, year, calendar))) init |= InvalidDayOfMonth;
 		// Check for skipped day on transition from Julian to Gregorian calendar
 		if (gigayear == 0 && isSkipped(year, month, dayOfMonth, calendar)) init |= InvalidDayOfMonth;
 	}
@@ -5370,9 +4770,6 @@ uint16_t checkDatetimeElements(int8_t gigayear, int32_t year, uint8_t month,
 	// Begin with simple range checks
 	if (gigayear < -13) init |= NegativeTime;
 	if (gigayear > 99) init |= TimeGtMax;
-	// Expand the valid date range by one day on either side to support local datetimes
-	if (gigayear == 100 && year == 0 && month == 1 && dayOfMonth == 1)
-		init &= ~TimeGtMax; // 1 Jan 100,000,000,000 is a valid local date
 	// If gigayear != 0, year and gigayear must have the same sign
 	if (year <= -e9 || year >= e9 ||
 		(gigayear < 0 && year > 0) || (gigayear > 0 && year < 0)) init |= InvalidYear;
@@ -5383,11 +4780,10 @@ uint16_t checkDatetimeElements(int8_t gigayear, int32_t year, uint8_t month,
 	if ( (month == 4 || month == 6 || month == 9 || month == 11) &&
 			(dayOfMonth > 30) ) init |= InvalidDayOfMonth;
 	// Check for valid calendar
-	if (calendar == 0 || calendar == 1 || calendar == 2 ||
-		(calendar >= MinCalendar && calendar <= MaxCalendar))
+	if (isValidCalendar(calendar))
 	{
 		// February - there can be 0, 1 or 2 leap days
-		if ((month == 2) && (dayOfMonth > 28 + numLeapDays(0, year, calendar))) init |= InvalidDayOfMonth;
+		if ((month == 2) && (dayOfMonth > 28 + numLeapDays(gigayear, year, calendar))) init |= InvalidDayOfMonth;
 		// Check for skipped day on transition from Julian to Gregorian calendar
 		if (gigayear == 0 && isSkipped(year, month, dayOfMonth, calendar)) init |= InvalidDayOfMonth;
 	}
@@ -5415,9 +4811,6 @@ uint16_t checkDatetimeElements(int8_t gigayear, int32_t year, uint8_t month,
 				(gigayear == -13 && year == bbYear &&
 					dayOfYear == bbdayOfYear && hour < 12))   // Before noon on 25 Dec 13,826,151,189 BCE
 			init |= NegativeTime;
-		// Extend one day to support local time
-		if (gigayear == -13 && year == bbYear && month == 12 && dayOfMonth == 24)
-			init &= ~NegativeTime; // 24 Dec 13,826,151,189 BCE is a valid local date
 		// Finally, for Julian dates, check that the date is not greater than the Julian max date
 		if (calendar == 1)
 		{
@@ -5770,8 +5163,8 @@ UTCDatetime adjustUTCDatetimeElements(int8_t gigayear, int32_t year, uint8_t mon
 	//	Assume the elements have been checked with checkDatetimeElements
 	//	  prior to calling this function, indicating they represent
 	//	  a valid UTCDatetime
-	UTCDatetime utc;
-	CalCoords cc, cc2;
+	UTCDatetime utc = { 0 };
+	CalCoords cc = { 0 }, cc2 = { 0 };
 
 	// Establish the input values to the adjustCalCoords function
 	cc.date.gigayear = gigayear;
@@ -5829,7 +5222,7 @@ TAIRelDatetime adjustRelDatetimeElements(uint16_t gigaSIdays, uint32_t sIdays,
 	//	  prior to calling this function, indicating they represent
 	//	  a valid TAIRelDatetime
 	uint32_t gigaseconds, rem10KDays, megaseconds, carry, remDays, secs;
-	TAIRelDatetime rel;
+	TAIRelDatetime rel = { 0 };
 
 	uint16_t m;
 	uint32_t m2;
@@ -6085,12 +5478,12 @@ uint8_t checkRelDatetimeElements(uint16_t gigaSIdays, uint32_t sIdays, uint8_t s
 int isValidUncertainty(int8_t uncertainty, int8_t precision, int8_t isRelDatetime)
 {
 	// Check the validity of an uncertainty given a precision for either a UTC or TAIRel datetime
-	//	Precision is assumed to be valid (or unspecified)
 	//
 	int8_t negLower, negUpper, posLower, posUpper;
 	//
 	//	If precision is unspecified, uncertainty should be 0
 	if (precision == 99) return (uncertainty == 0);
+	if (precision < maxPrecision || precision > (isRelDatetime ? minRelPrecision : minUTCPrecision)) return 0;
 	//
 	//  The uncertainty can be between 0 and the maximum value of the
 	//	 precision unit or between 1/2 the precision unit and the maximum
@@ -6124,85 +5517,14 @@ int8_t adjustZeroUncertainty(int8_t uncertainty, int8_t precision, int8_t isRelD
 		-(maxUnceraintyUTCDatetime[precision + poff - 1] + 1) / 2);
 }
 
-PrecisionUncertainty adjustPrecisionUncertainty(int8_t precision, int uncertainty, int8_t isRelDatetime)
-{
-	// Adjust a precision / uncertainty pair so the uncertainty falls within the allowed range
-	//	Not intended for random values of precision and uncertainty - solely to be used where
-	//	precision and uncertainty are consistent, but where uncertainty might be too large,
-	//	thereby requiring a decrease in precision.  Only can result in a 1 unit decrease in
-	//	precision.  Uncertainty may be beyond the range of an int8_t on entry.
-	//
-	int8_t maxUnc[3], prec, minPrec;
-	int maxu, unc;  // Will often be outside the range of an int8_t, since computed
-				    //	based on next higher precision.
-	PrecisionUncertainty pu1;
-	//
-	// Establish the maximum values for the uncertainty
-	maxUnc[0] = (isRelDatetime ? maxUnceraintyTAIRelDatetime[precision + poff] :
-		maxUnceraintyUTCDatetime[precision + poff]);
-	// Establish the maximum values for the uncertainties for the next higher precision
-	maxUnc[1] = (isRelDatetime ? maxUnceraintyTAIRelDatetime[precision + poff - 1] :
-		maxUnceraintyUTCDatetime[precision + poff - 1]);
-	// Establish the maximum values for the uncertainties for the precision that is 2 higher
-	maxUnc[2] = (isRelDatetime ? maxUnceraintyTAIRelDatetime[precision + poff - 2] :
-		maxUnceraintyUTCDatetime[precision + poff - 2]);
-	prec = precision;
-	minPrec = (isRelDatetime ? minRelPrecision : minUTCPrecision);
-	//
-	// Account for negative uncertainties, by converting uncertainty values
-	//	to the next higher precision
-	//
-	unc = (uncertainty > 0 ? (maxUnc[1] + 1) * uncertainty : -uncertainty);
-	//
-	// Check whether the uncertainty exceeds the maximum.  The
-	//	maximum value is 1 less than the value that would round to
-	//	1 unit of the next lower precision.
-	//  For example, if the precision is seconds, the current unit
-	//	 of uncertainty is 0.1 seconds.  The maximum allowed uncertainty
-	//	 is 9.4 seconds, which in the current units is 94.
-	//  If the precision were in minutes, the current unit of
-	//	 uncertainty is seconds.  The maximum allowed uncertainty is
-	//	 1 second less than 59.5 minutes, which is 3569 seconds
-	maxu = maxUnc[0] * (maxUnc[1] + 1) + (maxUnc[1] + 1) / 2 - 1;
-	//
-	//	If the uncertainty is over the maximum for the specified precision
-	//	decrease the precision and adjust the uncertainty, unless the
-	//	precision is already at the miniumum value
-	if (unc > maxu && prec < minPrec)
-	{
-		// Adjust the precision and uncertainty
-		//	As an example, assume the precision is minutes.
-		//	The current unit of uncertainty is seconds.
-		//	The uncertainty is greater than the maximum uncertainty,
-		//	which is 3569.
-		// Decrease the precision to hours.
-		// Round the uncertainty to the nearest minute by adding
-		//	1/2 minute, while remaining in units of seconds.
-		// Divide by the number of seconds in an hour.
-		prec++;
-		unc = (unc + (maxUnc[1] + 1) / 2) / ((maxUnc[0] + 1) *
-			(maxUnc[1] + 1));
-	}
-	// Report the uncertainty based on the precision
-	//	If the uncertainty <= maxUnc[1], report as negative in the current units
-	if (unc <= maxUnc[1]) unc = -unc;
-	//  Otherwise convert to the next lower precision
-	//	If prec == minPrec, need to avoid overflow of int8_t
-	else unc = min((unc + (maxUnc[1] + 1) / 2) / (maxUnc[1] + 1),127);
-	//
-	pu1.precision = prec;
-	pu1.uncertainty = (int8_t)unc;
-	return pu1;
-}
-
 double secondsUncertainty(int8_t uncertainty, int8_t precision, int8_t isRelDatetime)
 {
 	// Calculate the absolute value (as opoosed to a multiplier of precision) of uncertainty in seconds
 	int8_t adjunc;
 	//
-	//	If precision is unspecified, return 0
+	//	If precision is unspecified or invalid, return 0
 	//
-	if (precision == 99) return 0.;
+	if (precision < maxPrecision || precision > (isRelDatetime ? minRelPrecision : minUTCPrecision)) return 0.;
 	//
 	//   Adjust zero uncertainty if necessary
 	//
@@ -6318,8 +5640,8 @@ UTCDatetime createUTCDatetime(int8_t gigayear, int32_t year, uint8_t month,
 					   uint8_t futureAdjust)
 {
 	// Create a UTCDatetime from elements.  Calculate ticks as part of the process.
-	UTCDatetime utc;
-	DateCoords date1, date2;
+	UTCDatetime utc = { 0 };
+	DateCoords date1 = { 0 }, date2 = { 0 };
 
 	// Check datetime elements
 	uint16_t init = checkDatetimeElements(gigayear, year, month, dayOfMonth, hour, minute,
@@ -6380,8 +5702,8 @@ UTCDatetime createUTCDatetimeFromDayFrac(int8_t gigayear, int32_t year, uint8_t 
 						   uint8_t futureAdjust)
 {
 	// Create a UTC datetime from date elements and fraction of a day
-	UTCDatetime utc;
-	DateCoords date1, date2;
+	UTCDatetime utc = { 0 };
+	DateCoords date1 = { 0 }, date2 = { 0 };
 	double seconds;
 	int wholeSeconds, extraSecond;
 	int8_t maxPrec;
@@ -6399,7 +5721,7 @@ UTCDatetime createUTCDatetimeFromDayFrac(int8_t gigayear, int32_t year, uint8_t 
 
 
 	// Check validity of dayFrac
-	if (dayFrac < 0.0 || dayFrac >= 1.0)
+	if (!(dayFrac >= 0.0 && dayFrac < 1.0)) // Also not a number
 	{
 		// Invalid dayFrac, so hour, minute, second, nanosecond and attosecond invalid
 		init |= HourMinSecGtMax;
@@ -6469,8 +5791,8 @@ UTCDatetime createUTCDatetimeFromSecondFrac(int8_t gigayear, int32_t year, uint8
 						   uint8_t futureAdjust)
 {
 	// Create a UTC datetime from date elements and fraction of a day
-	UTCDatetime utc;
-	DateCoords date1, date2;
+	UTCDatetime utc = { 0 };
+	DateCoords date1 = { 0 }, date2 = { 0 };
 	int wholeSeconds;
 	int8_t maxPrec;
 	uint8_t second;
@@ -6486,7 +5808,7 @@ UTCDatetime createUTCDatetimeFromSecondFrac(int8_t gigayear, int32_t year, uint8
 	if (precision < maxPrec || !isValidUncertainty(uncertainty, precision, 0)) init |= InvalidPrecision;
 
 	// Check validity of seconds
-	if (secondsPlusFrac < 0.0 || secondsPlusFrac >= 61.0)
+	if (!(secondsPlusFrac >= 0.0 && secondsPlusFrac < 61.0)) // Also not a number
 	{
 		// Invalid seconds, so second, nanosecond and attosecond invalid
 		init |= HourMinSecGtMax;
@@ -6547,7 +5869,7 @@ CalCoords createCalCoords(int8_t gigayear, int32_t year, uint8_t month,
 						   uint32_t calendar)
 {
 	// Create a CalCoords from elements.
-	CalCoords calC;
+	CalCoords calC = { 0 };
 
 	// Create the date portion
 	calC.date = createDateCoords(gigayear, year, month, dayOfMonth, calendar);
@@ -6565,7 +5887,7 @@ CalCoords createCalCoordsFromDayOfYear(int8_t gigayear, int32_t year, uint32_t d
 	uint32_t calendar)
 {
 	// Create a CalCoords from day of year, instead of month and day of month.
-	CalCoords calC;
+	CalCoords calC = { 0 };
 
 	// Create the date portion
 	calC.date = createDateCoordsFromDayOfYear(gigayear, year, dayOfYear, calendar);
@@ -6584,7 +5906,7 @@ CalCoords createCalCoordsFromWeekdayRule(int8_t gigayear, int32_t year, uint8_t 
 	uint32_t calendar)
 {
 	// Create a CalCoords from a weekday rule
-	CalCoords calC;
+	CalCoords calC = { 0 };
 
 	// Create the date portion
 	calC.date = createDateCoordsFromWeekdayRule(gigayear, year, month, afterDayOfMonth,
@@ -6601,7 +5923,7 @@ CalCoords createCalCoordsFromWeekdayRule(int8_t gigayear, int32_t year, uint8_t 
 DateCoords createDateCoords(int8_t gigayear, int32_t year, uint8_t month, uint8_t dayOfMonth, uint32_t calendar)
 {
 	// Create a DateCoords from the elements
-	DateCoords y1;
+	DateCoords y1 = { 0 };
 
 	// Check DateCoords elements
 	uint16_t init = checkDateCoordsElements(gigayear, year, month, dayOfMonth, calendar);
@@ -6636,7 +5958,7 @@ DateCoords createDateCoordsFromDayOfYear(int8_t gigayear, int32_t year, uint32_t
 	uint8_t * md;
 	uint8_t nDaysSkipped;
 	uint32_t dayJulian, dofy;
-	DateCoords y1, transStart, ljd;
+	DateCoords y1 = { 0 }, transStart = { 0 }, ljd = { 0 };
 
 	// Check the validity of the elements, setting day and month to 1
 
@@ -6647,6 +5969,8 @@ DateCoords createDateCoordsFromDayOfYear(int8_t gigayear, int32_t year, uint32_t
 	init &= ~InvalidDayOfMonth;
 	//	The Big Bang was on 25 December, so January 1st of that year is not valid either
 	if (gigayear == -13 && year == bbYear) init &= ~NegativeTime;
+	//	1 Jan 100,000,000,000 is a valid local date, but the rest of that year is not
+	if (gigayear == 100 && dayOfYear > 1) init |= TimeGtMax;
 
 	// If any of the tests failed, set dateInit and return
 	if (init != 0)
@@ -6783,7 +6107,7 @@ TimeCoords createTimeCoords(uint8_t hour, uint8_t minute,
 	uint8_t second, uint32_t nanosecond, uint32_t attosecond)
 {
 	// Create a TimeCoords from elements
-	TimeCoords t1;
+	TimeCoords t1 = { 0 };
 
 	// Check the validity of the elements
 	uint16_t init = checkTimeCoordsElements(hour, minute, second, nanosecond, attosecond);
@@ -6818,7 +6142,7 @@ TAIRelDatetime createTAIRelDatetime(uint16_t gigaSIdays, uint32_t sIdays, uint8_
 							uint32_t attoseconds, int isNegative, int8_t precision, int8_t uncertainty)
 {
 	// Create a TAIRelDatetime from elements
-	TAIRelDatetime re1;
+	TAIRelDatetime re1 = { 0 };
 	uint8_t init;
 	// Constrain isNegative flag
 	if (isNegative != 0) isNegative = 1;
@@ -6859,7 +6183,7 @@ TAIRelDatetime createTAIRelDatetimeFromDayFrac(double daysPlusFrac,
 	//	 > 1.04251x10^-7			1^-17 second
 	//	 < 1.04251x10^-7			1^-18 second
 
-	TAIRelDatetime re1;
+	TAIRelDatetime re1 = { 0 };
 	double secondsPlusFrac;
 	double maxDaysPlusFrac = 4.157425172105950e13;
 	int8_t maxPrec;
@@ -6878,7 +6202,7 @@ TAIRelDatetime createTAIRelDatetimeFromDayFrac(double daysPlusFrac,
 	if (precision < maxPrecision || !isValidUncertainty(uncertainty, precision, 1)) init |= InvalidRelPrecision;
 
 	// Check validity of daysPlusFrac
-	if (daysPlusFrac > maxDaysPlusFrac)
+	if (!(daysPlusFrac <= maxDaysPlusFrac)) // Also not a number
 	{
 		// Invalid daysPlusFrac, so days, hours, minutes, seconds, nanoseconds and attoseconds invalid
 		init |= RelTimeGtMax;
@@ -6936,7 +6260,7 @@ TAIRelDatetime createTAIRelDatetimeFromSecondFrac(double secondsPlusFrac,
 	//	 > 9.00730x10^-3			1^-17 second
 	//	 < 9.00730x10^-3			1^-18 second
 
-	TAIRelDatetime re1;
+	TAIRelDatetime re1 = { 0 };
 	double maxSecondsPlusFrac = 3.592015348699540836e18;
 	int8_t maxPrec;
 	uint8_t init = 0;
@@ -6953,7 +6277,7 @@ TAIRelDatetime createTAIRelDatetimeFromSecondFrac(double secondsPlusFrac,
 	if (precision < maxPrecision || !isValidUncertainty(uncertainty, precision, 1)) init |= InvalidRelPrecision;
 
 	// Check validity of daysPlusFrac
-	if (secondsPlusFrac > maxSecondsPlusFrac)
+	if (!(secondsPlusFrac <= maxSecondsPlusFrac)) // Also not a number
 	{
 		// Invalid daysPlusFrac, so days, hours, minutes, seconds, nanoseconds and attoseconds invalid
 		init |= RelTimeGtMax;
@@ -7095,9 +6419,21 @@ UncertainDouble createUncertainDouble(double ivalue, double iprecision, double i
 	//	The precision is an absolute value and the uncertainty is a multiplier on the precision
 	//	  As such, both values must be >= 0.
 	//
+	//	A result can be beyond the range of a double, e.g., 1e200 * 1e200.  Return infinity, as when dividing by 0.
+	//
+	if (!isfinite(ivalue) || iprecision > DBL_MAX || iuncertainty > DBL_MAX)
+	{
+		u1.value = (isfinite(ivalue) ? DBL_MAX * 2.0 : ivalue);
+		u1.precision = DBL_MAX * 2.0;
+		u1.uncertainty = DBL_MAX * 2.0;
+		return u1;
+	}
 	value = fabs(ivalue);
 	precision = (iprecision >= 0. ? iprecision : 0.);
 	uncertainty = (iuncertainty >= 0. ? iuncertainty : 0.);
+	//	Powers of 10 near the smallest double are not exact, so the precision has a minimum
+	if (value != 0. && value < 1.e-290) value = 0.;
+	if ((value != 0. || precision > 0.) && precision < 1.e-306 && value < 1.e-289) precision = 1.e-306;
 	//	The maximum fractional precision for a double is maxFracPrecision
 	if (precision < maxFracPrecision * value)
 	{
@@ -7879,6 +7215,7 @@ char * reportUTCConstructionError(uint16_t init, char buffer[], int lenBuffer, i
 	int offset = 0;
 	int numError = 0;
 	memset(buffer, ' ', lenBuffer - 1);
+	buffer[0] = '\0'; // Blank if there is no error
 
 	if (init != 0)
 	{
@@ -7994,6 +7331,7 @@ char * reportTAIRelConstructionError(uint8_t init, char buffer[], int lenBuffer,
 	int offset = 0;
 	int numError = 0;
 	memset(buffer, ' ', lenBuffer - 1);
+	buffer[0] = '\0'; // Blank if there is no error
 
 	if (init != 0)
 	{
@@ -8056,7 +7394,7 @@ char * reportTAIRelConstructionError(uint8_t init, char buffer[], int lenBuffer,
 // Derive relative tick elements from relative ticks
 TAIRelDatetime deriveTAIRelDatetime(TAIRelTicks r1, int8_t precision, int8_t uncertainty)
 {
-	TAIRelDatetime re;
+	TAIRelDatetime re = { 0 };
 	uint32_t gigaseconds, seconds, remGigaseconds, remSeconds;
 	uint32_t days;
 
@@ -8136,7 +7474,7 @@ UTCDatetime adjustUTCDatetime(UTCDatetime utc)
 	//		beginning with 2400, where futureAdjust is always 0, but the ticks include all leap seconds.
 	//	If the result is no longer after the last leap second, futureAdjust is set to 0.
 	//	Rounding is not repeated.
-	UTCDatetime adj;
+	UTCDatetime adj = { 0 };
 	uint8_t futureAdjust = utc.futureAdjust;
 
 	// Leap seconds cannot be added before 1972
@@ -8636,7 +7974,7 @@ UTCDatetime deriveUTCDatetimeNearJump(TAITicks t1, int8_t precision, int8_t unce
 {
 	// If t1 is in the ambiguous region of a backward jump, return the time before the jump if beforeJump is 1.
 	// Return a copy of utc, with the date and time elements calculated
-	UTCDatetime utc;
+	UTCDatetime utc = { 0 };
 	uint32_t gigaYears;
 	uint32_t tenMegaYears, hundredKYears, kYears, twentyYears, fourYears, years;
 	uint32_t fourKYears, fourHundredYears;
@@ -9769,6 +9107,7 @@ uint8_t dayOfMonthFromWeekdayRule(int8_t gigayear, int32_t year, uint8_t month, 
 		}
 	}
 
+	if (numValidDays == 0) return 0; // A calendar change can skip a whole month
 	if (onOrAfterDayOfMonth > validDays[numValidDays-1]) return 0;
 	if ((weekNumber < 1) || (weekNumber > 6)) return 0;
 	if ((dayOfWeek < 0) || (dayOfWeek > 6)) return 0;
@@ -9866,6 +9205,8 @@ PrecisionUncertainty  addPrecisionUncertainty(int8_t precision1, int8_t uncertai
 	//	If one value is for a UTCDatetime and the other is for a TAIRelDatetime, the resulting
 	//		value is a UTCDatetime
 	//	If both values are for TAIRelDatetimes, the result is a TAIRelDatetime
+	//	If the second value is for a RelCalCoords, isRelDatetime2 is 2.  It has the precisions of a UTCDatetime,
+	//		and the result is a UTCDatetime.
 	//
 	int8_t precision, p1, p2, isRelResult;
 	int un1, un2;
@@ -9922,7 +9263,7 @@ PrecisionUncertainty  addPrecisionUncertainty(int8_t precision1, int8_t uncertai
 			// Sum the uncertainties by calculating on the common basis of seconds.
 			//
 			func1 = secondsUncertainty(un1, p1, isRelDatetime1);
-			func2 = secondsUncertainty(un2, p2, isRelDatetime2);
+			func2 = secondsUncertainty(un2, p2, isRelDatetime2 == 1);
 			func = func1 + func2;
 			//	Back out the precision from the uncertainty
 			pu1 = precisionFromSecondsUncertainty(func, isRelResult);
@@ -9941,7 +9282,9 @@ int8_t subSecondPrecision(double value, double dprecision)
 	// Increment prec, unless log10 is an exact integer
 	if (prec != x) prec++;
 
-	return max((int8_t)prec, maxPrecision);
+	// Very small and very large values are beyond the range of an int8_t
+	if (!(prec > maxPrecision)) return maxPrecision;
+	return (int8_t)(prec < 99. ? prec : 99.);
 }
 
 // Datetime Coordiante comparison functions
@@ -10333,7 +9676,7 @@ DateCoords skipGregorianDays(uint8_t numberOfDays, DateCoords date1)
 	// April, June, September and November only have 30 days
 	if (date2.month == 4 || date2.month == 6 || date2.month == 9 || date2.month == 11) daysInMonth = 30;
 	// February 
-	if (date2.month == 2) daysInMonth = 28 + numLeapDays(0, date2.year, 0);
+	if (date2.month == 2) daysInMonth = 28 + numLeapDays(date2.gigayear, date2.year, 0);
 	date2.dayOfMonth += numberOfDays + 1;
 	if (date2.dayOfMonth > daysInMonth)
 	{
@@ -10468,7 +9811,8 @@ DateCoords lastJulianDate(uint32_t calendar)
 			// April, June, September and November only have 30 days
 			if (date1.month == 4 || date1.month == 6 || date1.month == 9 || date1.month == 11) daysInMonth = 30;
 			// February 
-			if (date1.month == 2) daysInMonth = 28 + numLeapDays(date1.gigayear, date1.year, calendar);
+			//	The date is on the Julian calendar.  numLeapDays calls this function for other calendars.
+			if (date1.month == 2) daysInMonth = 28 + numLeapDays(date1.gigayear, date1.year, 1);
 			//
 			date1.dayOfMonth += 1;
 			if (date1.dayOfMonth > daysInMonth)
@@ -10855,7 +10199,7 @@ DateCoords julianToUTCGregorian(DateCoords dateJulian)
 				gGiga++;
 			}
 			dateGreg.gigayear = gGiga;
-			md = dayOfYearToMonthDay(numDays, numLeapDays(0, gYear, 0));
+			md = dayOfYearToMonthDay(numDays, numLeapDays(gGiga, gYear, 0));
 			dateGreg.year = gYear;
 			dateGreg.month = md[0];
 			dateGreg.dayOfMonth = md[1];
@@ -11039,8 +10383,8 @@ DateCoords uTCGregorianToJulian(DateCoords dateUTCGreg)
 		}
 		// Less than a year remains
 		if (gMonth == 1 && gDay < 10) numDays += gDay +
-			monthDayToDayOfYear(12, 31, numLeapDays(0, gYear - 1, 0)) - 10;
-		else numDays += monthDayToDayOfYear(gMonth, gDay, numLeapDays(0, gYear, 0)) - 10;
+			monthDayToDayOfYear(12, 31, numLeapDays(gGiga, gYear - 1, 0)) - 10;
+		else numDays += monthDayToDayOfYear(gMonth, gDay, numLeapDays(gGiga, gYear, 0)) - 10;
 	}
 	//
 	//	Add the days on the Julian calendar
@@ -11070,6 +10414,12 @@ DateCoords uTCGregorianToJulian(DateCoords dateUTCGreg)
 	//
 	if (numDays == 0)
 	{
+		// Check for carry
+		if (jYear >= e9)
+		{
+			jYear -= e9;
+			jGiga++;
+		}
 		dateJulian.gigayear = jGiga;
 		dateJulian.year = jYear;
 		dateJulian.month = 12;
@@ -11082,6 +10432,12 @@ DateCoords uTCGregorianToJulian(DateCoords dateUTCGreg)
 	{
 		jYear++;
 		md = dayOfYearToMonthDay(numDays, numLeapDays(0, jYear, 1));
+		// Check for carry
+		if (jYear >= e9)
+		{
+			jYear -= e9;
+			jGiga++;
+		}
 		dateJulian.gigayear = jGiga;
 		dateJulian.year = jYear;
 		dateJulian.month = md[0];
@@ -11095,7 +10451,7 @@ DateCoords convertToUTCGregorian(DateCoords dateCal)
 {
 	// Convert a date on a specified Gregorian calendar to a UTC Gregorian date
 	// Assume dateCal is a valid date, i.e., has passed checkDateCoordsElements.
-	DateCoords dateUTCGreg, dateJulian;
+	DateCoords dateUTCGreg = { 0 }, dateJulian = { 0 };
 
 	// Check if conversion is necessary
 	if (dateCal.calendar == 0) return dateCal;
@@ -11317,7 +10673,7 @@ DateCoords convertFromUTCGregorian(DateCoords dateUTCGreg, uint32_t calendar)
 	//	  of the number of ticks.
 	//
 
-	DateCoords dateCal, dateJulian;
+	DateCoords dateCal = { 0 }, dateJulian;
 	int daysInMonth;
 
 	// Assume dateUTCGreg is a valid UTC Gregorian date, i.e., has passed checkDateCoordsElements.
@@ -11325,7 +10681,7 @@ DateCoords convertFromUTCGregorian(DateCoords dateUTCGreg, uint32_t calendar)
 	//	Calendars >= e9 are not allowed, since we cannot convert to these calendars.  Dates on those
 	//	calendars only result from the application of offsets to CalCoords.
 	//
-	if (dateUTCGreg.calendar != 0 || calendar >= e9)
+	if (dateUTCGreg.calendar != 0 || !isValidCalendar(calendar))
 	{
 		// Not a UTC Gregorian date or trying to convert to an invalid calendar.  
 		//	Conversion cannot be performed.
@@ -11379,7 +10735,7 @@ DateCoords convertFromUTCGregorian(DateCoords dateUTCGreg, uint32_t calendar)
 			dateCal = dateJulian;
 			if (dateCal.month == 4 || dateCal.month == 6 || dateCal.month == 9 || dateCal.month == 11)
 				daysInMonth = 30;
-			else if (dateCal.month == 2) daysInMonth = 28 + numLeapDays(0, dateCal.year, 2);
+			else if (dateCal.month == 2) daysInMonth = 28 + numLeapDays(dateCal.gigayear, dateCal.year, 2);
 			else daysInMonth = 31;
 			dateCal.dayOfMonth++;
 			if (dateCal.dayOfMonth > daysInMonth)
@@ -11427,10 +10783,10 @@ DateCoords convertToCalendar(DateCoords date, uint32_t calendar)
 	// Convert a date on any calendar to a date on a specified calendar
 	// Assume date is a valid date, i.e., has passed checkDateCoordsElements.
 
-	DateCoords dateCal, dateUTCGreg;
+	DateCoords dateCal = { 0 }, dateUTCGreg;
 
 	// Check validity of calendar
-	if (calendar >= e9)
+	if (!isValidCalendar(calendar))
 	{
 		// Attempt to convert to an invalid calendar
 		dateCal.year = 0;
@@ -11490,6 +10846,7 @@ CalCoords convertCalToCalendar(CalCoords cc1, uint32_t calendar)
 	CalCoords cc2 = cc1;
 
 	cc2.date = convertToCalendar(cc1.date, calendar);
+	cc2.ccInit |= cc2.date.dateInit;
 	return cc2;
 }
 
@@ -11983,7 +11340,7 @@ UTCDatetime addRelCalToUTCDatetime(UTCDatetime utc, RelCalCoords rcc, uint8_t fu
 		utc.taiInit = cc.ccInit;
 		return utc;
 	}
-	pu = addPrecisionUncertainty(utc.precision, utc.uncertainty, 0, rcc.precision, rcc.uncertainty, 0);
+	pu = addPrecisionUncertainty(utc.precision, utc.uncertainty, 0, rcc.precision, rcc.uncertainty, 2);
 	return createUTCDatetimeFromCalCoords(cc, pu.precision, pu.uncertainty, futureAdjust);
 }
 

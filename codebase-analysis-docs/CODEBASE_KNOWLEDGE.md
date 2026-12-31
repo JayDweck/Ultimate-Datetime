@@ -233,7 +233,7 @@ Run the test program from a folder containing `datetimetest.input`. It overwrite
 
 | Check | Original | With patch |
 |---|---|---|
-| Project suite | 691/691 | 791/791, with 100 tests added |
+| Project suite | 691/691 | 814/814, with 123 tests added |
 | Date to ticks, 1,880,047 dates | 0 wrong | 0 wrong |
 | Ticks to date, same dates | 36,459 wrong | 0 wrong |
 | Gregorian to Julian, 298,403 days, 1583-2399 | 1,845 wrong | 0 wrong |
@@ -469,7 +469,7 @@ The "Memory checks" job on GitHub builds the libraries and the Python extension 
 - A new leap second means updating `numLeapSeconds`, `UTCLeapDates` and `leapTicks` together.
 - Changing a C struct means changing the matching Julia `struct`, and those in `python/ultimate_datetime/_native.py`, `cpp/ultimate_datetime.hpp` and `csharp/UltimateDatetime/Native.cs`.
 - New zone data may exceed `maxTimeZonePeriods` (127), and may use syntax the generator does not support; it stops with an error for the cases known.
-- Dormant: `alignmentInstant` is 3,000 days too late but unused. `adjustPrecisionUncertainty` drops a sign but is never called; the patch fixes it.
+- Dormant: `alignmentInstant` is 3,000 days too late but unused.
 
 ## 8. Recommended order
 
@@ -477,7 +477,7 @@ The "Memory checks" job on GitHub builds the libraries and the Python extension 
 
 ## 9. Limits
 
-The 32-bit tick build and the Xcode projects were not tried. Formatting, uncertain-number arithmetic and the zone-table builder were only skimmed. Zone results were compared with a separate implementation, not with IANA's own compiler.
+The Xcode projects were not tried. The 32-bit tick build (`Ticks32` instead of `Ticks64` in `UltimateDatetime.h`) passed all 809 C tests on Windows on 2026-12-30. GitHub does not test it, by choice. Formatting, uncertain-number arithmetic and the zone-table builder were only skimmed. Zone results were compared with a separate implementation, not with IANA's own compiler.
 
 ## Assets
 

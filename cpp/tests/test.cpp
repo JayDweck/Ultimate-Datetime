@@ -163,6 +163,10 @@ static void calendars()
 	THROWS(DatetimeError, DateCoords::fromWeekdayRule(2019, 11, 5, Weekday::Monday));
 	THROWS(DatetimeError, DateCoords(1752, 9, 5, Calendar::Britain));
 	TEXT(DateCoords(-43, 3, 15), "15-Mar-44 BCE");
+	THROWS(DatetimeError, DateCoords(1958, 12, 26, static_cast<Calendar>(19588218)));
+	THROWS(DatetimeError, DateCoords(1958, 12, 26).toCalendar(static_cast<Calendar>(19588218)));
+	THROWS(DatetimeError, DateCoords(1000000100, 2, 29));
+	CHECK(DateCoords(1000000100, 3, 1).dayOfWeek() == Weekday::Monday && DateCoords(2000001935, 7, 23) == DateCoords(2000001935, 7, 23).toJulian());
 	CalCoords jan31({ 2019, 1, 31 }), c({ 1752, 9, 2, 9 }, Calendar::Britain);
 	CHECK(jan31 + RelCalCoords::ofMonths(1) == CalCoords({ 2019, 2, 28 }) && jan31 + RelCalCoords::ofMonths(1, EndOfMonth::NDONM) == CalCoords({ 2019, 3, 3 }));
 	THROWS(DatetimeError, jan31 + RelCalCoords::ofMonths(1, EndOfMonth::Error));

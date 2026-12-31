@@ -169,6 +169,7 @@ _declare(udt, {
     "createDateCoords": (Date, DATE + [u32]),
     "createDateCoordsFromDayOfYear": (Date, [i8, i32, u32, u32]),
     "createDateCoordsFromWeekdayRule": (Date, [i8, i32, u8, u8, u8, u8, u32]),
+    "isValidCalendar": (c_int, [u32]),
     "convertToCalendar": (Date, [Date, u32]),
     "dayOfTheWeek": (u8, [Date]),
     "dayOfYearFromDate": (u32, [Date]),

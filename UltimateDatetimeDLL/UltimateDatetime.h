@@ -1166,6 +1166,8 @@ DLLExport uint16_t checkCalCoordsElements(int8_t gigayear, int32_t year, uint8_t
 DLLExport int isSkipped(uint32_t year, uint8_t month, uint8_t dayOfMonth, uint32_t calendar);
 
 // Check the validity of Date coordinates
+// Determine whether a calendar is 0, 1, 2 or the last Julian date of a country
+DLLExport int isValidCalendar(uint32_t calendar);
 DLLExport uint16_t checkDateCoordsElements(int8_t gigayear, int32_t year, uint8_t month,
 	uint8_t dayOfMonth, uint32_t calendar);
 
@@ -1206,8 +1208,6 @@ DLLExport int isValidUncertainty(int8_t uncertainty, int8_t precision, int8_t is
 DLLExport int8_t adjustZeroUncertainty(int8_t uncertainty, int8_t precision, int8_t isRelDatetime);
 
 // Adjust a precision / uncertainty pair so the uncertainty falls within the allowed range
-DLLExport PrecisionUncertainty adjustPrecisionUncertainty(int8_t precision, int uncertainty,
-	int8_t isRelDatetime);
 
 // Calculate the absolute value of uncertainty in seconds
 DLLExport double secondsUncertainty(int8_t uncertainty, int8_t precision, int8_t isRelDatetime);

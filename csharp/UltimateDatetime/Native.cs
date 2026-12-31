@@ -143,6 +143,7 @@ namespace UltimateDatetime
         [DllImport(Udt, CallingConvention = C)] internal static extern CDate createDateCoords(sbyte gigayear, int year, byte month, byte day, uint calendar);
         [DllImport(Udt, CallingConvention = C)] internal static extern CDate createDateCoordsFromDayOfYear(sbyte gigayear, int year, uint dayOfYear, uint calendar);
         [DllImport(Udt, CallingConvention = C)] internal static extern CDate createDateCoordsFromWeekdayRule(sbyte gigayear, int year, byte month, byte after, byte week, byte weekday, uint calendar);
+        [DllImport(Udt, CallingConvention = C)] internal static extern int isValidCalendar(uint calendar);
         [DllImport(Udt, CallingConvention = C)] internal static extern CDate convertToCalendar(CDate value, uint calendar);
         [DllImport(Udt, CallingConvention = C)] internal static extern byte dayOfTheWeek(CDate value);
         [DllImport(Udt, CallingConvention = C)] internal static extern uint dayOfYearFromDate(CDate value);
@@ -256,7 +257,7 @@ namespace UltimateDatetime
         internal static uint CheckedCalendar(Calendar value)
         {
             uint number = Calendar(value);
-            if (number > 2 && (number < 15821004 || number > 41000228)) Raise((int)ErrorCode.Calendar);
+            if (isValidCalendar(number) == 0) Raise((int)ErrorCode.Calendar);
             return number;
         }
         internal static sbyte Gigayear(long year) => Signed(year / E9);

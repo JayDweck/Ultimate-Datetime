@@ -2085,8 +2085,8 @@ end
     @test DateCoords(5,10,3013;cal=30200908) == asCalendar(asCalendar(DateCoords(5,10,3013;cal=30200908),
      19240308), 30200908)
     # From a calendar where a date is a Gregorian date to one where it is a Julian date and back
-    @test DateCoords(1,1,1927;cal=19242802) == asCalendar(asCalendar(DateCoords(1,1,1927;cal=19242802),
-      20140301), 19242802)
+    @test DateCoords(1,1,1927;cal=19240228) == asCalendar(asCalendar(DateCoords(1,1,1927;cal=19240228),
+      20140301), 19240228)
 end
 uoffus1 = UTCOffset()
 uoffsw2 = UTCOffset(d=1,typ="s-w")

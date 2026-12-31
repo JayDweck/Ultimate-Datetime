@@ -779,7 +779,6 @@ DLLExport int isLessOrEqualLocalCalCoords(LocalCalCoords lcc1, LocalCalCoords lc
 DLLExport const char * asStringLocalCalCoords(LocalCalCoords lcc, char stringCal[]);
 
 // Apply UTCOffset to LocalCalCoords
-DLLExport LocalCalCoords offsetLocalCalCoords_old(LocalCalCoords lcc, UTCOffset off);
 DLLExport LocalCalCoords offsetLocalCalCoords(LocalCalCoords lcc, UTCOffset off);
 
 // Offset a CalCoords by a UTCOffset
@@ -825,7 +824,6 @@ DLLExport const char * asStringLocalCalCoordsDT(LocalCalCoordsDT lcc, char strin
 
 
 // Apply UTCOffset to LocalCalCoordsDT
-DLLExport LocalCalCoordsDT offsetLocalCalCoordsDT_old(LocalCalCoordsDT lcc, UTCOffset off);
 DLLExport LocalCalCoordsDT offsetLocalCalCoordsDT(LocalCalCoordsDT lcc, UTCOffset off);
 
 // LocalCalCoordsDT / LocalCalCoords comparison.  

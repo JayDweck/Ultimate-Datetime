@@ -125,7 +125,7 @@ UTCOffset createUTCOffset(uint8_t isNegative, uint8_t days, uint8_t hours, uint8
 	uint8_t seconds, uint8_t hundredths, char offsetType[])
 {
 	/* Create a UTCOffset from the elements, checking the validity of the elements.*/
-	UTCOffset uTCOff;
+	UTCOffset uTCOff = { 0 };
 	uint8_t offsetIndex;
 
 	// Check UTCOffset elements
@@ -190,6 +190,7 @@ char * reportUTCOffsetConstructionError(uint8_t init, char buffer[], int lenBuff
 	int offset = 0;
 	int numError = 0;
 	memset(buffer, ' ', lenBuffer - 1);
+	buffer[0] = '\0'; // Blank if there is no error
 
 	if (init != 0)
 	{
@@ -402,7 +403,7 @@ LocalCalCoords createLocalCalCoords(int8_t gigayear, int32_t year, uint8_t month
 	uint32_t calendar, const char timezone[], uint8_t frame)
 {
 	// Create a LocalCalCoords from the elements
-	CalCoords cc;
+	CalCoords cc = { 0 };
 
 	// Create the CalCoords portion
 	cc = createCalCoords(gigayear, year, month, dayOfMonth, hour, minute, second, nanosecond,
@@ -414,7 +415,7 @@ LocalCalCoords createLocalCalCoordsFromCalCoords(CalCoords cc, const char timezo
 	uint8_t frame)
 {
 	// Create a LocalCalCoords from a CalCoords and time zone elements
-	LocalCalCoords lcc;
+	LocalCalCoords lcc = { 0 };
 	uint32_t i;
 
 	//  Load the cc portion, but do not assume it was initialized correctly
@@ -461,7 +462,7 @@ LocalCalCoords createLocalCalCoordsFromDayOfYear(int8_t gigayear, int32_t year, 
 	uint32_t attosecond, uint32_t calendar, const char timezone[], uint8_t frame)
 {
 	// Create a LocalCalCoords from day of year, instead of month and day of month
-	CalCoords cc;
+	CalCoords cc = { 0 };
 
 	// Create the CalCoords portion
 	cc = createCalCoordsFromDayOfYear(gigayear, year, dayOfYear, hour, minute, second, nanosecond,
@@ -475,7 +476,7 @@ LocalCalCoords createLocalCalCoordsFromWeekdayRule(int8_t gigayear, int32_t year
 	uint32_t attosecond, uint32_t calendar, const char timezone[], uint8_t frame)
 {
 	// Create a LocalCalCoords from a weekday rule, instead of month and day of month
-	CalCoords cc;
+	CalCoords cc = { 0 };
 
 	// Create the CalCoords portion
 	cc = createCalCoordsFromWeekdayRule(gigayear, year, month, afterDayOfMonth, weekNumber, dayOfWeek,
@@ -489,7 +490,7 @@ LocalCalCoordsDT createLocalCalCoordsDT(int8_t gigayear, int32_t year, uint8_t m
 	uint32_t calendar, const char timezone[], uint8_t frame, uint8_t bOrA, uint8_t futureAdjust)
 {
 	// Create a LocalCalCoordsDT from the elements
-	CalCoords cc;
+	CalCoords cc = { 0 };
 
 	// Create the CalCoords portion
 	cc = createCalCoords(gigayear, year, month, dayOfMonth, hour, minute, second, nanosecond,
@@ -501,8 +502,8 @@ LocalCalCoordsDT createLocalCalCoordsDTFromCalCoords(CalCoords cc, const char ti
 	uint8_t frame, uint8_t bOrA, uint8_t futureAdjust)
 {
 	// Create a LocalCalCoordsDT from a CalCoords and time zone elements
-	LocalCalCoordsDT lcc, lccU;
-	UTCOffset off;
+	LocalCalCoordsDT lcc = { 0 }, lccU = { 0 };
+	UTCOffset off = { 0 };
 	uint32_t i;
 
 	//  Load the cc portion, but do not assume it was initialized correctly
@@ -697,6 +698,11 @@ LocalCalCoordsDT createLocalCalCoordsDTFromUTCDatetime(UTCDatetime utc, const ch
 	if (lcc.lccInit != 0) return lcc;
 	// Do a calendar conversion, if necessary
 	if (calendar != 0) lcc.cc = convertCalToCalendar(lcc.cc, calendar);
+	if (lcc.cc.ccInit != 0)
+	{
+		lcc.lccInit |= lcc.cc.ccInit;
+		return lcc;
+	}
 	// Next translate the frame of reference
 	lccU = lcc;
 	lcc = translateFromUniversal(lccU, timezone, frameInt);
@@ -716,7 +722,7 @@ LocalCalCoordsDT createLocalCalCoordsDTFromDayOfYear(int8_t gigayear, int32_t ye
 	uint32_t attosecond, uint32_t calendar, const char timezone[], uint8_t frame, uint8_t bOrA, uint8_t futureAdjust)
 {
 	// Create a LocalCalCoordsDT from day of year, instead of month and day of month
-	CalCoords cc;
+	CalCoords cc = { 0 };
 
 	// Create the CalCoords portion
 	cc = createCalCoordsFromDayOfYear(gigayear, year, dayOfYear, hour, minute, second, nanosecond,
@@ -730,7 +736,7 @@ LocalCalCoordsDT createLocalCalCoordsDTFromWeekdayRule(int8_t gigayear, int32_t 
 	uint32_t attosecond, uint32_t calendar, const char timezone[], uint8_t frame, uint8_t bOrA, uint8_t futureAdjust)
 {
 	// Create a LocalCalCoordsDT from a weekday rule, instead of month and day of month
-	CalCoords cc;
+	CalCoords cc = { 0 };
 
 	// Create the CalCoords portion
 	cc = createCalCoordsFromWeekdayRule(gigayear, year, month, afterDayOfMonth, weekNumber, dayOfWeek,
@@ -1077,440 +1083,6 @@ const char * asStringLocalCalCoords(LocalCalCoords lcc, char stringCal[])
 		lcc.cc.date.calendar, lcc.frame, -2, 0, lcc.timezone, 0, stringCal);
 }
 
-LocalCalCoords offsetLocalCalCoords_old(LocalCalCoords lcc, UTCOffset off)
-{
-	//**** Deprecated version, which extends calendars when offset extend into
-	//		skipped days due Julian to Gregorian transitions.  New version
-	//      does not change calendar.
-	/* Apply a positive or negative UTCOffset to a LocalCalCoords to
-		translate between either a local wall time, local standard time,
-		or universal datetime, and a local wall time, local standard time, or
-		universal datetime.  Here, we differentiate between a univeral datetime
-		and a UTC datetime.  A UTC datetime is a univeral datetime with
-		calendar == 0, aka proleptic Gregorian.
-		
-		The fromBasis and lcc1.frame arguments indicate
-		the direction of the conversion as follows:
-			0 = universal datetime
-			1 = local standard time
-			2 = local wall time
-
-		Several factors must be noted.  First, a translation occurs at
-		an instant in time.  Even though the calculation appears to move
-		the time forward or backward, in fact what is occurring is a
-		translation across coordinate sytems.
-
-		Second, offsets are defined in a particular direction, as follows:
-
-		1. A GMT offset is added to universal (on a consistent calendar) to get local standard time
-		2. A daylight savings time offset is added to standard wall time to get local wall time
-		3. A beginJump is added to wall time at the end of one period to get wall time at the
-			beginning of the next period
-
-		Third, the type of an offset is defined by the from and to basis, but the
-		sign is independent of the direction of translation.  Thus, for example,
-		when translating from standard time to wall time, the offset is a daylight
-		savings time offset, and the offset is added to the CalCoords.  When translating
-		from wall time to standard time, the offset is also a daylight savings time offset,
-		but the offset is subtracted from CalCoords (alternatively, the negative of the
-		offset is added to CalCoords).
-
-		Fourth, given that universal is continuous across changes in time zone periods,
-		a translation from universal to universal is a no op.
-
-		Fifth, validity, as defined by the transition from Julian to Gregorian is defined
-		in terms of local wall time. 
-
-		Wall to wall is a jump - don't need to differentiate forward vs backward 
-		as far as specification, but need to consider the sign of the offset
-		when checking Julian / Gregorian transition.  Not sure how to check for
-		leap seconds here - i.e., before the jump or after the jump or both.  **
-		Doesn't matter, as it will be the same, regardless.
-
-		Standard to standard also is a jump.  We handle this case, but there is
-		a potential problem,
-		as we have inadequate information to determine whether the translation
-		necessitates a calendar extension due to triggering a Julian to Grergorian
-		transition.
-
-		This computation is different from one that adds relative
-		calendar coordinates to calendar cooridnates.  That calculation
-		involves moving along the datetime axis within a coordinate system, while
-		this calcuation is used to translate between coordiante systems at
-		the same point in time.
-
-		As this computation takes place at a point in time, daylight savings
-		time transitions and intervening leap seconds are not considered.  In
-		fact, one of the primary uses of this computation is to perfrom
-		daylight savings time transitions.
-
-		We do need to consider whether the adjusted time is outside the
-		allowed range and whether a coordinate specified within the 61st second
-		is during a leap second.
-
-		In the transition from the Julian to Gregorian calendar, days are
-		skipped, which results in an interval of invalid dates.  We assume
-		the skipped days are on even day boundaries in local wall time
-		coordinates.  E.g., if the calendar transition took place on
-		June 2nd, 1642 Julian, the next day is June 13th, 1642 Gregorian.
-		Thus, the dates from June 3 - June 12th, 1642 are invalid.  We assume
-		the transiton occurs at 2-Jun-1642 23:59:59.999999999 999999999 local
-		wall time.  Thus, 3-Jun-1642 00:00:00 is an invalid local wall time.
-		If the GMT Offset is -3:00:00 and there is 1 hour of daylight savings time,
-		the period of invalidity begins at 2-Jun-1642 23:00:00 local standard time
-		and 3-Jun-1642 02:00:00 UTC.
-
-		As a result of the above, validity (as a result of skipped days) should
-		only be considered when translating to wall time.  If the translation is
-		from wall time, the validity should be checked upon entry to the function
-		and an error returned if the date is not valid.  In all other cases,
-		the from and to values should be considered valid, i.e., not to be
-		on skipped days.
-
-		Thus, on a translation from wall time, when the day needs to be incremented
-		or decremented, the next or previous day, respectively, on a full calendar
-		(i.e., one without skipped days) should be used.  On a translation to wall
-		time, when the day needs to be incremented or decremented, move to the
-		next valid wall day.
-
-		In the above example, 2-Jun-1642 23:00:00 local wall time translates to
-		3-Jun-1642 01:00:00 UTC, even though 3-Jun-1642 is an invalid date in
-		local wall time.  3-Jun-1642 05:00:00 UTC, however, translates to
-		13-Jun-1642 03:00:00 local wall time.
-
-		If cc1 is a UTCDatetime (i.e., if fromUTC is true), assume it was
-		previously checked and is within the allowed date range for a
-		UTCDatetime.
-		
-		The valid offset calculations are as follows:
-		
-		u + u-s = s  0 + 0 = 1
-		s + s-u = s  1 + 6 = 0
-		s + s-w = w  1 + 1 = 2 
-		w + w-s = s  2 + 7 = 1
-		u + u-w = w  0 + 2 = 2
-		w + w-u = u  2 + 8 = 0
-		s + sp1 = s  1 + 3 = 1
-		s + sm1 = s  1 + 9 = 1
-		w + wp1 = w  2 + 5 = 2
-		w + wm1 = w  2 + 11 = 2*/
-
-	int32_t second, minute, hour, daysInYear, dayOfYear, doySave;
-	DateCoords date, datecc, dateUTC;
-
-	// Initialize lcc1 to lcc
-	LocalCalCoords lcc1 = lcc;
-
-	// Establish the frame of the result
-	if (lcc.frame == 0 && off.offsetType == 0)
-	{
-		// u + u-s = s
-		lcc1.frame = 1;
-	}
-	else if (lcc.frame == 1 && off.offsetType == 6)
-	{
-		// s + s-u = u
-		lcc1.frame = 0;
-	}
-	else if (lcc.frame == 1 && off.offsetType == 1)
-	{
-		// s + s-w = w
-		lcc1.frame = 2;
-	}
-	else if (lcc.frame == 2 && off.offsetType == 7)
-	{
-		// w + w-s = s
-		lcc1.frame = 1;
-	}
-	else if (lcc.frame == 0 && off.offsetType == 2)
-	{
-		// u + u-w = w
-		lcc1.frame = 2;
-	}
-	else if (lcc.frame == 2 && off.offsetType == 8)
-	{
-		// w + w-u = u
-		lcc1.frame = 0;
-	}
-	else if (lcc.frame == 1 && off.offsetType == 3)
-	{
-		// s + sp1 = s
-		lcc1.frame = 1;
-	}
-	else if (lcc.frame == 1 && off.offsetType == 9)
-	{
-		// s + sm1 = s
-		lcc1.frame = 1;
-	}
-	else if (lcc.frame == 2 && off.offsetType == 5)
-	{
-		// w + wp1 = w
-		lcc1.frame = 2;
-	}
-	else if (lcc.frame == 2 && off.offsetType == 11)
-	{
-		// w + wm1 = w
-		lcc1.frame = 2;
-	}
-	else
-	{
-		// Invalid calculation
-		lcc1.frame = 3;
-		lcc1.lccInit |= InvalidTimeFrame;
-		return lcc1;
-	}
-
-	// Assume cc is valid - i.e., has passed checkCalCoordsElements
-	//
-	// Determine the day of the year for cc
-	//	The below will return the correct value in for all time frames, 
-	//		and for calendars adjusted due to translation
-	dayOfYear = dayOfYearFromDate(createDateCoords(lcc.cc.date.gigayear, lcc.cc.date.year, lcc.cc.date.month, lcc.cc.date.dayOfMonth, lcc.cc.date.calendar));
-	doySave = dayOfYear;
-
-	if (off.isNegative)
-	{ 
-		// The offset is negative
-
-		// Start with the smallest element to facilitate borrows
-		if (lcc1.cc.time.nanosecond >= e7 * (uint32_t)off.hundredths)
-		{
-			lcc1.cc.time.nanosecond -= e7 * off.hundredths;
-			second = lcc1.cc.time.second;
-		}
-		else
-		{
-			// Need to borrow from second
-			lcc1.cc.time.nanosecond += e9 - e7 * off.hundredths;
-			second = lcc1.cc.time.second - 1;
-		}
-		// Now compute second
-		second -= off.seconds;
-		if (second >= 0)
-		{
-			lcc1.cc.time.second = second;
-			minute = lcc1.cc.time.minute;
-		}
-		else
-		{
-			// Borrow from minute
-			/* This calculation becomes more complicated if we allow for the situation where the minute
-				from which the borrow is taking place is a leap minute (which has 61 seconds).  However,
-				since UTCOffsets all were adjusted to an even number of minutes before the advent of leap
-				seconds, this cannot happen, so ignore this case.*/
-			lcc1.cc.time.second = 60 + second;
-			minute = lcc1.cc.time.minute - 1;
-		}
-		// Now compute minute
-		minute -= off.minutes;
-		if (minute >= 0)
-		{
-			lcc1.cc.time.minute = minute;
-			hour = lcc1.cc.time.hour;
-		}
-		else
-		{
-			// Borrow from hour
-			lcc1.cc.time.minute = 60 + minute;
-			hour = lcc1.cc.time.hour - 1;
-		}
-		// Now compute hour
-		hour -= off.hours;
-		if (hour >= 0)
-		{
-			lcc1.cc.time.hour = hour;
-		}
-		else
-		{
-			// Borrow from day of year
-			lcc1.cc.time.hour = 24 + hour;
-			dayOfYear--;
-		}
-		// Now compute day of year
-		dayOfYear -= off.days;
-		// Check whether day of year is before the beginning of the year
-		if (dayOfYear <= 0)
-		{
-			// Borrow from year
-			lcc1.cc.date.year--;
-			// Determine whether gigayear needs to be decremented
-			//	For negative gigayears, year ranges from -999999999 to 0, so a borrow is required at year == -e9
-			//	For gigayear == 0, year ranges from -99999999 to 99999999, so a borrow is required at year == -e9.
-			if ((lcc1.cc.date.gigayear <= 0) && (lcc1.cc.date.year == -e9))
-			{
-				lcc1.cc.date.gigayear--;
-				lcc1.cc.date.year = 0;
-			}
-			//	For gigayear > 0, year ranges from 0 to 99999999, so a borrow is required at year == -1.
-			if ((lcc1.cc.date.gigayear > 0) && (lcc1.cc.date.year == -1))
-			{
-				lcc1.cc.date.gigayear--;
-				lcc1.cc.date.year = e9 - 1;
-			}
-			// Determine the number of days in the year
-			daysInYear = numDaysInYear(lcc1.cc.date.gigayear, lcc1.cc.date.year, lcc1.cc.date.calendar);
-			dayOfYear += daysInYear;
-		}
-	}
-	else
-	{
-		// The offset is positive
-
-		// Start with the smallest element to minimize the number of calculations
-		lcc1.cc.time.nanosecond += e7 * off.hundredths;
-		if (lcc1.cc.time.nanosecond >= e9)
-		{
-			// Perform carry
-			lcc1.cc.time.nanosecond -= e9;
-			lcc1.cc.time.second ++;
-		}
-		// As leap seconds were introduced after all countries transitioned to offsets in even
-		//	numbers of minutes, an offset with non zero seconds and hundredths will never be
-		//	applied to a leap second, or produce a leap second.  However, an offset may still
-		//	be applied to a leap second, so can't just check for lcc1.cc.time.second > 59
-		second = lcc1.cc.time.second + off.seconds;
-		if (lcc1.cc.time.second !=60 || off.hundredths != 0)
-		{
-			if (second > 59)
-			{
-				// Perform carry
-				lcc1.cc.time.second = second - 60;
-				lcc1.cc.time.minute++;
-			}
-			else lcc1.cc.time.second = second;
-		}
-		lcc1.cc.time.minute += off.minutes;
-		if (lcc1.cc.time.minute > 59)
-		{
-			// Perform carry
-			lcc1.cc.time.minute -= 60;
-			lcc1.cc.time.hour ++;
-		}
-		lcc1.cc.time.hour += off.hours;
-		if (lcc1.cc.time.hour > 23)
-		{
-			// Perform carry
-			lcc1.cc.time.hour -= 24;
-			dayOfYear ++;
-		}
-		dayOfYear += off.days;
-		// Determine whether dayOfYear is past the end of the year
-		daysInYear = numDaysInYear(lcc1.cc.date.gigayear, lcc1.cc.date.year, lcc1.cc.date.calendar);
-		if ( dayOfYear > daysInYear)
-		{
-			// Perform carry
-			dayOfYear -= daysInYear;
-			lcc1.cc.date.year++;
-		}
-		// Determine whether the gigayear needs to be incremented
-		//	For negative gigayears, year ranges from -999999999 to 0, so a carry is required at year == 1
-		if ((lcc1.cc.date.gigayear < 0) && (lcc1.cc.date.year == 1))
-		{
-			lcc1.cc.date.gigayear++;
-			lcc1.cc.date.year = 1 - e9;
-		}
-		//	For gigayear == 0, year ranges from -99999999 to 99999999, so a carry is required at year == e9.
-		//	For gigayear > 0, year ranges from 0 to 99999999, so a carry is required at year == e9.
-		if ((lcc1.cc.date.gigayear >= 0) && (lcc1.cc.date.year == e9))
-		{
-			lcc1.cc.date.gigayear++;
-			lcc1.cc.date.year = 0;
-		}
-	}
-	// Derive month and day of month from day of year
-	//
-	//	Determine whether day of year has changed
-	if (dayOfYear != doySave)
-	{
-		// Day of year has changed, so month and day of month must be recalculated
-		// If lcc1.frame is wall or if the calendar already has been extended,
-		//  we can use createDayCoordsFromDayOfYear to determine
-		//	the month and day of month
-		if (lcc1.frame == 2 || lcc1.cc.date.calendar >= e9)
-		{
-			// createDateCoordsFromDayOfYear provides valid dates on a wall time basis
-			//	even when a transition between Julian and Gregorian calendars is involved
-			date = createDateCoordsFromDayOfYear(lcc1.cc.date.gigayear, lcc1.cc.date.year, dayOfYear, lcc1.cc.date.calendar);
-			lcc1.cc.date.month = date.month;
-			lcc1.cc.date.dayOfMonth = date.dayOfMonth;
-		}
-		else
-		{
-			// If lcc1.frame is either universal or standard time, increment or decrement
-			//	the date, ignoring skipped days for a transition between Julian and
-			//	Gregorian calendars.  This has the effect of extending the range of validity
-			//	by 1 day, which is appropriate since the transition from Julian to Gregorian
-			//	calendars is assumed to take place at midnight wall time.
-			//
-			if (off.isNegative)
-			{
-				// The translation has the effect of moving to the previous day
-				//	Determine whether cc is the first Gregorian date
-				datecc = createDateCoords(lcc.cc.date.gigayear, lcc.cc.date.year, lcc.cc.date.month, lcc.cc.date.dayOfMonth, lcc.cc.date.calendar);
-				if (isEqualDateCoords(datecc, firstGregorianDate(lcc.cc.date.calendar)))
-				{
-					// Decrement the date by 1.  Cannot use dayOfYear.
-					//	Use skipGregorianDays function
-					date = skipGregorianDays(numDaysToSkip(lcc1.cc.date.calendar) - 1,
-						lastJulianDate(lcc1.cc.date.calendar));
-					lcc1.cc.date.month = date.month;
-					lcc1.cc.date.dayOfMonth = date.dayOfMonth;
-					//  Extend the calendar
-					lcc1.cc.date.calendar += 2 * e9;
-				}
-				else
-				{
-					// Use dayOfYear
-					date = createDateCoordsFromDayOfYear(lcc1.cc.date.gigayear, lcc1.cc.date.year, dayOfYear, lcc1.cc.date.calendar);
-					lcc1.cc.date.month = date.month;
-					lcc1.cc.date.dayOfMonth = date.dayOfMonth;
-				}
-			}
-			else
-			{
-				// The translation has the effect of moving to the next day
-				//  Determine whether cc is the last Julian date
-				datecc = createDateCoords(lcc.cc.date.gigayear, lcc.cc.date.year, lcc.cc.date.month, lcc.cc.date.dayOfMonth, lcc.cc.date.calendar);
-				if (isEqualDateCoords(datecc, lastJulianDate(lcc.cc.date.calendar)))
-				{
-					// Increment the date by 1.  Cannot use dayOfYear.
-					date = skipGregorianDays(0,	lastJulianDate(lcc.cc.date.calendar));
-					lcc1.cc.date.month = date.month;
-					lcc1.cc.date.dayOfMonth = date.dayOfMonth;
-					//  Extend the calendar
-					lcc1.cc.date.calendar += e9;
-				}
-				else
-				{
-					// Use dayOfYear
-					date = createDateCoordsFromDayOfYear(lcc1.cc.date.gigayear, lcc1.cc.date.year, dayOfYear, lcc1.cc.date.calendar);
-					lcc1.cc.date.month = date.month;
-					lcc1.cc.date.dayOfMonth = date.dayOfMonth;
-				}
-			}
-		}
-	}
-	//
-	// If the translated value is universal time, check validity of leap second specification.
-	//	Convert to proleptic Gregorian calendar, first
-	//
-	if (lcc1.frame == 0 && lcc1.cc.time.second == 60)
-	{
-		dateUTC = convertToUTCGregorian(lcc1.cc.date);
-		// Leap seconds occur at the end of specific UTC days
-		if (!isLeapSecondDay(dateUTC.gigayear, dateUTC.year, dateUTC.month, dateUTC.dayOfMonth) ||
-			lcc1.cc.time.hour != 23 || lcc1.cc.time.minute != 59) lcc1.lccInit |= NotALeapSecond;
-	}
-	//
-	// If the input value is on an extended calendar, check whether the translated value
-	//	needs to remain on an extended calendar.  Assume that when the day changes
-	//	the calendar no longer needs to be extended.  Otherwise, this would imply a
-	//	translation has taken place that moves by more than 1 day, which is not allowed.
-	//
-	if (lcc.cc.date.calendar >= e9 && dayOfYear != doySave) lcc1.cc.date.calendar = lcc1.cc.date.calendar % e9;
-	return lcc1;
-}
-
 LocalCalCoords offsetLocalCalCoords(LocalCalCoords lcc, UTCOffset off)
 {
 	/* Apply a positive or negative UTCOffset to a LocalCalCoords to
@@ -1792,7 +1364,7 @@ LocalCalCoords offsetLocalCalCoords(LocalCalCoords lcc, UTCOffset off)
 				// April, June, September and November only have 30 days
 				if (month == 4 || month == 6 || month == 9 || month == 11) daysInPrevMonth = 30;
 				// February 
-				if (month == 2) daysInPrevMonth = 28 + numLeapDays(0, lcc1.cc.date.year,
+				if (month == 2) daysInPrevMonth = 28 + numLeapDays(lcc1.cc.date.gigayear, lcc1.cc.date.year,
 					lcc1.cc.date.calendar);
 				dayOfMonth += daysInPrevMonth;
 			}
@@ -1851,7 +1423,7 @@ LocalCalCoords offsetLocalCalCoords(LocalCalCoords lcc, UTCOffset off)
 		// April, June, September and November only have 30 days
 		if (month == 4 || month == 6 || month == 9 || month == 11) daysInMonth = 30;
 		// February 
-		if (month == 2) daysInMonth = 28 + numLeapDays(0, lcc1.cc.date.year,
+		if (month == 2) daysInMonth = 28 + numLeapDays(lcc1.cc.date.gigayear, lcc1.cc.date.year,
 			lcc1.cc.date.calendar);
 		if (dayOfMonth > daysInMonth)
 		{
@@ -2175,414 +1747,6 @@ const char * asStringLocalCalCoordsDT(LocalCalCoordsDT lcc, char stringCal[])
 		lcc.cc.date.calendar, lcc.frame, -2, 0, lcc.timezone, lcc.bOrA, stringCal);
 }
 
-LocalCalCoordsDT offsetLocalCalCoordsDT_old(LocalCalCoordsDT lcc, UTCOffset off)
-{
-	//**** Deprecated version, which extends calendars when offset extend into
-	//		skipped days due Julian to Gregorian transitions.  New version
-	//      does not change calendar.
-	/* Apply a positive or negative UTCOffset to a LocalCalCoordsDT to
-	translate between either a local wall time, local standard time,
-	or universal datetime, and a local wall time, local standard time, or
-	universal datetime.  Here, we differentiate between a univeral datetime
-	and a UTC datetime.  A UTC datetime is a univeral datetime with
-	calendar == 0, aka proleptic Gregorian.
-
-	The fromBasis and lcc1.frame arguments indicate
-	the direction of the conversion as follows:
-	0 = universal datetime
-	1 = local standard time
-	2 = local wall time
-
-	Several factors must be noted.  First, a translation occurs at
-	an instant in time.  Even though the calculation appears to move
-	the time forward or backward, in fact what is occurring is a
-	translation across coordinate sytems.
-
-	Second, offsets are defined in a particular direction, as follows:
-
-	1. A GMT offset is added to universal (on a consistent calendar) to get local standard time
-	2. A daylight savings time offset is added to standard wall time to get local wall time
-
-	Third, the type of an offset is defined by the from and to basis, but the
-	sign is independent of the direction of translation.  Thus, for example,
-	when translating from standard time to wall time, the offset is a daylight
-	savings time offset, and the offset is added to the CalCoords.  When translating
-	from wall time to standard time, the offset is also a daylight savings time offset,
-	but the offset is subtracted from CalCoords (alternatively, the negative of the
-	offset is added to CalCoords).
-
-	Fourth, given that universal is continuous across changes in time zone periods,
-	a translation from universal to universal is a no op.
-
-	Fifth, validity, as defined by the transition from Julian to Gregorian is defined
-	in terms of local wall time.
-
-	This computation is different from one that adds relative
-	calendar coordinates to calendar cooridnates.  That calculation
-	involves moving along the datetime axis within a coordinate system, while
-	this calcuation is used to translate between coordiante systems at
-	the same point in time.
-
-	As this computation takes place at a point in time, daylight savings
-	time transitions and intervening leap seconds are not considered.  In
-	fact, one of the primary uses of this computation is to perfrom
-	daylight savings time transitions.
-
-	We do need to consider whether the adjusted time is outside the
-	allowed range and whether a coordinate specified within the 61st second
-	is during a leap second.
-
-	In the transition from the Julian to Gregorian calendar, days are
-	skipped, which results in an interval of invalid dates.  We assume
-	the skipped days are on even day boundaries in local wall time
-	coordinates.  E.g., if the calendar transition took place on
-	June 2nd, 1642 Julian, the next day is June 13th, 1642 Gregorian.
-	Thus, the dates from June 3 - June 12th, 1642 are invalid.  We assume
-	the transiton occurs at 2-Jun-1642 23:59:59.999999999 999999999 local
-	wall time.  Thus, 3-Jun-1642 00:00:00 is an invalid local wall time.
-	If the GMT Offset is -3:00:00 and there is 1 hour of daylight savings time,
-	the period of invalidity begins at 2-Jun-1642 23:00:00 local standard time
-	and 3-Jun-1642 02:00:00 UTC.
-
-	As a result of the above, validity (as a result of skipped days) should
-	only be considered when translating to wall time.  If the translation is
-	from wall time, the validity should be checked upon entry to the function
-	and an error returned if the date is not valid.  In all other cases,
-	the from and to values should be considered valid, i.e., not to be
-	on skipped days.
-
-	Thus, on a translation from wall time, when the day needs to be incremented
-	or decremented, the next or previous day, respectively, on a full calendar
-	(i.e., one without skipped days) should be used.  On a translation to wall
-	time, when the day needs to be incremented or decremented, move to the
-	next valid wall day.
-
-	In the above example, 2-Jun-1642 23:00:00 local wall time translates to
-	3-Jun-1642 01:00:00 UTC, even though 3-Jun-1642 is an invalid date in
-	local wall time.  3-Jun-1642 05:00:00 UTC, however, translates to
-	13-Jun-1642 03:00:00 local wall time.
-
-	If cc1 is a UTCDatetime (i.e., if fromUTC is true), assume it was
-	previously checked and is within the allowed date range for a
-	UTCDatetime.
-
-	The valid offset calculations are as follows:
-
-	u + u-s = s  0 + 0 = 1
-	s + s-u = s  1 + 6 = 0
-	s + s-w = w  1 + 1 = 2
-	w + w-s = s  2 + 7 = 1
-	u + u-w = w  0 + 2 = 2
-	w + w-u = u  2 + 8 = 0 */
-
-	int32_t second, minute, hour, daysInYear, dayOfYear, doySave;
-	DateCoords date, datecc, datedy;
-
-	// Initialize lcc1 to lcc
-	LocalCalCoordsDT lcc1 = lcc;
-
-	// Establish the frame of the result
-	if (lcc.frame == 0 && off.offsetType == 0)
-	{
-		// u + u-s = s
-		lcc1.frame = 1;
-		// This function can be called before or after beforeFlag, ambigS and ambigW have been established.
-		//	If before, preserve bOrA.  Otherwise, set appropriately.
-		if (lcc1.beforeFlag < 2) lcc1.bOrA = (lcc1.ambigS == 1 ? 2 - lcc1.beforeFlag : 0);
-	}
-	else if (lcc.frame == 1 && off.offsetType == 6)
-	{
-		// s + s-u = u
-		lcc1.frame = 0;
-		lcc1.bOrA = 0;
-	}
-	else if (lcc.frame == 1 && off.offsetType == 1)
-	{
-		// s + s-w = w
-		lcc1.frame = 2;
-		// This function can be called before or after beforeFlag, ambigS and ambigW have been established.
-		//	If before, preserve bOrA.  Otherwise, set appropriately.
-		if (lcc1.beforeFlag < 2) lcc1.bOrA = (lcc1.ambigW == 1 ? 2 - lcc1.beforeFlag : 0);
-	}
-	else if (lcc.frame == 2 && off.offsetType == 7)
-	{
-		// w + w-s = s
-		lcc1.frame = 1;
-		// This function can be called before or after beforeFlag, ambigS and ambigW have been established.
-		//	If before, preserve bOrA.  Otherwise, set appropriately.
-		if (lcc1.beforeFlag < 2) lcc1.bOrA = (lcc1.ambigS == 1 ? 2 - lcc1.beforeFlag : 0);
-	}
-	else if (lcc.frame == 0 && off.offsetType == 2)
-	{
-		// u + u-w = w
-		lcc1.frame = 2;
-		// This function can be called before or after beforeFlag, ambigS and ambigW have been established.
-		//	If before, preserve bOrA.  Otherwise, set appropriately.
-		if (lcc1.beforeFlag < 2) lcc1.bOrA = (lcc1.ambigW == 1 ? 2 - lcc1.beforeFlag : 0);
-	}
-	else if (lcc.frame == 2 && off.offsetType == 8)
-	{
-		// w + w-u = u
-		lcc1.frame = 0;
-		lcc1.bOrA = 0;
-	}
-	else
-	{
-		// Invalid calculation
-		lcc1.frame = 3;
-		lcc1.lccInit |= InvalidTimeFrame;
-		return lcc1;
-	}
-
-	// Assume cc is valid - i.e., has passed checkCalCoordsElements
-	//
-	// Determine the day of the year for cc
-	//	The below will return the correct value in for all time frames, 
-	//		and for calendars adjusted due to translation
-	//    Cannot use createDateCoords in the following, because do not want checkDateElements
-	//		to fail due to skipped date check.
-	//
-	datedy.calendar = lcc.cc.date.calendar;
-	datedy.gigayear = lcc.cc.date.gigayear;
-	datedy.year = lcc.cc.date.year;
-	datedy.month = lcc.cc.date.month;
-	datedy.dayOfMonth = lcc.cc.date.dayOfMonth;
-	datedy.dateInit = 0;
-	dayOfYear = dayOfYearFromDate(datedy);
-	doySave = dayOfYear;
-
-	if (off.isNegative)
-	{
-		// The offset is negative
-
-		// Start with the smallest element to facilitate borrows
-		if (lcc1.cc.time.nanosecond >= e7 * (uint32_t)off.hundredths)
-		{
-			lcc1.cc.time.nanosecond -= e7 * off.hundredths;
-			second = lcc1.cc.time.second;
-		}
-		else
-		{
-			// Need to borrow from second
-			lcc1.cc.time.nanosecond += e9 - e7 * off.hundredths;
-			second = lcc1.cc.time.second - 1;
-		}
-		// Now compute second
-		second -= off.seconds;
-		if (second >= 0)
-		{
-			lcc1.cc.time.second = second;
-			minute = lcc1.cc.time.minute;
-		}
-		else
-		{
-			// Borrow from minute
-			/* This calculation becomes more complicated if we allow for the situation where the minute
-			from which the borrow is taking place is a leap minute (which has 61 seconds).  However,
-			since UTCOffsets all were adjusted to an even number of minutes before the advent of leap
-			seconds, this cannot happen, so ignore this case.*/
-			lcc1.cc.time.second = 60 + second;
-			minute = lcc1.cc.time.minute - 1;
-		}
-		// Now compute minute
-		minute -= off.minutes;
-		if (minute >= 0)
-		{
-			lcc1.cc.time.minute = minute;
-			hour = lcc1.cc.time.hour;
-		}
-		else
-		{
-			// Borrow from hour
-			lcc1.cc.time.minute = 60 + minute;
-			hour = lcc1.cc.time.hour - 1;
-		}
-		// Now compute hour
-		hour -= off.hours;
-		if (hour >= 0)
-		{
-			lcc1.cc.time.hour = hour;
-		}
-		else
-		{
-			// Borrow from day of year
-			lcc1.cc.time.hour = 24 + hour;
-			dayOfYear--;
-		}
-		// Now compute day of year
-		dayOfYear -= off.days;
-		// Check whether day of year is before the beginning of the year
-		if (dayOfYear <= 0)
-		{
-			// Borrow from year
-			lcc1.cc.date.year--;
-			// Determine whether gigayear needs to be decremented
-			//	For negative gigayears, year ranges from -999999999 to 0, so a borrow is required at year == -e9
-			//	For gigayear == 0, year ranges from -99999999 to 99999999, so a borrow is required at year == -e9.
-			if ((lcc1.cc.date.gigayear <= 0) && (lcc1.cc.date.year == -e9))
-			{
-				lcc1.cc.date.gigayear--;
-				lcc1.cc.date.year = 0;
-			}
-			//	For gigayear > 0, year ranges from 0 to 99999999, so a borrow is required at year == -1.
-			if ((lcc1.cc.date.gigayear > 0) && (lcc1.cc.date.year == -1))
-			{
-				lcc1.cc.date.gigayear--;
-				lcc1.cc.date.year = e9 - 1;
-			}
-			// Determine the number of days in the year
-			daysInYear = numDaysInYear(lcc1.cc.date.gigayear, lcc1.cc.date.year, lcc1.cc.date.calendar);
-			dayOfYear += daysInYear;
-		}
-	}
-	else
-	{
-		// The offset is positive
-
-		// Start with the smallest element to minimize the number of calculations
-		lcc1.cc.time.nanosecond += e7 * off.hundredths;
-		if (lcc1.cc.time.nanosecond >= e9)
-		{
-			// Perform carry
-			lcc1.cc.time.nanosecond -= e9;
-			lcc1.cc.time.second++;
-		}
-		// As leap seconds were introduced after all countries transitioned to offsets in even
-		//	numbers of minutes, an offset with non zero seconds and hundredths will never be
-		//	applied to a leap second, or produce a leap second.  However, an offset may still
-		//	be applied to a leap second, so can't just check for lcc1.cc.time.second > 59
-		second = lcc1.cc.time.second + off.seconds;
-		if (lcc1.cc.time.second != 60 || off.hundredths != 0)
-		{
-			if (second > 59)
-			{
-				// Perform carry
-				lcc1.cc.time.second = second - 60;
-				lcc1.cc.time.minute++;
-			}
-			else lcc1.cc.time.second = second;
-		}
-		lcc1.cc.time.minute += off.minutes;
-		if (lcc1.cc.time.minute > 59)
-		{
-			// Perform carry
-			lcc1.cc.time.minute -= 60;
-			lcc1.cc.time.hour++;
-		}
-		lcc1.cc.time.hour += off.hours;
-		if (lcc1.cc.time.hour > 23)
-		{
-			// Perform carry
-			lcc1.cc.time.hour -= 24;
-			dayOfYear++;
-		}
-		dayOfYear += off.days;
-		// Determine whether dayOfYear is past the end of the year
-		daysInYear = numDaysInYear(lcc1.cc.date.gigayear, lcc1.cc.date.year, lcc1.cc.date.calendar);
-		if (dayOfYear > daysInYear)
-		{
-			// Perform carry
-			dayOfYear -= daysInYear;
-			lcc1.cc.date.year++;
-		}
-		// Determine whether the gigayear needs to be incremented
-		//	For negative gigayears, year ranges from -999999999 to 0, so a carry is required at year == 1
-		if ((lcc1.cc.date.gigayear < 0) && (lcc1.cc.date.year == 1))
-		{
-			lcc1.cc.date.gigayear++;
-			lcc1.cc.date.year = 1 - e9;
-		}
-		//	For gigayear == 0, year ranges from -99999999 to 99999999, so a carry is required at year == e9.
-		//	For gigayear > 0, year ranges from 0 to 99999999, so a carry is required at year == e9.
-		if ((lcc1.cc.date.gigayear >= 0) && (lcc1.cc.date.year == e9))
-		{
-			lcc1.cc.date.gigayear++;
-			lcc1.cc.date.year = 0;
-		}
-	}
-	// Derive month and day of month from day of year
-	//
-	//	Determine whether day of year has changed
-	if (dayOfYear != doySave)
-	{
-		// Day of year has changed, so month and day of month must be recalculated
-		// If lcc1.frame is wall or if the calendar already has been extended,
-		//  we can use createDayCoordsFromDayOfYear to determine
-		//	the month and day of month
-		if (lcc1.frame == 2 || lcc1.cc.date.calendar >= e9)
-		{
-			// createDateCoordsFromDayOfYear provides valid dates on a wall time basis
-			//	even when a transition between Julian and Gregorian calendars is involved
-			date = createDateCoordsFromDayOfYear(lcc1.cc.date.gigayear, lcc1.cc.date.year, dayOfYear, lcc1.cc.date.calendar);
-			lcc1.cc.date.month = date.month;
-			lcc1.cc.date.dayOfMonth = date.dayOfMonth;
-		}
-		else
-		{
-			// If lcc1.frame is either universal or standard time, increment or decrement
-			//	the date, ignoring skipped days for a transition between Julian and
-			//	Gregorian calendars.  This has the effect of extending the range of validity
-			//	by 1 day, which is appropriate since the transition from Julian to Gregorian
-			//	calendars is assumed to take place at midnight wall time.
-			//
-			if (off.isNegative)
-			{
-				// The translation has the effect of moving to the previous day
-				//	Determine whether cc is the first Gregorian date
-				datecc = createDateCoords(lcc.cc.date.gigayear, lcc.cc.date.year, lcc.cc.date.month, lcc.cc.date.dayOfMonth, lcc.cc.date.calendar);
-				if (isEqualDateCoords(datecc, firstGregorianDate(lcc.cc.date.calendar)))
-				{
-					// Decrement the date by 1.  Cannot use dayOfYear.
-					//	Use skipGregorianDays function
-					date = skipGregorianDays(numDaysToSkip(lcc1.cc.date.calendar) - 1,
-						lastJulianDate(lcc1.cc.date.calendar));
-					lcc1.cc.date.month = date.month;
-					lcc1.cc.date.dayOfMonth = date.dayOfMonth;
-					//  Extend the calendar
-					lcc1.cc.date.calendar += 2 * e9;
-				}
-				else
-				{
-					// Use dayOfYear
-					date = createDateCoordsFromDayOfYear(lcc1.cc.date.gigayear, lcc1.cc.date.year, dayOfYear, lcc1.cc.date.calendar);
-					lcc1.cc.date.month = date.month;
-					lcc1.cc.date.dayOfMonth = date.dayOfMonth;
-				}
-			}
-			else
-			{
-				// The translation has the effect of moving to the next day
-				//  Determine whether cc is the last Julian date
-				datecc = createDateCoords(lcc.cc.date.gigayear, lcc.cc.date.year, lcc.cc.date.month, lcc.cc.date.dayOfMonth, lcc.cc.date.calendar);
-				if (isEqualDateCoords(datecc, lastJulianDate(lcc.cc.date.calendar)))
-				{
-					// Increment the date by 1.  Cannot use dayOfYear.
-					date = skipGregorianDays(0, lastJulianDate(lcc.cc.date.calendar));
-					lcc1.cc.date.month = date.month;
-					lcc1.cc.date.dayOfMonth = date.dayOfMonth;
-					//  Extend the calendar
-					lcc1.cc.date.calendar += e9;
-				}
-				else
-				{
-					// Use dayOfYear
-					date = createDateCoordsFromDayOfYear(lcc1.cc.date.gigayear, lcc1.cc.date.year, dayOfYear, lcc1.cc.date.calendar);
-					lcc1.cc.date.month = date.month;
-					lcc1.cc.date.dayOfMonth = date.dayOfMonth;
-				}
-			}
-		}
-	}
-	//
-	// If the input value is on an extended calendar, check whether the translated value
-	//	needs to remain on an extended calendar.  Assume that when the day changes
-	//	the calendar no longer needs to be extended.  Otherwise, this would imply a
-	//	translation has taken place that moves by more than 1 day, which is not allowed.
-	//
-	if (lcc.cc.date.calendar >= e9 && dayOfYear != doySave) lcc1.cc.date.calendar = lcc1.cc.date.calendar % e9;
-	return lcc1;
-}
-
 LocalCalCoordsDT offsetLocalCalCoordsDT(LocalCalCoordsDT lcc, UTCOffset off)
 {
 	/* Apply a positive or negative UTCOffset to a LocalCalCoordsDT to
@@ -2797,7 +1961,7 @@ LocalCalCoordsDT offsetLocalCalCoordsDT(LocalCalCoordsDT lcc, UTCOffset off)
 				// April, June, September and November only have 30 days
 				if (month == 4 || month == 6 || month == 9 || month == 11) daysInPrevMonth = 30;
 				// February 
-				if (month == 2) daysInPrevMonth = 28 + numLeapDays(0, lcc1.cc.date.year,
+				if (month == 2) daysInPrevMonth = 28 + numLeapDays(lcc1.cc.date.gigayear, lcc1.cc.date.year,
 					lcc1.cc.date.calendar);
 				dayOfMonth += daysInPrevMonth;
 			}
@@ -2856,7 +2020,7 @@ LocalCalCoordsDT offsetLocalCalCoordsDT(LocalCalCoordsDT lcc, UTCOffset off)
 		// April, June, September and November only have 30 days
 		if (month == 4 || month == 6 || month == 9 || month == 11) daysInMonth = 30;
 		// February 
-		if (month == 2) daysInMonth = 28 + numLeapDays(0, lcc1.cc.date.year,
+		if (month == 2) daysInMonth = 28 + numLeapDays(lcc1.cc.date.gigayear, lcc1.cc.date.year,
 			lcc1.cc.date.calendar);
 		if (dayOfMonth > daysInMonth)
 		{
@@ -3083,7 +2247,7 @@ static void convertSegments(const BracketingSegments * brackSeg, UTCOffset gMTOf
 {
 	// Convert the from and until coordinates of segments from wall time to a specified frame of reference
 	uint32_t i;
-	UTCOffset off;
+	UTCOffset off = { 0 };
 	for (i = 0; i < brackSeg->numSegments; i++)
 	{
 		segments[i] = brackSeg->segments[i];
@@ -3158,7 +2322,7 @@ int createTimeZonePeriods(void)
 	LocalCalCoords lccTZVerUntil, lccNextRuleEffective,
 		lccPrevTZVerUntil, lccFirstEffective, lccPeriodUntil, lccBegYear,
 		lccUntilCoordsJ, lccFromCoordsJP1;
-	UTCOffset stow, gMTOffset, stowBefore, stowZero, begJump;
+	UTCOffset stow = { 0 }, gMTOffset = { 0 }, stowBefore = { 0 }, stowZero = { 0 }, begJump = { 0 };
 
 	createTimeZoneHash();
 	// Create a zero stow UTCOffset for convenience
@@ -4177,10 +3341,10 @@ int createTimeZonePeriods(void)
 			negateUTCOffset(PeriodTimeZones[i].periods[numPeriods - 1].endSaved));
 		lccUntilCoordsJ = offsetLocalCalCoords(lccUntilCoordsJ,
 			negateUTCOffset(PeriodTimeZones[i].periods[numPeriods - 1].gMTOffset));
-		PeriodTimeZones[i].periods[numPeriods - 1].untilTAI = createUTCDatetimeFromCalCoords(lccUntilCoordsJ.cc, 99,
-			0, 1).tai;
-		//  Check that untilTAI == endOfTimePlus
-		if (!isEqualTicks(PeriodTimeZones[i].periods[numPeriods - 1].untilTAI, EndOfTimePlus)) abort();
+		//  Check that the last period ends at the end of time, 1 Jan 100,000,000,000 00:00:00, which is not a valid
+		//	  UTCDatetime, since it is one tick after the last one
+		if (compareCalCoords(lccUntilCoordsJ.cc, createCalCoords(100, 0, 1, 1, 0, 0, 0, 0, 0, 0)) != -1) abort();
+		PeriodTimeZones[i].periods[numPeriods - 1].untilTAI = EndOfTimePlus;
 		//  Check that p.begRule is consistent with p.begSaved and p.endRule is consistent with p.endSaved
 		for (j = 0; j < numPeriods; ++j)
 		{
@@ -4461,8 +3625,8 @@ LocalCalCoords createAtLocalCalCoords(TZRule rule, char timezone[], uint32_t yea
 	//    at 2:00 standard time, so the At is 2:00.  If we were to apply the offset contained
 	//    in the rule, we would perform the transiton at 3:00, which would be incorrect.
 	//
-	LocalCalCoords lccAt;
-	UTCOffset wtos, stou;
+	LocalCalCoords lccAt = { 0 };
+	UTCOffset wtos = { 0 }, stou = { 0 };
 	// An hour of 24 or more is on the next day, e.g., last Thursday at 24:00
 	uint8_t hour = rule.hourOfTransition % 24, isNextDay = rule.hourOfTransition >= 24;
 	// Create a LocalCalCoords using the frame of reference of the rule
@@ -5206,6 +4370,12 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 		//  Find the index of the timezone in the PTimeZones array
 		//
 		pTZInd = findTimeZone(lcc.timezone);
+		if (pTZInd >= numTimeZones)
+		{
+			// E.g., a universal time, which has no time zone, was offset to standard time
+			lccInput.lccInit |= InvalidTimeZone;
+			return lccInput;
+		}
 //		*timezoneIndex = i;
 		// No need to check for invalid timezone as we assume this was done when LocalCalCoords was created
 		//  Locate the period into which this LocalCalCoords falls
@@ -5800,7 +4970,7 @@ static LocalCalCoordsDT adjustLocalCalCoordsDT(LocalCalCoordsDT lcc, int8_t prec
 {
 	// Adjust a LocalCalCoordsDT to be consistent with a precision, e.g., to midnight for a precision of days.
 	//	The time zone fields are recomputed, as they can be different at the adjusted time.
-	LocalCalCoordsDT adj;
+	LocalCalCoordsDT adj = { 0 };
 	CalCoords cc = adjustCalCoords(lcc.cc, precision);
 	int low, high, mid;
 
@@ -5883,7 +5053,7 @@ LocalDatetime createLocalDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT lcc, int8
 {
 	// Create a LocalDatetime from a LocalCalCoordsDT
 	//	If LocalCalCoordsDT is invalid, return a LocalDatetime with the same error code
-	UTCDatetime utc;
+	UTCDatetime utc = { 0 };
 
 	if (precision > 99 || precision < maxPrecision || (precision < 99 && precision > minUTCPrecision) ||
 		!isValidUncertainty(uncertainty, precision, 0)) lcc.lccInit |= InvalidPrecision;
@@ -5922,14 +5092,18 @@ LocalDatetime createLocalDatetimeFromUTCDatetime(UTCDatetime utc, const char tim
 	//	  to the time zone.
 	//	The instant in time is unchanged, so the local time is not adjusted for the precision.
 	//	  E.g., midnight UTC with a precision of days is 19:00 in New York on the previous day.
-	LocalCalCoordsDT lcc;
+	LocalCalCoordsDT lcc = { 0 };
+	LocalDatetime ldt = { 0 };
 
 	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
-	if (!(calendar <= 2 || (calendar >= MinCalendar && calendar <= MaxCalendar)))
+	if (!isValidCalendar(calendar))
 		return invalidLocalDatetime(InvalidCalendar);
 	lcc = createLocalCalCoordsDTFromUTCDatetime(utc, timezone, frame, calendar, futureAdjust);
 	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
-	return packLocalDatetime(lcc, utc, utc.precision, utc.uncertainty);
+	ldt = packLocalDatetime(lcc, utc, utc.precision, utc.uncertainty);
+	// A time after the last leap second requires a futureAdjust, as when it is created from its elements
+	if (futureAdjust == 0) utc = createUTCDatetimeFromLocalDatetime(ldt);
+	return (utc.taiInit != 0 ? invalidLocalDatetime(utc.taiInit) : ldt);
 }
 
 UTCDatetime createUTCDatetimeFromLocalDatetime(LocalDatetime ldt)
@@ -6034,9 +5208,9 @@ LocalDatetime adjustLocalDatetime(LocalDatetime ldt)
 	//	The period index and the other fields derived from the time zone are always updated.
 	//
 	//	futureAdjust is unchanged, so this can be called again after the next update.  Rounding is not repeated.
-	UTCDatetime utc;
-	LocalCalCoordsDT lcc;
-	LocalDatetime adj;
+	UTCDatetime utc = { 0 };
+	LocalCalCoordsDT lcc = { 0 };
+	LocalDatetime adj = { 0 };
 	CalCoords cc = { 0 };
 	const char * timezone = getLDTTimeZoneName(ldt);
 	uint8_t frame = getFrame(ldt.tzFields), bOrA = getBOrA(ldt.tzFields), futureAdjust = getFutureAdjust(ldt.tzFields);
@@ -6188,6 +5362,7 @@ static LocalDatetime createLocalDatetimeFromSum(LocalDatetime u1, TAIRelTicks re
 	UTCDatetime utc = deriveUTCDatetimeNearJump(tai, 99, 0, futureAdjust, beforeJump);
 	PrecisionUncertainty pu = addPrecisionUncertainty(u1.precision, u1.uncertainty, 0,
 		re1.precision, re1.uncertainty, 1);
+	if (!isValidUncertainty(pu.uncertainty, pu.precision, 0)) return invalidLocalDatetime(InvalidPrecision);
 	utc.precision = pu.precision;
 	utc.uncertainty = pu.uncertainty;
 	return createLocalDatetimeFromUTCDatetime(utc, getLDTTimeZoneName(u1), getFrame(u1.tzFields), u1.calendar,
@@ -6248,7 +5423,8 @@ LocalDatetime addRelCalToLocalDatetime(LocalDatetime ldt, RelCalCoords rcc, uint
 	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
 	utc = createUTCDatetimeFromLocalCalCoordsDT(lcc, 99, 0);
 	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
-	pu = addPrecisionUncertainty(ldt.precision, ldt.uncertainty, 0, rcc.precision, rcc.uncertainty, 0);
+	pu = addPrecisionUncertainty(ldt.precision, ldt.uncertainty, 0, rcc.precision, rcc.uncertainty, 2);
+	if (!isValidUncertainty(pu.uncertainty, pu.precision, 0)) return invalidLocalDatetime(InvalidPrecision);
 	return packLocalDatetime(lcc, utc, pu.precision, pu.uncertainty);
 }
 
@@ -6401,7 +5577,7 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 	//
 	BracketingSegments brackSeg;
 	PeriodSegment perSeg;
-	UTCOffset stow, begJump, sToWPrev;
+	UTCOffset stow = { 0 }, begJump = { 0 }, sToWPrev = { 0 };
 	TZRule ruleVer;
 	LocalCalCoords ruleEffective, begYearBefore, begYearAfter, begNextYearBefore, nextFrom,
 		begDec31Before, begDec31After, endJan1Before;
@@ -7085,9 +6261,9 @@ LocalCalCoordsDT julianUntilCoords(uint32_t calendar, uint32_t timezoneIndex, ui
 	//	frame of reference, the time might be ambiguous, requiring that the value be a
 	//	LocalCalCoordsDT and not a LocalCalCoords
 	//
-	LocalCalCoordsDT lccdt, lccdtP1;
-	CalCoords cc;
-	DateCoords dateLJ, dateLJP1;
+	LocalCalCoordsDT lccdt = { 0 }, lccdtP1 = { 0 };
+	CalCoords cc = { 0 };
+	DateCoords dateLJ = { 0 }, dateLJP1 = { 0 };
 	uint8_t daysInMonth = 31;
 	//
 	//  Check that the calendar is within a valid range.  This function should not be invoked with
@@ -7196,7 +6372,7 @@ LocalCalCoordsDT gregorianFromCoords(uint32_t calendar, uint32_t timezoneIndex, 
 	//	frame of reference, the time might be ambiguous, requiring that the value be a
 	//	LocalCalCoordsDT and not a LocalCalCoords
 	//
-	LocalCalCoordsDT lccdt;
+	LocalCalCoordsDT lccdt = { 0 };
 	CalCoords cc;
 	DateCoords date;
 	uint8_t daysInMonth = 31;
