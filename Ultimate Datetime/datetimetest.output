@@ -807,6 +807,7 @@ PASSED A standard time without a time zone
 PASSED A LocalDatetime after the last leap second requires a future adjustment
 PASSED A number that is too large is infinite
 PASSED A number that is too small is 0, with an uncertainty
+PASSED Converting a date that is not valid keeps its error
 PASSED 1 + (0.1 +/- 0.01) is 1.10 +/- 0.01
 PASSED 1 - 0.25 is 0.75
 PASSED 1 + 2 is exact, and 7 + (120 +/- 20) is 130 +/- 20

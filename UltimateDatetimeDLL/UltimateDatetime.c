@@ -10455,8 +10455,9 @@ DateCoords uTCGregorianToJulian(DateCoords dateUTCGreg)
 DateCoords convertToUTCGregorian(DateCoords dateCal)
 {
 	// Convert a date on a specified Gregorian calendar to a UTC Gregorian date
-	// Assume dateCal is a valid date, i.e., has passed checkDateCoordsElements.
+	// If dateCal is not a valid date, return it with its error
 	DateCoords dateUTCGreg = { 0 }, dateJulian = { 0 };
+	if (dateCal.dateInit != 0) return dateCal;
 
 	// Check if conversion is necessary
 	if (dateCal.calendar == 0) return dateCal;
@@ -10556,8 +10557,9 @@ DateCoords convertToUTCGregorian(DateCoords dateCal)
 DateCoords convertToJulian(DateCoords dateCalIn)
 {
 	// Convert a date on a specified calendar to a Julian date
-	// Assume dateCal is a valid date, i.e., has passed checkDateCoordsElements.
+	// If dateCalIn is not a valid date, return it with its error
 	DateCoords dateJulian, dateCal = dateCalIn;
+	if (dateCalIn.dateInit != 0) return dateCalIn;
 
 	// If the calendar was extended due to a translation from wall time to
 	//	universal time, convert to non-extended calendar
@@ -10833,6 +10835,7 @@ CalCoords convertCalToUTCGregorian(CalCoords cc1)
 	CalCoords cc2 = cc1;
 
 	cc2.date = convertToUTCGregorian(cc1.date);
+	cc2.ccInit |= cc2.date.dateInit;
 	return cc2;
 }
 
@@ -10842,6 +10845,7 @@ CalCoords convertCalToJulian(CalCoords cc1)
 	CalCoords cc2 = cc1;
 
 	cc2.date = convertToJulian(cc1.date);
+	cc2.ccInit |= cc2.date.dateInit;
 	return cc2;
 }
 

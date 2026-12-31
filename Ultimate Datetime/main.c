@@ -405,6 +405,10 @@ static void regressionChecks(FILE *ofp)
 		reportCheck(ofp, tiny.value == 0. && tiny.precision > 0. && tiny.uncertainty >= 0.5 && tiny.uncertainty < 10., "A number that is too small is 0, with an uncertainty");
 	}
 
+	d = createDateCoords(0, 2019, 7, 23, 0);
+	d.dateInit = InvalidMonth;
+	reportCheck(ofp, convertToJulian(d).dateInit == InvalidMonth && convertToUTCGregorian(d).dateInit == InvalidMonth, "Converting a date that is not valid keeps its error");
+
 	// An exact number does not limit the precision of a sum
 	{
 		UncertainDouble one = createUncertainDouble(1., 0., 0.), quarter = createUncertainDouble(0.25, 0., 0.), sum[6];
