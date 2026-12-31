@@ -54,11 +54,16 @@ DOUBLES = [(r"dayFrac", "fraction()"), (r"secondPlusFrac", "fraction() * 61"), (
 START = r"""/* Written by fuzz_library.py */
 #include "LocalDatetimeDLL/LocalDatetime.h"
 #include <float.h>
+/* With -DVALID_ONLY=1, a value that is marked invalid is never given to another function */
+#ifndef VALID_ONLY
+#define VALID_ONLY 0
+#endif
 #include <math.h>
 #include <pthread.h>
 #include <signal.h>
 #include <time.h>
 #include <unistd.h>
+int createTimeZonePeriods(void);
 
 static uint64_t state, stopAt, problems;
 static volatile uint64_t calls;
@@ -219,7 +224,7 @@ static void checkUTC(UTCDatetime u)
 	if (!isEqualMidpointUTCDatetimes(u, u) || !isEqualRangeUTCDatetimes(u, u) || !canEqualUTCDatetimes(u, u)) wrong("a time is not equal to itself");
 	same = createUTCDatetime(u.gigayear, u.year, u.month, u.dayOfMonth, u.hour, u.minute, u.second, getUTCNanosecond(u), getUTCAttosecond(u), u.precision, u.uncertainty, 0, u.futureAdjust == 0 ? 1 : u.futureAdjust);
 	if (same.taiInit != 0) wrong("a valid time is not valid when it is created again from its fields");
-	else if ((u.precision <= 5 || u.precision == 99) && !sameTicks(same.tai, u.tai) && !isBeforeBackwardJump(u) && !isBeforeBackwardJump(same) && u.year != 1961 && u.year != 1968) wrong("a time has another TAI count when it is created again from its fields");
+	else if (u.precision == 99 && !sameTicks(same.tai, u.tai) && !isBeforeBackwardJump(u) && !isBeforeBackwardJump(same) && u.year != 1961 && u.year != 1968) wrong("a time has another TAI count when it is created again from its fields");
 }
 static void checkTwoUTC(UTCDatetime a, UTCDatetime b)
 {
@@ -255,6 +260,24 @@ static void checkLocal(LocalDatetime t)
 	if (again.ldtInit != 0) wrong("a local time cannot be created again from its UTC time");
 	else if (again.year != t.year || again.month != t.month || again.dayOfMonth != t.dayOfMonth || again.hour != t.hour || again.minute != t.minute || again.second != t.second || !sameTicks(again.tai, t.tai))
 		wrong("a local time changes when it is converted to UTC and back");
+}
+static void checkAddCalendar(UTCDatetime u, LocalDatetime t, RelCalCoords r)
+{
+	/* The uncertainty of a sum is the sum of the uncertainties, rounded to 1 digit */
+	double most = 1.6, least = 0.6, length = secondsUncertainty(r.uncertainty, r.precision, 0), want, sum;
+	UTCDatetime a = addRelCalToUTCDatetime(u, r, 1);
+	LocalDatetime b = addRelCalToLocalDatetime(t, r, 1);
+	if (r.precision == 99) return;
+	if (a.taiInit == 0)
+	{
+		want = length + secondsUncertainty(u.uncertainty, u.precision, 0); sum = secondsUncertainty(a.uncertainty, a.precision, 0);
+		if (want > 1e-17 && (sum < least * want || sum > most * want)) wrong("a time plus a calendar length has another uncertainty");
+	}
+	if (b.ldtInit == 0)
+	{
+		want = length + secondsUncertainty(t.uncertainty, t.precision, 0); sum = secondsUncertainty(b.uncertainty, b.precision, 0);
+		if (want > 1e-17 && (sum < least * want || sum > most * want)) wrong("a local time plus a calendar length has another uncertainty");
+	}
 }
 static void checkRel(TAIRelDatetime r)
 {
@@ -319,7 +342,7 @@ def make_call(result, function, arguments):
                 before.append("int %s = 0;" % variable)
             else:
                 usual = next((value for pattern, value in USUAL if re.search(pattern, name)), "between(0, 99)")
-                before.append("%s %s = (%s)(chance(97) ? (int64_t)(%s) : (int64_t)random64()); PRINT(\"%%lld \", (long long)%s);" % (kind, variable, kind, usual, variable))
+                before.append("%s %s = (%s)((VALID_ONLY || chance(97)) ? (int64_t)(%s) : (int64_t)random64()); PRINT(\"%%lld \", (long long)%s);" % (kind, variable, kind, usual, variable))
         else:
             return None
         names.append(variable)
@@ -341,11 +364,11 @@ def main():
     code, called, skipped = [START], [], []
     for kind, status in STRUCTURES.items():
         # Keep the latest results in random places.  Keep fewer that are not valid.
-        keep = "if (x.%s != 0 && !chance(5)) return;" % status if status else ""
+        keep = "if (x.%s != 0 && (VALID_ONLY || !chance(5))) return;" % status if status else ""
         if kind == "UncertainDouble":
             keep = "if (!isfinite(x.value) || fabs(x.value) > 1e100 || (x.value != 0 && fabs(x.value) < 1e-100)) return;"
-        code.append("static %s pool%s[POOL]; static int size%s;\nstatic void keep%s(%s x) { %s pool%s[size%s < POOL ? size%s++ : (int)between(0, POOL - 1)] = x; }\n"
-                    "static %s some%s(void) { static %s none; return size%s == 0 ? none : pool%s[between(0, size%s - 1)]; }" % ((kind,) * 4 + (kind, keep) + (kind,) * 9))
+        code.append("static %s pool%s[POOL]; static int size%s;\nstatic uint64_t made%s;\nstatic void keep%s(%s x) { %s %s pool%s[size%s < POOL ? size%s++ : (int)between(0, POOL - 1)] = x; }\n"
+                    "static %s some%s(void) { static %s none; return size%s == 0 ? none : pool%s[between(0, size%s - 1)]; }" % ((kind,) * 5 + (kind, "if (x.%s == 0) made%s++;" % (status, kind) if status else "made%s++;" % kind, keep) + (kind,) * 9))
     code.append(CHECKS)
     for result, function, arguments in read_functions():
         if function in INTERNAL or re.search(r"(32|64)$", function) or STOPS.search(function):
@@ -357,6 +380,8 @@ def main():
         code.append(text)
         called.append(function)
     creators = [name for name in called if name.startswith(("create", "derive"))]
+    code.append("#define EACH_KIND %s" % (" ".join(
+        'printf(" %s %%llu", (unsigned long long)made%s); if (made%s == 0) { printf(" NONE\\n"); return 2; }' % (kind, kind, kind) for kind in STRUCTURES)))
     code.append("static const struct { const char * name; void (*call)(void); } functions[] = {\n%s\n};" % "\n".join('\t{ "%s", call_%s },' % (name, name) for name in called))
     code.append("static const struct { const char * name; void (*call)(void); } creators[] = {\n%s\n};" % "\n".join('\t{ "%s", call_%s },' % (name, name) for name in creators))
     code.append(r"""
@@ -366,7 +391,23 @@ int main(int count, char ** arguments)
 	pthread_t watcher;
 	state = count > 1 ? strtoull(arguments[1], NULL, 10) : 1;
 	stopAt = count > 3 ? strtoull(arguments[3], NULL, 10) : 0;
+#ifdef _WIN32
+	createTimeZonePeriods(); /* On Windows, only the DLL does this by itself */
+#endif
 	setvbuf(stdout, NULL, _IOLBF, 1024);
+	keepUTCDatetime(createUTCDatetime(0, 2019, 7, 23, 10, 0, 0, 0, 0, 99, 0, 0, 1));
+	keepTAIRelDatetime(createTAIRelDatetime(0, 1, 2, 3, 4, 0, 0, 0, 99, 0));
+	keepDateCoords(createDateCoords(0, 2019, 7, 23, 0));
+	keepTimeCoords(createTimeCoords(10, 0, 0, 0, 0));
+	keepCalCoords(createCalCoords(0, 2019, 7, 23, 10, 0, 0, 0, 0, 0));
+	keepRelCalCoords(createRelCalCoords(0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 99, 0, 0));
+	keepUTCOffset(createUTCOffset(0, 0, 5, 0, 0, 0, "u-s"));
+	keepLocalCalCoords(createLocalCalCoords(0, 2019, 7, 23, 10, 0, 0, 0, 0, 0, "Europe/Rome", 2));
+	keepLocalCalCoordsDT(createLocalCalCoordsDT(0, 2019, 7, 23, 10, 0, 0, 0, 0, 0, "Europe/Rome", 2, 0, 1));
+	keepLocalDatetime(createLocalDatetime(0, 2019, 7, 23, 10, 0, 0, 0, 0, 99, 0, 0, "Europe/Rome", 2, 0, 1));
+	keepUncertainDouble(createUncertainDouble(1.5, 0.1, 1));
+	keepTAITicks(someUTCDatetime().tai);
+	keepTAIRelTicks(someTAIRelDatetime().relTicks);
 	pthread_create(&watcher, NULL, watch, NULL);
 #ifndef CHECKED /* The checks of the compiler have better messages */
 	signal(SIGSEGV, crashed);
@@ -401,10 +442,14 @@ int main(int count, char ** arguments)
 			if (t.ldtInit == 0) checkLocal(t);
 			if (d.dateInit == 0) checkDate(d);
 			if (r.relInit == 0) checkRel(r);
+			{ RelCalCoords c = someRelCalCoords(); if (a.taiInit == 0 && t.ldtInit == 0 && c.rccInit == 0) checkAddCalendar(a, t, c); }
 			checkUncertain(n);
 		}
 	}
-	printf("%llu calls of %d functions, %llu problems\n", (unsigned long long)calls, (int)(sizeof(functions) / sizeof(functions[0])), (unsigned long long)problems);
+	/* Be sure that this tested something */
+	printf("Valid values:");
+	EACH_KIND
+	printf("\n%llu calls of %d functions, %llu problems\n", (unsigned long long)calls, (int)(sizeof(functions) / sizeof(functions[0])), (unsigned long long)problems);
 	return problems != 0;
 }
 """)

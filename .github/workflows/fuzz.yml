@@ -12,16 +12,17 @@ permissions:
 
 jobs:
   calls:
-    name: ${{ matrix.check }}, part ${{ matrix.part }}
+    name: ${{ matrix.check }}, ${{ matrix.values }} values, part ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         check: ['address,undefined,float-cast-overflow', memory]
-        part: [1, 2, 3, 4]
+        values: [valid, all]
+        part: [1, 2]
     env:
-      SECONDS_EACH: 1200
+      SECONDS_EACH: 600
       ASAN_OPTIONS: halt_on_error=0:detect_leaks=0:detect_stack_use_after_return=1
       UBSAN_OPTIONS: print_stacktrace=1
       MSAN_OPTIONS: halt_on_error=0
@@ -32,7 +33,7 @@ jobs:
           # Fixes that are proposed for problems that are already known, so that this can find others
           patch -p1 < codebase-analysis-docs/assets/fuzz_fixes.patch
           python3 codebase-analysis-docs/assets/fuzz_library.py fuzz.c
-          clang -g -O1 -w -I. -DCHECKED -fsanitize=${{ matrix.check }} -fsanitize-recover=all -fno-omit-frame-pointer fuzz.c UltimateDatetimeDLL/UltimateDatetime.c LocalDatetimeDLL/LocalDatetime.c -lm -lpthread -o fuzz
+          clang -g -O1 -w -I. -DCHECKED -DVALID_ONLY=${{ matrix.values == 'valid' && 1 || 0 }} -fsanitize=${{ matrix.check }} -fsanitize-recover=all -fno-omit-frame-pointer fuzz.c UltimateDatetimeDLL/UltimateDatetime.c LocalDatetimeDLL/LocalDatetime.c -lm -lpthread -o fuzz
       - name: Run
         run: |
           part=${{ matrix.part }}

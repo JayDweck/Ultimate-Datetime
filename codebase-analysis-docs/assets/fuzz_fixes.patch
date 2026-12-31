@@ -16,6 +16,15 @@
  	//
  	//  The uncertainty can be between 0 and the maximum value of the
  	//	 precision unit or between 1/2 the precision unit and the maximum
+@@ -9922,7 +9924,7 @@
+ 			// Sum the uncertainties by calculating on the common basis of seconds.
+ 			//
+ 			func1 = secondsUncertainty(un1, p1, isRelDatetime1);
+-			func2 = secondsUncertainty(un2, p2, isRelDatetime2);
++			func2 = secondsUncertainty(un2, p2, isRelDatetime2 == 1); // 2 is a RelCalCoords, with the precisions of a UTCDatetime
+ 			func = func1 + func2;
+ 			//	Back out the precision from the uncertainty
+ 			pu1 = precisionFromSecondsUncertainty(func, isRelResult);
 @@ -9941,7 +9943,8 @@
  	// Increment prec, unless log10 is an exact integer
  	if (prec != x) prec++;
@@ -70,5 +79,51 @@
  	cc2.date = convertToCalendar(cc1.date, calendar);
 +	cc2.ccInit |= cc2.date.dateInit;
  	return cc2;
+ }
+ 
+@@ -11983,7 +11989,7 @@
+ 		utc.taiInit = cc.ccInit;
+ 		return utc;
+ 	}
+-	pu = addPrecisionUncertainty(utc.precision, utc.uncertainty, 0, rcc.precision, rcc.uncertainty, 0);
++	pu = addPrecisionUncertainty(utc.precision, utc.uncertainty, 0, rcc.precision, rcc.uncertainty, 2);
+ 	return createUTCDatetimeFromCalCoords(cc, pu.precision, pu.uncertainty, futureAdjust);
+ }
+ 
+--- a/LocalDatetimeDLL/LocalDatetime.c
++++ b/LocalDatetimeDLL/LocalDatetime.c
+@@ -5206,6 +5206,7 @@
+ 		//  Find the index of the timezone in the PTimeZones array
+ 		//
+ 		pTZInd = findTimeZone(lcc.timezone);
++		if (pTZInd >= numTimeZones) { lccInput.lccInit |= InvalidTimeZone; return lccInput; }
+ //		*timezoneIndex = i;
+ 		// No need to check for invalid timezone as we assume this was done when LocalCalCoords was created
+ 		//  Locate the period into which this LocalCalCoords falls
+@@ -5929,7 +5930,7 @@
+ 		return invalidLocalDatetime(InvalidCalendar);
+ 	lcc = createLocalCalCoordsDTFromUTCDatetime(utc, timezone, frame, calendar, futureAdjust);
+ 	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
+-	return packLocalDatetime(lcc, utc, utc.precision, utc.uncertainty);
++	{ LocalDatetime ldt = packLocalDatetime(lcc, utc, utc.precision, utc.uncertainty); UTCDatetime back = createUTCDatetimeFromLocalDatetime(ldt); return back.taiInit != 0 ? invalidLocalDatetime(back.taiInit) : ldt; }
+ }
+ 
+ UTCDatetime createUTCDatetimeFromLocalDatetime(LocalDatetime ldt)
+@@ -6188,6 +6189,7 @@
+ 	UTCDatetime utc = deriveUTCDatetimeNearJump(tai, 99, 0, futureAdjust, beforeJump);
+ 	PrecisionUncertainty pu = addPrecisionUncertainty(u1.precision, u1.uncertainty, 0,
+ 		re1.precision, re1.uncertainty, 1);
++	if (!isValidUncertainty(pu.uncertainty, pu.precision, 0)) return invalidLocalDatetime(InvalidPrecision);
+ 	utc.precision = pu.precision;
+ 	utc.uncertainty = pu.uncertainty;
+ 	return createLocalDatetimeFromUTCDatetime(utc, getLDTTimeZoneName(u1), getFrame(u1.tzFields), u1.calendar,
+@@ -6248,7 +6250,8 @@
+ 	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
+ 	utc = createUTCDatetimeFromLocalCalCoordsDT(lcc, 99, 0);
+ 	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
+-	pu = addPrecisionUncertainty(ldt.precision, ldt.uncertainty, 0, rcc.precision, rcc.uncertainty, 0);
++	pu = addPrecisionUncertainty(ldt.precision, ldt.uncertainty, 0, rcc.precision, rcc.uncertainty, 2);
++	if (!isValidUncertainty(pu.uncertainty, pu.precision, 0)) return invalidLocalDatetime(InvalidPrecision);
+ 	return packLocalDatetime(lcc, utc, pu.precision, pu.uncertainty);
  }
  
