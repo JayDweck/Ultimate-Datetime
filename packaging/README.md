@@ -19,5 +19,7 @@ To make a new version:
 |---|---|
 | `make_downloads.py` | Puts the files for a download in a folder, and compresses it |
 | `test_libraries.py` | Extracts the libraries somewhere else, and builds programs with them |
+| `get_postgres.py` | Gets the official Windows files of PostgreSQL 16, 17 and 18, to build the extension with. Update the versions there. |
+| `test_postgres.py` | Installs the extension from the download in each of those, and runs its tests |
 | `make_manual.py` | Makes a PDF of `MANUAL.md` to print, with page numbers in the contents. For A4 paper, run it with `a4`. |
 | `release_notes.md` | What the release page says |
