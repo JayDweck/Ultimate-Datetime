@@ -404,6 +404,19 @@ static void regressionChecks(FILE *ofp)
 		reportCheck(ofp, isinf(large.value) && isinf(large.precision) && isinf(large.uncertainty), "A number that is too large is infinite");
 		reportCheck(ofp, tiny.value == 0. && tiny.precision > 0. && tiny.uncertainty >= 0.5 && tiny.uncertainty < 10., "A number that is too small is 0, with an uncertainty");
 	}
+
+	// Multiply 32 bit integers
+	{
+		static const uint32_t factors[] = { 0, 1, 3, 65535, 65536, 100000, 1000000000, 2147483648u, 4294967295u };
+		int i, j, correct = 0;
+		UInt32MultResult product;
+		for (i = 0; i < 9; i++) for (j = 0; j < 9; j++)
+		{
+			product = uInt32Mult(factors[i], factors[j]);
+			correct += ((((uint64_t)product.high) << 32 | product.low) == (uint64_t)factors[i] * factors[j]);
+		}
+		reportCheck(ofp, correct == 81, "Multiply 32 bit integers");
+	}
 }
 
 int main(void)

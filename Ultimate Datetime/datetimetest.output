@@ -807,3 +807,4 @@ PASSED A standard time without a time zone
 PASSED A LocalDatetime after the last leap second requires a future adjustment
 PASSED A number that is too large is infinite
 PASSED A number that is too small is 0, with an uncertainty
+PASSED Multiply 32 bit integers

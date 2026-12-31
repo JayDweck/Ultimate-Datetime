@@ -60,10 +60,10 @@ UInt32MultResult uInt32Mult (uint32_t f1, uint32_t f2)
 	// Result is f1H*f2H*2^32 + (f1L*f2H + f2L*f1H)*2^16 + f1L*f2L
 
 	// Form the partial products
-	a = f1H*f2H;
-	b = f1L*f2H;
-	c = f2L*f1H;
-	d = f1L*f2L;
+	a = (uint32_t)f1H*f2H;
+	b = (uint32_t)f1L*f2H;
+	c = (uint32_t)f2L*f1H;
+	d = (uint32_t)f1L*f2L;
 
 	// Divide b, c and d into 16-bit components
 	bL = Lower16(b);
@@ -82,7 +82,7 @@ UInt32MultResult uInt32Mult (uint32_t f1, uint32_t f2)
 	// The upper 16 bits of two16th contribute to res.high, while
 	//	the lower 16 bits contribute to res.low
 	res.high += Upper16(two16th);
-	res.low = Lower16(two16th) + dL;
+	res.low = ((uint32_t)Lower16(two16th) << 16) + dL;
 
 	return res;
 }
