@@ -410,6 +410,9 @@ static void regressionChecks(FILE *ofp)
 	reportCheck(ofp, convertToJulian(d).dateInit == 0 && convertToJulian(d).dayOfMonth == 10 && dayOfTheWeek(d) == 2, "A date can be used if a program did not set dateInit");
 	d.month = 13;
 	reportCheck(ofp, (convertToJulian(d).dateInit & InvalidMonth) != 0 && (convertToUTCGregorian(d).dateInit & InvalidMonth) != 0, "Converting a date that is not valid keeps its error");
+	d.month = 7;
+	d.calendar = 1000000001;
+	reportCheck(ofp, convertToJulian(d).dateInit != 0 && convertToUTCGregorian(d).dateInit != 0, "The Julian calendar cannot be extended");
 
 	// An exact number does not limit the precision of a sum
 	{

@@ -10456,7 +10456,15 @@ static int isInvalidDate(DateCoords * date)
 {
 	// Determine whether a date that is marked as invalid really is.  A program can set the fields of a DateCoords
 	//	without setting dateInit, so its value can be anything.  Set it to the correct value.
-	if (date->dateInit == 0 || date->calendar >= e9) return 0;
+	if (date->calendar >= e9)
+	{
+		// An extended calendar: see lastJulianDate.  The Julian calendar cannot be extended.
+		if (date->calendar < 3000000000u && date->calendar % e9 != 1 && isValidCalendar(date->calendar % e9) &&
+			date->month >= 1 && date->month <= 12 && date->dayOfMonth >= 1 && date->dayOfMonth <= 31) return 0;
+		date->dateInit |= InvalidCalendar;
+		return 1;
+	}
+	if (date->dateInit == 0) return 0;
 	date->dateInit = checkDateCoordsElements(date->gigayear, date->year, date->month, date->dayOfMonth, date->calendar);
 	return date->dateInit != 0;
 }
