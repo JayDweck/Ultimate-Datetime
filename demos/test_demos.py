@@ -176,6 +176,7 @@ def main():
             if python:  # The test presses the button for each language too
                 launcher = Demo("python")
                 launcher.command = [sys.executable, str(HERE / "launcher.py")]
+                os.environ["DEMO_LANGUAGES"] = ",".join(demo.language for demo in demos)
                 launcher.start()
                 launcher.question("info")
                 checks += [("launcher", launcher.address, page) for page in PAGES]

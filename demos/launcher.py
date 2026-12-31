@@ -115,6 +115,14 @@ LANGUAGES = {
 }
 
 
+# What a program prints without the package that it needs, and what to do about it
+PACKAGES = {
+    "Package Nullables not found": 'Julia needs a package.  In Julia, run:  using Pkg; Pkg.add("Nullables")  Then open this window again.',
+    "ultimatedatetime": "R needs the Ultimate Datetime package for R.  The manual says how to install it.  Then open this window again.",
+    "No module named 'ultimate_datetime'": "Python needs the Ultimate Datetime package.  The manual says how to install it.  Then open this window again.",
+}
+
+
 class Program:
     """The demonstration in one language"""
 
@@ -145,7 +153,11 @@ class Program:
                         break
                     time.sleep(0.1)
             self.stop()
-            raise Missing("%s did not start:  %s" % (LANGUAGES[self.language][0], "  ".join(self.output().strip().splitlines()[:4])))
+            output = self.output()
+            for problem, advice in PACKAGES.items():
+                if problem in output:
+                    raise Missing(advice)
+            raise Missing("%s did not start:  %s" % (LANGUAGES[self.language][0], "  ".join(output.strip().splitlines()[:4])))
 
     def output(self):
         """What the program has printed"""
@@ -195,7 +207,11 @@ class Launcher(python_demo.Handler):
 
 def main():
     options = python_demo.read_options("The demonstrations of Ultimate Datetime in every language")
+    chosen = os.environ.get("DEMO_LANGUAGES")  # For the test, which may not have every language
     for language in LANGUAGES:
+        if chosen and language not in chosen.split(","):
+            Launcher.missing[language] = "Not chosen."
+            continue
         try:
             Launcher.programs[language] = Program(language)
         except Missing as error:
