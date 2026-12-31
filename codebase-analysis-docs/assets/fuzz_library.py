@@ -367,6 +367,9 @@ def main():
         keep = "if (x.%s != 0 && (VALID_ONLY || !chance(5))) return;" % status if status else ""
         if kind == "UncertainDouble":
             keep = "if (!isfinite(x.value) || fabs(x.value) > 1e100 || (x.value != 0 && fabs(x.value) < 1e-100)) return;"
+        part = {"DateCoords": "x.", "CalCoords": "x.date.", "LocalCalCoords": "x.cc.date.", "LocalCalCoordsDT": "x.cc.date.", "UTCDatetime": "x.", "LocalDatetime": "x."}.get(kind)
+        if part:
+            keep += ' if (x.%s == 0 && (P month < 1 || P month > 12 || P dayOfMonth < 1 || P dayOfMonth > 31)) { wrong("a valid result has an impossible date"); return; }'.replace("P ", part) % status
         code.append("static %s pool%s[POOL]; static int size%s;\nstatic uint64_t made%s;\nstatic void keep%s(%s x) { %s %s pool%s[size%s < POOL ? size%s++ : (int)between(0, POOL - 1)] = x; }\n"
                     "static %s some%s(void) { static %s none; return size%s == 0 ? none : pool%s[between(0, size%s - 1)]; }" % ((kind,) * 5 + (kind, "if (x.%s == 0) made%s++;" % (status, kind) if status else "made%s++;" % kind, keep) + (kind,) * 9))
     code.append(CHECKS)
@@ -385,6 +388,7 @@ def main():
     code.append("static const struct { const char * name; void (*call)(void); } functions[] = {\n%s\n};" % "\n".join('\t{ "%s", call_%s },' % (name, name) for name in called))
     code.append("static const struct { const char * name; void (*call)(void); } creators[] = {\n%s\n};" % "\n".join('\t{ "%s", call_%s },' % (name, name) for name in creators))
     code.append(r"""
+#define SHOW(name, x) printf("  %s [%d]%d-%d-%d %d:%d:%d precision %d uncertainty %d\n", name, x.gigayear, (int)x.year, x.month, x.dayOfMonth, x.hour, x.minute, x.second, x.precision, x.uncertainty)
 int main(int count, char ** arguments)
 {
 	time_t end = time(NULL) + (count > 2 ? atoi(arguments[2]) : 10);
@@ -426,6 +430,7 @@ int main(int count, char ** arguments)
 			DateCoords d = someDateCoords();
 			TAIRelDatetime r = someTAIRelDatetime();
 			UncertainDouble n = someUncertainDouble();
+			uint64_t before = problems;
 			now = "checks";
 			if (stopAt != 0 && calls + 12 >= stopAt)
 			{
@@ -444,6 +449,12 @@ int main(int count, char ** arguments)
 			if (r.relInit == 0) checkRel(r);
 			{ RelCalCoords c = someRelCalCoords(); if (a.taiInit == 0 && t.ldtInit == 0 && c.rccInit == 0) checkAddCalendar(a, t, c); }
 			checkUncertain(n);
+			if (problems != before && problems < 60)
+			{
+				UTCDatetime u = createUTCDatetimeFromLocalDatetime(t);
+				SHOW("a", a); SHOW("b", b); SHOW("local", t); SHOW("local as UTC", u);
+				printf("  local calendar %u, zone %s, frame %d, a adjust %d, b adjust %d\n  date [%d]%d-%d-%d calendar %u\n", t.calendar, getLDTTimeZoneName(t), (int)getFrame(t.tzFields), a.futureAdjust, b.futureAdjust, d.gigayear, (int)d.year, d.month, d.dayOfMonth, d.calendar);
+			}
 		}
 	}
 	/* Be sure that this tested something */
