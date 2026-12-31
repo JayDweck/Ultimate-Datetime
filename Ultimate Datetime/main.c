@@ -405,6 +405,21 @@ static void regressionChecks(FILE *ofp)
 		reportCheck(ofp, tiny.value == 0. && tiny.precision > 0. && tiny.uncertainty >= 0.5 && tiny.uncertainty < 10., "A number that is too small is 0, with an uncertainty");
 	}
 
+	// An exact number does not limit the precision of a sum
+	{
+		UncertainDouble one = createUncertainDouble(1., 0., 0.), quarter = createUncertainDouble(0.25, 0., 0.), sum[6];
+		sum[0] = addUncertainDoubles(one, createUncertainDouble(0.1, 0.01, 1.));
+		sum[1] = addUncertainDoubles(createUncertainDouble(0.1, 0.01, 1.), one);
+		sum[2] = subtractUncertainDoubles(one, quarter);
+		sum[3] = subtractUncertainDoubles(quarter, one);
+		sum[4] = addUncertainDoubles(one, createUncertainDouble(2., 0., 0.));
+		sum[5] = addUncertainDoubles(createUncertainDouble(7., 0., 0.), createUncertainDouble(120., 10., 2.));
+		reportCheck(ofp, strcmp(asStringUncertainDouble(sum[0]), "1.10 +/- 0.01") == 0 && strcmp(asStringUncertainDouble(sum[1]), "1.10 +/- 0.01") == 0, "1 + (0.1 +/- 0.01) is 1.10 +/- 0.01");
+		reportCheck(ofp, sum[2].value == 0.75 && sum[3].value == -0.75 && sum[2].precision * sum[2].uncertainty < 1.e-15, "1 - 0.25 is 0.75");
+		reportCheck(ofp, sum[4].value == 3. && sum[4].uncertainty == 0. && sum[5].value == 130. && sum[5].precision == 10. && sum[5].uncertainty == 2., "1 + 2 is exact, and 7 + (120 +/- 20) is 130 +/- 20");
+		reportCheck(ofp, strcmp(asStringUncertainDouble(createUncertainDouble(NAN, 0., 0.)), "Not a number") == 0, "The text of a value that is not a number");
+	}
+
 	// Faults that need unusual arguments
 	reportCheck(ofp, numLeapDays(0, 1700, 1017000228) == 1 && lastJulianDate(1017000228).dayOfMonth == 29 && lastJulianDate(1019230228).month == 3, "A calendar that is extended by a day from the end of February");
 	reportCheck(ofp, monthDayToDayOfYear(13, 1, 0) == 0 && monthDayToDayOfYear(255, 255, 1) == 0 && monthDayToDayOfYear(12, 31, 1) == 366, "The day of the year of a date that does not exist");

@@ -413,6 +413,13 @@ class TestFarFutureAndLimits(unittest.TestCase):
         self.assertEqual((small * small).value, 0)
         self.assertGreater((small * small).uncertainty, 0)
 
+    def test_adding_an_exact_number(self):
+        self.assertEqual(str(UncertainFloat(0.1, precision=0.01, uncertainty=1) + 1), str(1 + UncertainFloat(0.1, precision=0.01, uncertainty=1)))
+        self.assertTrue(str(UncertainFloat(0.1, precision=0.01, uncertainty=1) + 1).startswith("1.10 "))
+        self.assertEqual((1 - UncertainFloat(0.25)).value, 0.75)
+        self.assertEqual((UncertainFloat(2) + UncertainFloat(0.5)).value, 2.5)
+        self.assertEqual((UncertainFloat(2) + 3).uncertainty, 0)
+
 
 class TestThreads(unittest.TestCase):
     def test_threads(self):

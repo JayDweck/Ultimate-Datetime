@@ -1762,6 +1762,7 @@ const char * asStringUncertainDouble(UncertainDouble u1)
 	len = sizeof(buffer);
 	memset(buffer, ' ', len - 1);
 	//
+	if (isnan(u1.value)) return "Not a number";
 	if (!isfinite(u1.value)) return (u1.value < 0. ? "-Infinity" : "Infinity"); // E.g., a ratio with a denominator of 0
 	value = u1.value;
 	precision = u1.precision;
@@ -6952,6 +6953,10 @@ UncertainDouble addUncertainDoubles(UncertainDouble u1, UncertainDouble u2)
 {
 	double value, precision, uncertainty;
 	value = u1.value + u2.value;
+	// If only one of the values is exact, the sum is as uncertain as the other value.  The precision of an exact
+	//	value is 1, but it does not limit the precision of the sum, e.g., 1 + 0.25 is 1.25.
+	if (u1.uncertainty == 0. && u2.uncertainty != 0.) return createUncertainDouble(value, u2.precision, u2.uncertainty);
+	if (u2.uncertainty == 0. && u1.uncertainty != 0.) return createUncertainDouble(value, u1.precision, u1.uncertainty);
 	precision = (u1.precision > u2.precision ? u1.precision : u2.precision);
 	// Precision cannot be 0, so the following is valid:
 	uncertainty = (u1.precision * u1.uncertainty + u2.precision * u2.uncertainty) /
