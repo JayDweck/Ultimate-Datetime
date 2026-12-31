@@ -1762,6 +1762,7 @@ const char * asStringUncertainDouble(UncertainDouble u1)
 	len = sizeof(buffer);
 	memset(buffer, ' ', len - 1);
 	//
+	if (isnan(u1.value)) return "Not a number";
 	if (!isfinite(u1.value)) return (u1.value < 0. ? "-Infinity" : "Infinity"); // E.g., a ratio with a denominator of 0
 	value = u1.value;
 	precision = u1.precision;
@@ -6952,6 +6953,10 @@ UncertainDouble addUncertainDoubles(UncertainDouble u1, UncertainDouble u2)
 {
 	double value, precision, uncertainty;
 	value = u1.value + u2.value;
+	// If only one of the values is exact, the sum is as uncertain as the other value.  The precision of an exact
+	//	value is 1, but it does not limit the precision of the sum, e.g., 1 + 0.25 is 1.25.
+	if (u1.uncertainty == 0. && u2.uncertainty != 0.) return createUncertainDouble(value, u2.precision, u2.uncertainty);
+	if (u2.uncertainty == 0. && u1.uncertainty != 0.) return createUncertainDouble(value, u1.precision, u1.uncertainty);
 	precision = (u1.precision > u2.precision ? u1.precision : u2.precision);
 	// Precision cannot be 0, so the following is valid:
 	uncertainty = (u1.precision * u1.uncertainty + u2.precision * u2.uncertainty) /
@@ -10447,11 +10452,29 @@ DateCoords uTCGregorianToJulian(DateCoords dateUTCGreg)
 	}
 }
 
+static int isInvalidDate(DateCoords * date)
+{
+	// Determine whether a date that is marked as invalid really is.  A program can set the fields of a DateCoords
+	//	without setting dateInit, so its value can be anything.  Set it to the correct value.
+	if (date->calendar >= e9)
+	{
+		// An extended calendar: see lastJulianDate.  The Julian calendar cannot be extended.
+		if (date->calendar < 3000000000u && date->calendar % e9 != 1 && isValidCalendar(date->calendar % e9) &&
+			date->month >= 1 && date->month <= 12 && date->dayOfMonth >= 1 && date->dayOfMonth <= 31) return 0;
+		date->dateInit |= InvalidCalendar;
+		return 1;
+	}
+	if (date->dateInit == 0) return 0;
+	date->dateInit = checkDateCoordsElements(date->gigayear, date->year, date->month, date->dayOfMonth, date->calendar);
+	return date->dateInit != 0;
+}
+
 DateCoords convertToUTCGregorian(DateCoords dateCal)
 {
 	// Convert a date on a specified Gregorian calendar to a UTC Gregorian date
-	// Assume dateCal is a valid date, i.e., has passed checkDateCoordsElements.
+	// If dateCal is not a valid date, return it with its error
 	DateCoords dateUTCGreg = { 0 }, dateJulian = { 0 };
+	if (isInvalidDate(&dateCal)) return dateCal;
 
 	// Check if conversion is necessary
 	if (dateCal.calendar == 0) return dateCal;
@@ -10551,8 +10574,9 @@ DateCoords convertToUTCGregorian(DateCoords dateCal)
 DateCoords convertToJulian(DateCoords dateCalIn)
 {
 	// Convert a date on a specified calendar to a Julian date
-	// Assume dateCal is a valid date, i.e., has passed checkDateCoordsElements.
+	// If dateCalIn is not a valid date, return it with its error
 	DateCoords dateJulian, dateCal = dateCalIn;
+	if (isInvalidDate(&dateCal)) return dateCal;
 
 	// If the calendar was extended due to a translation from wall time to
 	//	universal time, convert to non-extended calendar
@@ -10828,6 +10852,7 @@ CalCoords convertCalToUTCGregorian(CalCoords cc1)
 	CalCoords cc2 = cc1;
 
 	cc2.date = convertToUTCGregorian(cc1.date);
+	cc2.ccInit |= cc2.date.dateInit;
 	return cc2;
 }
 
@@ -10837,6 +10862,7 @@ CalCoords convertCalToJulian(CalCoords cc1)
 	CalCoords cc2 = cc1;
 
 	cc2.date = convertToJulian(cc1.date);
+	cc2.ccInit |= cc2.date.dateInit;
 	return cc2;
 }
 

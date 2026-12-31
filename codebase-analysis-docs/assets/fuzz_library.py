@@ -259,8 +259,8 @@ static void checkLocal(LocalDatetime t)
 	if (!sameTicks(u.tai, t.tai)) wrong("a local time and its UTC time have different TAI counts");
 	again = createLocalDatetimeFromUTCDatetime(u, getLDTTimeZoneName(t), (uint8_t)getFrame(t.tzFields), t.calendar % 1000000000, 1);
 	if (again.ldtInit != 0) wrong("a local time cannot be created again from its UTC time");
-	/* A universal time can be on a date that the calendar skips, e.g., 14 Oct 1582.  It is the same time as another date. */
-	else if (getFrame(t.tzFields) == 0 && t.gigayear == 0 && isSkipped(t.year, t.month, t.dayOfMonth, t.calendar % 1000000000) && sameTicks(again.tai, t.tai)) return;
+	/* A time that was translated can be on a date that the calendar skips, e.g., 14 Oct 1582.  It is the same time as another date. */
+	else if (t.gigayear == 0 && isSkipped(t.year, t.month, t.dayOfMonth, t.calendar % 1000000000) && sameTicks(again.tai, t.tai)) return;
 	else if (again.year != t.year || again.month != t.month || again.dayOfMonth != t.dayOfMonth || again.hour != t.hour || again.minute != t.minute || again.second != t.second || !sameTicks(again.tai, t.tai))
 		wrong("a local time changes when it is converted to UTC and back");
 }
@@ -292,6 +292,16 @@ static void checkRel(TAIRelDatetime r)
 	twice = subtractRelDatetimes(r, r);
 	/* The uncertainty can be too large */
 	if (twice.relInit == 0 && doubleSecondsRelDatetime(twice) != 0) wrong("r - r is not 0");
+}
+static void checkSum(UncertainDouble a, UncertainDouble b)
+{
+	/* The uncertainty of a sum is the sum of the uncertainties, or about 16 digits */
+	UncertainDouble s = addUncertainDoubles(a, b);
+	double sum = a.value + b.value, digits = 1e-15 * (fabs(a.value) + fabs(b.value)), most = a.precision * a.uncertainty + b.precision * b.uncertainty;
+	if (!isfinite(sum) || fabs(sum) > 1e90) return;
+	if (fabs(s.value - sum) > 1.01 * s.precision + digits) wrong("a sum has another value");
+	if (s.precision * s.uncertainty > 1.7 * most + digits + 1e-15) wrong("a sum is too uncertain");
+	if (s.precision * s.uncertainty < 0.5 * most - 1e-15 * fabs(sum)) wrong("a sum is too certain");
 }
 static void checkUncertain(UncertainDouble u)
 {
@@ -452,6 +462,8 @@ int main(int count, char ** arguments)
 			if (r.relInit == 0) checkRel(r);
 			{ RelCalCoords c = someRelCalCoords(); if (a.taiInit == 0 && t.ldtInit == 0 && c.rccInit == 0) checkAddCalendar(a, t, c); }
 			checkUncertain(n);
+			checkSum(n, someUncertainDouble());
+			checkSum(n, createUncertainDouble((double)between(-1000, 1000), 0, 0));
 			if (problems != before && problems < 60)
 			{
 				UTCDatetime u = createUTCDatetimeFromLocalDatetime(t);

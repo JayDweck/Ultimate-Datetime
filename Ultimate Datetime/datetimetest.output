@@ -807,6 +807,13 @@ PASSED A standard time without a time zone
 PASSED A LocalDatetime after the last leap second requires a future adjustment
 PASSED A number that is too large is infinite
 PASSED A number that is too small is 0, with an uncertainty
+PASSED A date can be used if a program did not set dateInit
+PASSED Converting a date that is not valid keeps its error
+PASSED The Julian calendar cannot be extended
+PASSED 1 + (0.1 +/- 0.01) is 1.10 +/- 0.01
+PASSED 1 - 0.25 is 0.75
+PASSED 1 + 2 is exact, and 7 + (120 +/- 20) is 130 +/- 20
+PASSED The text of a value that is not a number
 PASSED A calendar that is extended by a day from the end of February
 PASSED The day of the year of a date that does not exist
 PASSED A day of the year after the end of time

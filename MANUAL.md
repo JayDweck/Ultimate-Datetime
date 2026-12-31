@@ -257,6 +257,7 @@ Dividing one length of time by another gives an uncertain number. You can also c
 - The precision is the unit itself, such as 0.1, not a code such as -1. It is reduced to a power of 10.
 - A whole number up to 2⁵³ is exact unless you give it an uncertainty.
 - Any other number gets the uncertainty of a floating point number, about 16 digits.
+- An exact number does not make a result less precise: 1 + (0.1 ± 0.01) is 1.10 ± 0.01.
 
 ---
 
@@ -2199,7 +2200,7 @@ Join a name on the left to a type on the right, such as `canEqualLocalDatetimes(
 - The six for `UncertainDoubles` are marked in the header to be withdrawn. Use the 20 above.
 - `compareCalCoords`, `compareDateCoords`, `compareDateCoords_NC`, `compareTimeCoords`, `compareLocalCalCoordsDT`, `compareLocalCalCoords`, `compareUTCOffsets` and `compareLDTLCC` do all six at once, for the functions above.
 
-**Local calendar values stop the program if they cannot be compared.** The functions for `LocalCalCoords`, `LocalCalCoordsDT` and `LDTLCC` call `abort()` for two values in different time zones or frames that cannot be put in order, or a value that is not valid, because they have no way to return an error. Check the error field first, and translate both to the same zone and frame. To compare times in different zones, use `LocalDatetime`.
+**Comparing two `LocalCalCoords` in different time zones or frames stops the program.** So does comparing a `LocalCalCoords` with a `LocalCalCoordsDT` in another zone or frame. A `LocalCalCoords` does not store its offset from universal time, so the two cannot be put in order, and the functions call `abort()` rather than give a wrong answer. Use `LocalCalCoordsDT` or `LocalDatetime` instead, which can be compared in any zones. Check the error field before you call `compareLocalCalCoordsDT`, which also stops the program for a value that is not valid.
 
 ### DateCoords, TimeCoords and CalCoords
 
