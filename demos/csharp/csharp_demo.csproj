@@ -4,6 +4,8 @@
     <OutputType>Exe</OutputType>
     <!-- Runs with this version of .NET or any later one, on Windows, Linux and macOS -->
     <TargetFramework>net6.0</TargetFramework>
+    <!-- The downloads include a version of .NET that is still supported -->
+    <TargetFramework Condition="'$(DownloadFramework)' != ''">$(DownloadFramework)</TargetFramework>
     <RollForward>Major</RollForward>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
     <LangVersion>10</LangVersion>

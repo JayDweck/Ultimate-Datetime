@@ -51,6 +51,8 @@ def find_c(name):
     program = BUILT / (name + (".exe" if WINDOWS else ""))
 
     def prepare():
+        if not (HERE / "server.h").is_file():
+            return  # These were downloaded without their source
         with BUILDING:
             changed = newest((HERE, "*.c*"), (HERE, "*.h"), (HERE, "CMakeLists.txt"), (PROJECT / "cpp", "*.hpp"), (PROJECT / "LocalDatetimeDLL", "*.[ch]"),
                              (PROJECT / "UltimateDatetimeDLL", "*.[ch]"))
@@ -70,6 +72,9 @@ def find_c(name):
 
 
 def find_csharp():
+    program = HERE / "csharp" / "csharp_demo.exe"
+    if program.is_file():  # This was downloaded, and includes .NET
+        return [str(program)], None
     dotnet = shutil.which("dotnet")
     if not dotnet:
         raise Missing("C# needs the .NET SDK.")

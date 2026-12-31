@@ -232,12 +232,42 @@ static void demoOpenWindow(const char * address)
 #endif
 }
 
-/* Returns the exit code of the program */
+/* Go to the folder of the program, so that the names of the pages can be relative to it */
+static void demoGoToProgram(const char * program)
+{
+#ifdef _WIN32
+	wchar_t folder[MAX_PATH];
+	DWORD length = GetModuleFileNameW(NULL, folder, MAX_PATH);
+	(void)program;
+	while (length > 0 && length < MAX_PATH && folder[length - 1] != L'\\') length--;
+	if (length == 0 || length >= MAX_PATH) return;
+	folder[length] = L'\0';
+	SetCurrentDirectoryW(folder);
+#else
+	char folder[1000];
+	const char * end = strrchr(program, '/');
+	if (end == NULL || end == program || (size_t)(end - program) >= sizeof(folder)) return;
+	memcpy(folder, program, (size_t)(end - program));
+	folder[end - program] = '\0';
+	if (chdir(folder) != 0) return;
+#endif
+}
+static int demoHasPages(const char * folder)
+{
+	size_t size;
+	char * page;
+	snprintf(demoWeb, sizeof(demoWeb), "%s", folder);
+	page = demoReadFile("index.html", &size);
+	free(page);
+	return page != NULL;
+}
+
+/* Returns the exit code of the program.  web is where the pages are if they are not near the program. */
 static int runDemonstration(int count, char ** arguments, const char * web, AnswerFunction answer)
 {
 	int i, port = 0, always = 0;
-	size_t size;
-	char address[60], * page;
+	const char * chosen = NULL;
+	char address[60];
 	Socket server;
 	struct sockaddr_in place;
 #ifdef _WIN32
@@ -254,17 +284,16 @@ static int runDemonstration(int count, char ** arguments, const char * web, Answ
 	{
 		if (strcmp(arguments[i], "--serve") == 0) always = 1;
 		else if (strcmp(arguments[i], "--port") == 0 && i + 1 < count) port = atoi(arguments[++i]);
-		else if (strcmp(arguments[i], "--web") == 0 && i + 1 < count) web = arguments[++i];
+		else if (strcmp(arguments[i], "--web") == 0 && i + 1 < count) chosen = arguments[++i];
 	}
 	demoAnswer = answer;
-	snprintf(demoWeb, sizeof(demoWeb), "%s", web);
-	page = demoReadFile("index.html", &size);
-	if (page == NULL)
+	if (chosen == NULL) demoGoToProgram(arguments[0]);
+	/* The second one is from build/demos/Release */
+	if (chosen != NULL ? !demoHasPages(chosen) : !demoHasPages("web") && !demoHasPages("../../../demos/web") && !demoHasPages(web))
 	{
-		fprintf(stderr, "The pages were not found in %s.  Give their folder with --web.\n", web);
+		fprintf(stderr, "The pages were not found in %s.  Give their folder with --web.\n", demoWeb);
 		return 1;
 	}
-	free(page);
 	server = socket(AF_INET, SOCK_STREAM, 0);
 	memset(&place, 0, sizeof(place));
 	place.sin_family = AF_INET;

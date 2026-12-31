@@ -12,6 +12,13 @@ add_library(UltimateDatetimeDLL SHARED ${root}/UltimateDatetimeDLL/UltimateDatet
 add_library(LocalDatetimeDLL SHARED ${root}/LocalDatetimeDLL/LocalDatetime.c)
 target_link_libraries(LocalDatetimeDLL PRIVATE UltimateDatetimeDLL)
 set_target_properties(UltimateDatetimeDLL LocalDatetimeDLL PROPERTIES C_STANDARD 11 C_VISIBILITY_PRESET hidden)
+if(MSVC)
+	# Include the part of the C runtime that is not in Windows, so that a program needs nothing else
+	set_target_properties(UltimateDatetimeDLL LocalDatetimeDLL PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+	foreach(library UltimateDatetimeDLL LocalDatetimeDLL)
+		target_link_options(${library} PRIVATE /NODEFAULTLIB:libucrt$<$<CONFIG:Debug>:d>.lib /DEFAULTLIB:ucrt$<$<CONFIG:Debug>:d>.lib)
+	endforeach()
+endif()
 if(NOT WIN32)
 	target_link_libraries(UltimateDatetimeDLL PRIVATE m)
 	target_link_libraries(LocalDatetimeDLL PRIVATE m)
