@@ -2224,6 +2224,7 @@ uint8_t dayOfMonthFromWeekdayRule(int8_t gigayear, int32_t year, uint8_t month, 
 |---|---|
 | `asStringDateCoords(d, buffer)`, `asStringCalCoords(c, buffer)` | Format them |
 | `convertToUTCGregorian(d)`, `convertToJulian(d)`, `convertToCalendar(d, calendar)` | Change the calendar of a date |
+| `isValidCalendar(calendar)` | 1 if the number is a calendar: 0, 1, 2 or a real last Julian date from 15821004 to 41000228 |
 | `convertCalToUTCGregorian(c)`, `convertCalToJulian(c)`, `convertCalToCalendar(c, calendar)` | The same for a `CalCoords` |
 | `convertFromUTCGregorian(d, calendar)`, `julianToUTCGregorian(d)`, `uTCGregorianToJulian(d)` | Convert when you know the starting calendar |
 | `dayOfTheWeek(d)` | 0 = Sunday to 6 = Saturday. 8 or more is an error. |
