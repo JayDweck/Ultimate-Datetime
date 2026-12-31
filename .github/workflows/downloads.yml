@@ -85,6 +85,7 @@ jobs:
           python -m zipfile -e build/downloads/Ultimate-Datetime-*-demonstrations-*.zip "$RUNNER_TEMP/a folder"
           cd "$RUNNER_TEMP/a folder"/*/
           cp "$GITHUB_WORKSPACE/demos/test_demos.py" demos
+          ls -l demos/csharp x64/Release build/demos/Release
           python demos/test_demos.py c cpp csharp python
           mkdir pictures
           demos/wpf/UltimateDatetimeDemo.exe --pictures pictures || { cat pictures/error.txt; exit 1; }

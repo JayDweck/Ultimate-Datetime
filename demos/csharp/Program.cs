@@ -74,7 +74,7 @@ string Answer(string name, string query)
             .Where(pair => pair.Length == 2).ToDictionary(pair => WebUtility.UrlDecode(pair[0]), pair => WebUtility.UrlDecode(pair[1]));
         answer = Answers.All[name](values);
     }
-    catch (Exception error) { answer = new { problem = $"{error.GetType().Name}: {error.Message}" }; }
+    catch (Exception error) { answer = new { problem = $"{error.GetType().Name}: {error.GetBaseException().Message}" }; }
     JsonObject result = JsonSerializer.SerializeToNode(answer, json)!.AsObject();
     result["ms"] = watch.Elapsed.TotalMilliseconds;
     return result.ToJsonString(json);
