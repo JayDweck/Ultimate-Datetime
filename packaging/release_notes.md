@@ -3,6 +3,7 @@ Dates and times from the Big Bang to the year 100 billion, to a resolution of on
 | You want | Download |
 |---|---|
 | **To see what it does, on Windows** | `...-demonstrations-Windows-x64.zip`. Extract the whole folder, then read `READ ME FIRST.txt`. |
+| The manual, to print | `...-manual.pdf` |
 | C, C++, C# or Julia | `...-libraries-...` for your system |
 | Python 3.9 or later | The `.whl` file for your version of Python and your system. `cp313` is Python 3.13. Then `python -m pip install` and the name of the file. |
 | R 4.6 on Windows | `ultimatedatetime_....zip`, then `install.packages("the file", repos = NULL)` |

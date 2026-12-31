@@ -155,10 +155,27 @@ jobs:
             build/downloads/*.tar.gz
           if-no-files-found: error
 
+  manual:
+    name: Manual, to print
+    runs-on: windows-2022 # It has the fonts, and Edge
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python -m pip install markdown-it-py pypdf
+      - run: python packaging/make_manual.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: manual
+          path: build/downloads/*.pdf
+          if-no-files-found: error
+
   release:
     name: Draft release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [libraries, demonstrations, python, r]
+    needs: [libraries, demonstrations, python, r, manual]
     runs-on: ubuntu-24.04
     permissions:
       actions: read

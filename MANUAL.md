@@ -72,6 +72,7 @@ The [latest release](https://github.com/JayDweck/Ultimate-Datetime/releases/late
 | `Ultimate-Datetime-1.0.0-demonstrations-Windows-x64.zip` | The [demonstrations](demos/README.md) for Windows. Extract the whole folder, then read `READ ME FIRST.txt`. |
 | `Ultimate-Datetime-1.0.0-libraries-....zip` or `.tar.gz` | The C libraries for one system, and the files to use them from C, C++, C# and Julia. The folder has the same layout as the project, so follow the chapter for your language in the extracted folder. |
 | `ultimate_datetime-1.0.0-cp313-....whl` | The Python package. Choose the one for your version of Python, where `cp313` is 3.13, and your system. Install it with `python -m pip install` and the name of the file. |
+| `Ultimate-Datetime-1.0.0-manual.pdf` | This manual, to print on Letter paper. |
 | `ultimatedatetime_1.0.0.zip` | The R package for Windows, and the version of R in the release notes. Install it with `install.packages("ultimatedatetime_1.0.0.zip", repos = NULL)`. |
 | `ultimatedatetime_1.0.0.tar.gz` | The R package for other systems and versions of R. Install it with `install.packages("ultimatedatetime_1.0.0.tar.gz", repos = NULL, type = "source")`. It needs R's tools for compiling packages. |
 

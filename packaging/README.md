@@ -19,4 +19,5 @@ To make a new version:
 |---|---|
 | `make_downloads.py` | Puts the files for a download in a folder, and compresses it |
 | `test_libraries.py` | Extracts the libraries somewhere else, and builds programs with them |
+| `make_manual.py` | Makes a PDF of `MANUAL.md` to print, with page numbers in the contents. For A4 paper, run it with `a4`. |
 | `release_notes.md` | What the release page says |
