@@ -34,7 +34,7 @@ These need only their own language. R also needs its package, and Julia needs `N
 | C on Windows | Double-click `demos\c_demo.bat`, which builds it with Visual Studio and starts it |
 | C++ on Windows | Double-click `demos\cpp_demo.bat`, which does the same |
 | C and C++ on Linux and macOS | See below |
-| C# | `dotnet run --project demos/csharp -c Release` |
+| C# | `dotnet run --project demos/csharp -c Release`. On Windows, you can double-click `demos\csharp_demo.bat`. |
 | Python | `python demos/python_demo.py` |
 | R | `Rscript demos/r_demo.R`, or `source("demos/r_demo.R")` in R |
 | Julia | `julia demos/julia_demo.jl` |
