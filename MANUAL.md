@@ -63,11 +63,87 @@ The examples in part 2 are run by the project's tests, so the output shown is wh
 
 The times are the average of eight common operations on an Intel i7-11700. In C, creating a time takes 0.1 to 0.4 microseconds, and in Python 0.7 to 0.9, or about 6 [without a compiler](#the-two-versions). R is measured on whole vectors.
 
+### Download it, ready to use
+
+The [latest release](https://github.com/JayDweck/Ultimate-Datetime/releases/latest) has these files, so you don't need to build anything. `1.0.0` stands for the version.
+
+| File | What it is |
+|---|---|
+| `Ultimate-Datetime-1.0.0-demonstrations-Windows-x64.zip` | The [demonstrations](demos/README.md) for Windows. Extract the whole folder, then read `READ ME FIRST.txt`. |
+| `Ultimate-Datetime-1.0.0-libraries-....zip` or `.tar.gz` | The C libraries for one system, and the files to use them from C, C++, C# and Julia. The folder has the same layout as the project, so follow the chapter for your language in the extracted folder. |
+| `ultimate_datetime-1.0.0-cp313-....whl` | The Python package. Choose the one for your version of Python, where `cp313` is 3.13, and your system. Install it with `python -m pip install` and the name of the file. |
+| `ultimatedatetime_1.0.0.zip` | The R package for Windows, and the version of R in the release notes. Install it with `install.packages("ultimatedatetime_1.0.0.zip", repos = NULL)`. |
+| `ultimatedatetime_1.0.0.tar.gz` | The R package for other systems and versions of R. Install it with `install.packages("ultimatedatetime_1.0.0.tar.gz", repos = NULL, type = "source")`. It needs R's tools for compiling packages. |
+
+The programs are not signed. Windows may say that it protected your PC: select **More info**, then **Run anyway**. On macOS, run `xattr -dr com.apple.quarantine .` in the extracted folder to allow the libraries.
+
+### Set it up from the source
+
+These steps start with a new computer, and finish with the demonstrations.
+
+**Windows**
+
+1. Install Git, Python, and Visual Studio 2022 with *Desktop development with C++*. In PowerShell:
+
+   ```powershell
+   winget install --id Git.Git -e
+   winget install --id Python.Python.3.13 -e
+   winget install --id Microsoft.VisualStudio.2022.Community -e --override "--passive --wait --add Microsoft.VisualStudio.Workload.NativeDesktop --includeRecommended"
+   ```
+
+2. Open a new PowerShell window. Go to the folder where you keep projects, then copy the project from GitHub and build the libraries:
+
+   ```powershell
+   git clone https://github.com/JayDweck/Ultimate-Datetime.git
+   cd Ultimate-Datetime
+   .\build.bat test
+   ```
+
+   The last line should say that the C tests passed.
+
+3. Start the demonstrations. The buttons for C and C++ build their programs the first time.
+
+   ```powershell
+   .\demos\launcher.bat
+   ```
+
+**Linux and macOS**
+
+1. Install a C and a C++ compiler, Git, CMake and Python 3.9 or later. On Debian and Ubuntu:
+
+   ```sh
+   sudo apt install git build-essential cmake python3
+   ```
+
+   On macOS, run `xcode-select --install`, then `brew install cmake python` if you have [Homebrew](https://brew.sh).
+
+2. Copy the project from GitHub, build the libraries, and start the demonstrations:
+
+   ```sh
+   git clone https://github.com/JayDweck/Ultimate-Datetime.git
+   cd Ultimate-Datetime
+   sh build.sh test
+   python3 demos/launcher.py
+   ```
+
+**The other languages.** Install only those you want. Then, in the project folder:
+
+| Language | Install on Windows | Then |
+|---|---|---|
+| Python | Above | `python -m pip install ./python`, to use it in your own programs |
+| C# | `winget install --id Microsoft.DotNet.SDK.10 -e` | Nothing |
+| Julia | `winget install --id Julialang.Julia -e` | In Julia: `using Pkg; Pkg.add("Nullables")` |
+| R | `winget install --id RProject.R -e` and `winget install --id RProject.Rtools -e` | In R: `install.packages("./r", repos = NULL, type = "source")` |
+
+On other systems, get them from [dotnet.microsoft.com](https://dotnet.microsoft.com/download), [julialang.org](https://julialang.org/downloads/) and [r-project.org](https://www.r-project.org).
+
+To update later, run `git pull`, then build again.
+
 ### Build the C library
 
-Every language uses the C library, so build it first. R is the exception, because its package compiles the library itself.
+Every language uses the C library, so build it first, unless you downloaded it. R is the exception, because its package compiles the library itself.
 
-**Windows.** Open `Ultimate Datetime.sln` in Visual Studio 2022 and build the **Release, x64** configuration. The libraries go into `x64\Release`. A **Debug** build is several times slower.
+**Windows.** With Visual Studio 2022 installed, run `.\build.bat test` in the project folder. Or open `Ultimate Datetime.sln` in Visual Studio and build the **Release, x64** configuration. The libraries go into `x64\Release`, and need Windows 10 or later. A **Debug** build is several times slower.
 
 **Linux and macOS.** With a C compiler installed, run this in the project folder:
 

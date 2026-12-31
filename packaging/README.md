@@ -1,0 +1,22 @@
+# Making the downloads
+
+The **Downloads** workflow on GitHub builds everything in a release, and tests the files as a user would. It runs when something in this folder changes, but only a tag creates a release.
+
+To make a new version:
+
+1. Change the version in `python/pyproject.toml`, `python/ultimate_datetime/__init__.py`, `csharp/UltimateDatetime/UltimateDatetime.csproj` and `r/DESCRIPTION`, and what is new in `release_notes.md` here.
+2. Merge that into `master`, and wait for the **Test** workflow to pass there.
+3. Tag it, with the same version:
+
+   ```sh
+   git tag v1.0.0
+   git push origin v1.0.0
+   ```
+
+4. When the **Downloads** workflow finishes, there is a draft on the [releases page](https://github.com/JayDweck/Ultimate-Datetime/releases). Only people who can change the project see it. Check it, then select **Publish release**.
+
+| File | What it does |
+|---|---|
+| `make_downloads.py` | Puts the files for a download in a folder, and compresses it |
+| `test_libraries.py` | Extracts the libraries somewhere else, and builds programs with them |
+| `release_notes.md` | What the release page says |

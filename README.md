@@ -89,9 +89,11 @@ int main(void)
 }
 ```
 
-## Building
+## Download or build it
 
-**Windows:** open `Ultimate Datetime.sln` in Visual Studio 2022 and build **Release, x64**. For debugging, build **Debug, x64**, which is several times slower.
+The [latest release](https://github.com/JayDweck/Ultimate-Datetime/releases/latest) has the demonstrations for Windows, the built libraries, and packages for Python and R. Or follow [Set it up from the source](MANUAL.md#set-it-up-from-the-source), which starts with `git clone` and finishes with the demonstrations.
+
+**Windows:** run `build.bat test`, or open `Ultimate Datetime.sln` in Visual Studio 2022 and build **Release, x64**. For debugging, build **Debug, x64**, which is several times slower.
 
 The Julia files find the libraries in the project folder, wherever you put it. They use the Release build, unless the Debug build is newer.
 

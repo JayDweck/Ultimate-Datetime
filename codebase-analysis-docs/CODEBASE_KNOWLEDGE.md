@@ -435,6 +435,8 @@ Checked with random values from the Big Bang to the year 87 billion on 6 calenda
 
 All follow the design of the Python package.
 
+`packaging` makes the downloads for a release: see its README. On Windows, the libraries include the part of the C runtime that is not in Windows itself, but share the rest (`ucrt`) with the program, since `outputTimeZonePeriods` is given a `FILE *`.
+
 `demos` has demonstrations in C, C++, C#, Python, R and Julia, which share the pages in `demos/web`. Each program is a small web server that only answers this computer. It calculates every date with its own library, and returns JSON. The names of the questions are in `ANSWERS` in `python_demo.py`, and are the same in each. None needs a package beyond the library.
 
 - `demos/test_demos.py` asks every language the same random questions, compares the answers, then opens each page in a browser and presses its buttons. A change to an answer must be made in all six.
