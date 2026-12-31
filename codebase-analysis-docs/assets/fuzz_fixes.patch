@@ -1,0 +1,74 @@
+--- a/UltimateDatetimeDLL/UltimateDatetime.c
++++ b/UltimateDatetimeDLL/UltimateDatetime.c
+@@ -2818,6 +2818,7 @@
+ 	//
+ 	// Call asStringDatetime, setting frame and borA consistent with UTC
+ 	//
++	if (y2.dateInit != 0) { strcpy(stringUTC, "Invalid calendar"); return stringUTC; }
+ 	return asStringDatetime(y2.gigayear, y2.year, y2.month, y2.dayOfMonth, u1.hour, u1.minute,
+ 		u1.second, getUTCNanosecond(u1), getUTCAttosecond(u1), calendar,
+ 		0, u1.precision, u1.uncertainty, "", 2, stringUTC);
+@@ -6091,6 +6092,7 @@
+ 	//
+ 	//	If precision is unspecified, uncertainty should be 0
+ 	if (precision == 99) return (uncertainty == 0);
++	if (precision < maxPrecision || precision > (isRelDatetime ? minRelPrecision : minUTCPrecision)) return 0;
+ 	//
+ 	//  The uncertainty can be between 0 and the maximum value of the
+ 	//	 precision unit or between 1/2 the precision unit and the maximum
+@@ -9941,7 +9943,8 @@
+ 	// Increment prec, unless log10 is an exact integer
+ 	if (prec != x) prec++;
+ 
+-	return max((int8_t)prec, maxPrecision);
++	if (!(prec > maxPrecision)) return maxPrecision;
++	return prec > 99 ? 99 : (int8_t)prec;
+ }
+ 
+ // Datetime Coordiante comparison functions
+@@ -11072,6 +11075,7 @@
+ 	{
+ 		dateJulian.gigayear = jGiga;
+ 		dateJulian.year = jYear;
++		if (dateJulian.year >= e9) { dateJulian.year -= e9; dateJulian.gigayear++; }
+ 		dateJulian.month = 12;
+ 		dateJulian.dayOfMonth = 31;
+ 		dateJulian.calendar = 1;
+@@ -11084,6 +11088,7 @@
+ 		md = dayOfYearToMonthDay(numDays, numLeapDays(0, jYear, 1));
+ 		dateJulian.gigayear = jGiga;
+ 		dateJulian.year = jYear;
++		if (dateJulian.year >= e9) { dateJulian.year -= e9; dateJulian.gigayear++; }
+ 		dateJulian.month = md[0];
+ 		dateJulian.dayOfMonth = md[1];
+ 		dateJulian.dateInit = 0;
+@@ -11317,7 +11322,7 @@
+ 	//	  of the number of ticks.
+ 	//
+ 
+-	DateCoords dateCal, dateJulian;
++	DateCoords dateCal = { 0 }, dateJulian;
+ 	int daysInMonth;
+ 
+ 	// Assume dateUTCGreg is a valid UTC Gregorian date, i.e., has passed checkDateCoordsElements.
+@@ -11427,10 +11432,10 @@
+ 	// Convert a date on any calendar to a date on a specified calendar
+ 	// Assume date is a valid date, i.e., has passed checkDateCoordsElements.
+ 
+-	DateCoords dateCal, dateUTCGreg;
++	DateCoords dateCal = { 0 }, dateUTCGreg;
+ 
+ 	// Check validity of calendar
+-	if (calendar >= e9)
++	if (calendar > 2 && (calendar < 15821004 || calendar > 41000228))
+ 	{
+ 		// Attempt to convert to an invalid calendar
+ 		dateCal.year = 0;
+@@ -11490,6 +11495,7 @@
+ 	CalCoords cc2 = cc1;
+ 
+ 	cc2.date = convertToCalendar(cc1.date, calendar);
++	cc2.ccInit |= cc2.date.dateInit;
+ 	return cc2;
+ }
+ 

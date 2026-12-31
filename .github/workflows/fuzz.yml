@@ -1,0 +1,51 @@
+# Call every documented function of the C library with random values for a long time, while the compiler checks for errors.
+# See codebase-analysis-docs/assets/fuzz_library.py.
+name: Random calls
+
+on:
+  push:
+    branches: [library-tests]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  calls:
+    name: ${{ matrix.check }}, part ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        check: ['address,undefined,float-cast-overflow', memory]
+        part: [1, 2, 3, 4]
+    env:
+      SECONDS_EACH: 1200
+      ASAN_OPTIONS: halt_on_error=0:detect_leaks=0:detect_stack_use_after_return=1
+      UBSAN_OPTIONS: print_stacktrace=1
+      MSAN_OPTIONS: halt_on_error=0
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          # Fixes that are proposed for problems that are already known, so that this can find others
+          patch -p1 < codebase-analysis-docs/assets/fuzz_fixes.patch
+          python3 codebase-analysis-docs/assets/fuzz_library.py fuzz.c
+          clang -g -O1 -w -I. -DCHECKED -fsanitize=${{ matrix.check }} -fsanitize-recover=all -fno-omit-frame-pointer fuzz.c UltimateDatetimeDLL/UltimateDatetime.c LocalDatetimeDLL/LocalDatetime.c -lm -lpthread -o fuzz
+      - name: Run
+        run: |
+          part=${{ matrix.part }}
+          for i in 1 2 3 4; do
+            (code=0; ./fuzz $((part * 1000 + i)) $SECONDS_EACH > out$i.txt 2> err$i.txt || code=$?; echo "seed $((part * 1000 + i)): exit $code, $(tail -n 1 out$i.txt)") &
+          done
+          wait
+          echo "== Facts that were not true"
+          cat out*.txt | grep WRONG | sed 's/.*, //' | sort | uniq -c | sort -rn | head -30
+          grep -h WRONG out*.txt | sort -t, -k2 -u | head -30
+          echo "== Undefined operations"
+          grep -h "runtime error" err*.txt | sed -E 's/value [^ ]+/value/; s/0x[0-9a-f]+/address/g; s/index -?[0-9]+/index/' | sort | uniq -c | sort -rn | head -40
+          echo "== Memory errors"
+          grep -hE "^SUMMARY" err*.txt | sort | uniq -c | sort -rn | head -40
+          for text in "ERROR: AddressSanitizer" "WARNING: MemorySanitizer" "TOO SLOW"; do grep -h -m 3 -A 14 "$text" err*.txt | head -90 || true; done
+          ! grep -qE "WRONG" out*.txt && ! grep -qE "runtime error|Sanitizer|TOO SLOW" err*.txt
