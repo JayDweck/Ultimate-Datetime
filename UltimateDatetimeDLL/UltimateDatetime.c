@@ -44,6 +44,49 @@ int power(int base, unsigned int exp) {
  }
 
 // Multiplication of 32 bit integers
+UInt32MultResult uInt32Mult (uint32_t f1, uint32_t f2)
+{
+	// Multiply 2 @ unsigned 32 bit integers, using only 32 bits
+	UInt32MultResult res;
+	uint16_t f1L, f1H, f2L, f2H, bL, bH, cL, cH, dL, dH;
+	uint32_t a, b, c, d, two16th;
+
+	// Begin by dividing the two factors into 16-bit components
+	f1L = Lower16(f1);
+	f1H = Upper16(f1);
+	f2L = Lower16(f2);
+	f2H = Upper16(f2);
+
+	// Result is f1H*f2H*2^32 + (f1L*f2H + f2L*f1H)*2^16 + f1L*f2L
+
+	// Form the partial products
+	a = f1H*f2H;
+	b = f1L*f2H;
+	c = f2L*f1H;
+	d = f1L*f2L;
+
+	// Divide b, c and d into 16-bit components
+	bL = Lower16(b);
+	bH = Upper16(b);
+	cL = Lower16(c);
+	cH = Upper16(c);
+	dL = Lower16(d);
+	dH = Upper16(d);
+
+	// Sum the terms that multiply 2^32
+	res.high = a + bH + cH;
+
+	// Sum the terms that multiply 2^16
+	two16th = bL + cL + dH;
+
+	// The upper 16 bits of two16th contribute to res.high, while
+	//	the lower 16 bits contribute to res.low
+	res.high += Upper16(two16th);
+	res.low = Lower16(two16th) + dL;
+
+	return res;
+}
+
 int isEqualTicks64 (TAITicks64 t1, TAITicks64 t2)
 {
 	return ( (t1.seconds == t2.seconds) && (t1.attoseconds == t2.attoseconds) ? 1 : 0);

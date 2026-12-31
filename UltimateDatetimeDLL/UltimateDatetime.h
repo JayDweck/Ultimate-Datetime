@@ -75,6 +75,13 @@ typedef struct
 
 typedef struct
 {
+	/* Structure to store the result of the multiplication of 2 @ unsigned 32 bit integers */
+	uint32_t low;
+	uint32_t high;
+} UInt32MultResult;
+
+typedef struct
+{
 	/* Double value with precision and uncertainty */
 	double value;
 	double precision; // Smallest significant digit.  Generally will be a power of 10.
@@ -1360,6 +1367,8 @@ DLLExport UncertainDouble divideUncertainDoubles(UncertainDouble u1, UncertainDo
 // Min and max functions
 static inline int max ( int a, int b ) { return a > b ? a : b; }
 static inline int min ( int a, int b ) { return a < b ? a : b; }
+// Multiply 2 32 bit integers and produce a 64 bit integer represented as 2 32 bit integers
+DLLExport UInt32MultResult uInt32Mult (uint32_t f1, uint32_t f2);
 // Integer exponentiation
 DLLExport int power(int base, unsigned int exp);
 
