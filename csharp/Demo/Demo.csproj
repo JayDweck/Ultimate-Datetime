@@ -6,6 +6,8 @@
     <RootNamespace>UltimateDatetimeDemo</RootNamespace>
     <!-- Runs with this version of .NET or any later one, on Windows only -->
     <TargetFramework>net6.0-windows</TargetFramework>
+    <!-- The downloads include a version of .NET that is still supported -->
+    <TargetFramework Condition="'$(DownloadFramework)' != ''">$(DownloadFramework)-windows</TargetFramework>
     <RollForward>Major</RollForward>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
     <PlatformTarget>x64</PlatformTarget>

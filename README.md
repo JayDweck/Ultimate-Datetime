@@ -89,9 +89,11 @@ int main(void)
 }
 ```
 
-## Building
+## Download or build it
 
-**Windows:** open `Ultimate Datetime.sln` in Visual Studio 2022 and build **Release, x64**. For debugging, build **Debug, x64**, which is several times slower.
+The [latest release](https://github.com/JayDweck/Ultimate-Datetime/releases/latest) has the demonstrations for Windows, the built libraries, and packages for Python and R. Or follow [Set it up from the source](MANUAL.md#set-it-up-from-the-source), which starts with `git clone` and finishes with the demonstrations.
+
+**Windows:** run `build.bat test`, or open `Ultimate Datetime.sln` in Visual Studio 2022 and build **Release, x64**. For debugging, build **Debug, x64**, which is several times slower.
 
 The Julia files find the libraries in the project folder, wherever you put it. They use the Release build, unless the Debug build is newer.
 
@@ -132,6 +134,12 @@ print(meet.to_zone("Asia/Kathmandu"))     # 23-Jul-2019 19:45 ± 1 minute Asia/K
 
 For many dates at once, `ultimate_datetime.arrays` works on [whole NumPy arrays](MANUAL.md#numpy-arrays).
 
+## Demonstrations
+
+`python demos/launcher.py` shows clocks around the world, calendars with missing days, leap seconds, uncertain times and a timeline of the universe. Buttons change between C, C++, C#, Python, R and Julia. On Windows, double-click `demos\launcher.bat`. See [demos](demos/README.md).
+
+![The time zones page, with a clock for each city](demos/picture.png)
+
 ## Using it from C++, C# and R
 
 | Language | What to use | How |
@@ -139,8 +147,6 @@ For many dates at once, `ultimate_datetime.arrays` works on [whole NumPy arrays]
 | C++17 | [cpp/ultimate_datetime.hpp](cpp/README.md) | [Chapter 12](MANUAL.md#12-c) |
 | C# and other .NET languages | [csharp/UltimateDatetime](csharp/README.md) | [Chapter 13](MANUAL.md#13-c) |
 | R | [r/](r/README.md): `install.packages("./r", repos = NULL, type = "source")` | [Chapter 16](MANUAL.md#16-r) |
-
-On Windows, `dotnet run --project csharp/Demo -c Release` starts a [demonstration](csharp/README.md#demonstration) with clocks, calendars and a timeline.
 
 In these three and in [Python](MANUAL.md#15-python), `==` means the same value, and the uncertain comparisons are functions, such as `a.can_equal(b)`.
 

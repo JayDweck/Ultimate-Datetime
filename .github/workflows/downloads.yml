@@ -1,0 +1,198 @@
+# Build the downloads.  For a tag such as v1.0.0, also put them in a draft release, which someone must then publish.
+# See packaging/README.md.
+name: Downloads
+
+on:
+  push:
+    tags: ['v*']
+    branches: ['**']
+    paths: ['packaging/**', 'demos/**', '.github/workflows/downloads.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: 1
+
+jobs:
+  libraries:
+    name: Libraries, ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The older versions of Linux are so that the libraries work on them too
+          - { platform: Windows-x64, os: windows-2022 }
+          - { platform: Linux-x64, os: ubuntu-22.04 }
+          - { platform: Linux-ARM64, os: ubuntu-22.04-arm }
+          - { platform: macOS-Apple-silicon, os: macos-26 }
+          - { platform: macOS-Intel, os: macos-26-intel }
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Build, and run the C tests (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: build.bat test
+      - name: Build, and run the C tests (Linux and macOS)
+        if: runner.os != 'Windows'
+        run: sh build.sh test
+      - run: python packaging/make_downloads.py libraries ${{ matrix.platform }}
+      - name: Build a C and a C++ program with the download
+        shell: bash
+        run: python packaging/test_libraries.py build/downloads/Ultimate-Datetime-*-libraries-*.* c cpp
+      - uses: actions/upload-artifact@v7
+        with:
+          name: libraries-${{ matrix.platform }}
+          path: |
+            build/downloads/*.zip
+            build/downloads/*.tar.gz
+          if-no-files-found: error
+
+  demonstrations:
+    name: Demonstrations for Windows
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        shell: cmd
+        run: |
+          call build.bat || exit /b 1
+          call demos\build.bat || exit /b 1
+          dotnet publish demos/csharp -c Release -r win-x64 --self-contained -p:DownloadFramework=net10.0 -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o build/publish/csharp || exit /b 1
+          dotnet publish csharp/Demo -c Release -r win-x64 --self-contained -p:DownloadFramework=net10.0 -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o build/publish/wpf || exit /b 1
+      - run: python packaging/make_downloads.py demonstrations
+      - name: Test the download, in another folder
+        shell: bash
+        env:
+          DEMO_BROWSER: required
+        run: |
+          mkdir "$RUNNER_TEMP/a folder"
+          python -m zipfile -e build/downloads/Ultimate-Datetime-*-demonstrations-*.zip "$RUNNER_TEMP/a folder"
+          cd "$RUNNER_TEMP/a folder"/*/
+          cp "$GITHUB_WORKSPACE/demos/test_demos.py" demos
+          ls -l demos/csharp x64/Release build/demos/Release
+          python demos/test_demos.py c cpp csharp python
+          mkdir pictures
+          demos/wpf/UltimateDatetimeDemo.exe --pictures pictures || { cat pictures/error.txt; exit 1; }
+          echo "$(ls pictures | wc -l) files from the WPF program"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demonstrations
+          path: build/downloads/*.zip
+          if-no-files-found: error
+
+  python:
+    name: Python packages, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04, ubuntu-24.04-arm, macos-26, macos-26-intel]
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+      CIBW_ARCHS: auto64
+      CIBW_SKIP: '*-musllinux* cp3*t-*'
+      # On Linux, this is in the container that makes the package work on older systems
+      CIBW_BEFORE_ALL_LINUX: sh build.sh
+      CIBW_BEFORE_ALL_MACOS: sh build.sh
+      CIBW_BEFORE_ALL_WINDOWS: build.bat
+      CIBW_TEST_REQUIRES: tzdata
+      CIBW_TEST_COMMAND: python {project}/python/tests/test_ultimate_datetime.py
+      # The tests stop if the compiled extension is missing
+      CIBW_TEST_ENVIRONMENT: ULTIMATE_DATETIME_IMPLEMENTATION=compiled
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python -m pip install cibuildwheel
+      - run: python -m cibuildwheel python --output-dir build/downloads
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python-${{ matrix.os }}
+          path: build/downloads/*.whl
+          if-no-files-found: error
+
+  r:
+    name: R package
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+      - run: python packaging/make_downloads.py r
+      - name: Build for Windows from the source download, and test it
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/rlib" build/r
+          export R_LIBS="$RUNNER_TEMP/rlib"
+          cd build/r
+          R CMD INSTALL --build --library="$R_LIBS" ../downloads/ultimatedatetime_*.tar.gz
+          mv ultimatedatetime_*.zip ../downloads
+          cd "$GITHUB_WORKSPACE/r/tests"
+          Rscript test.R
+      - uses: actions/upload-artifact@v7
+        with:
+          name: r
+          path: |
+            build/downloads/*.zip
+            build/downloads/*.tar.gz
+          if-no-files-found: error
+
+  manual:
+    name: Manual, to print
+    runs-on: windows-2022 # It has the fonts, and Edge
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python -m pip install markdown-it-py pypdf
+      - run: python packaging/make_manual.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: manual
+          path: build/downloads/*.pdf
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [libraries, demonstrations, python, r, manual]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the version, and that the tests passed on this commit
+        run: |
+          grep -qx "version = \"${GITHUB_REF_NAME#v}\"" python/pyproject.toml || { echo "The version in python/pyproject.toml is not ${GITHUB_REF_NAME#v}"; exit 1; }
+          gh run list --workflow test.yml --commit "$GITHUB_SHA" --json conclusion --jq '.[].conclusion' | grep -qx success || { echo "The tests have not passed on this commit"; exit 1; }
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - name: Create the draft
+        run: |
+          (cd files && sha256sum * > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" files/* --draft --title "Ultimate Datetime ${GITHUB_REF_NAME#v}" --notes-file packaging/release_notes.md --verify-tag

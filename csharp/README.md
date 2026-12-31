@@ -11,7 +11,7 @@ Console.WriteLine(meet.ToZone("Asia/Kathmandu")); // 23-Jul-2019 19:45 ± 1 minu
 
 ## Demonstration
 
-`Demo` is a Windows program that shows what the library can do. It has a guided tour, and pages for time zones, arithmetic, uncertainty, calendars, leap seconds and a timeline from the oldest stars to the year 100 billion.
+`Demo` is a Windows program that uses WPF, and shows what the library can do. There is also one that runs anywhere, and shares its pages with the other languages: see [demos](../demos/README.md). It has a guided tour, and pages for time zones, arithmetic, uncertainty, calendars, leap seconds and a timeline from the oldest stars to the year 100 billion.
 
 ```sh
 dotnet run --project csharp/Demo -c Release

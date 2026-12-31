@@ -24,7 +24,7 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="$(NativeFolder)*UltimateDatetimeDLL.dll;$(NativeFolder)*LocalDatetimeDLL.dll;$(NativeFolder)lib*DatetimeDLL.so;$(NativeFolder)lib*DatetimeDLL.dylib"
-          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="false" />
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" Pack="false" />
   </ItemGroup>
   <Target Name="CheckNativeLibraries" BeforeTargets="Build">
     <ItemGroup>

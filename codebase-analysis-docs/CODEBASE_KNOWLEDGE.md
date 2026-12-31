@@ -435,6 +435,18 @@ Checked with random values from the Big Bang to the year 87 billion on 6 calenda
 
 All follow the design of the Python package.
 
+`packaging` makes the downloads for a release: see its README. On Windows, the libraries include the part of the C runtime that is not in Windows itself, but share the rest (`ucrt`) with the program, since `outputTimeZonePeriods` is given a `FILE *`.
+
+`demos` has demonstrations in C, C++, C#, Python, R and Julia, which share the pages in `demos/web`. Each program is a small web server that only answers this computer. It calculates every date with its own library, and returns JSON. The names of the questions are in `ANSWERS` in `python_demo.py`, and are the same in each. None needs a package beyond the library.
+
+- `demos/test_demos.py` asks every language the same random questions, compares the answers, then opens each page in a browser and presses its buttons. A change to an answer must be made in all six.
+- The words of the tour are in `web/text.json`, and the code for each step is in each program, in the same order.
+- `launcher.py` shows them all in one window. It starts each program when its language is first chosen, builds those in C, C++ and C# if their source has changed, and passes on the questions.
+- `server.h` is the web server for C and C++. They include the C++ runtime, since a first version that read files with `std::ifstream` crashed on the Windows computers of GitHub, probably because an older runtime was installed there.
+- The Python one imports the package twice, compiled and `ctypes`, as separate modules.
+- R uses the web server of its help pages, `tools:::.httpd.handlers.env`, since its own sockets would listen to other computers.
+- The page tells the program when it closes, and the program then stops after 3 seconds.
+
 `csharp/Demo` is a WPF program for Windows. `UltimateDatetimeDemo.exe --pictures FOLDER` presses every button and saves a picture of each result, without showing a window; GitHub runs this. In `Tour.cs`, the compiler supplies the text of each step's code, so the text always matches what runs.
 
 | Language | Files | Structures | Tests |
