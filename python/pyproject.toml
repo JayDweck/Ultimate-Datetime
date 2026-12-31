@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ultimate-datetime"
-version = "1.0.2"
+version = "1.1.0"
 description = "Dates and times from the Big Bang to the year 100 billion, with uncertainty, leap seconds, time zones and historical calendars"
 readme = "README.md"
 requires-python = ">=3.9"

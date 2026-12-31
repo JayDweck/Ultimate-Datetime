@@ -1,14 +1,19 @@
 Dates and times from the Big Bang to the year 100 billion, to a resolution of one attosecond, with precision, uncertainty, leap seconds, time zones and historical calendars.
 
-## New in 1.0.2
+## New in 1.1.0
 
-This version corrects two wrong answers. They came from comparing the library with independent sources, such as the IANA time zone compiler, the leap second tables of the US Naval Observatory, and Java's calendars. The time zones, leap seconds and calendars agreed.
+**You can now store these dates and times in PostgreSQL.** The new extension, for PostgreSQL 16 or later, has types for:
 
-- **The last weekday of a month, on or after a day.** The rule ignored the earliest day. The last Tuesday of March 2019, from the 29th on, gave the 26th. There is no such day, so it is now an error. Rules for the last week without an earliest day were not affected.
-- **An uncertain number smaller than its precision** always became 0. It is now rounded to the nearest. (891 ± 1) - (800 ± 200) gave 0 ± 200, and now gives 100 ± 200.
-- **The manual** says that the uncertainty of a quotient is an estimate, if the relative uncertainties are large.
+- **Exact times**, in 16 bytes, with leap seconds and attoseconds, for time series.
+- **Times with an uncertainty**, in UTC or in a time zone, such as `2019-07-23 10:00 America/New_York +/- 5 minutes`.
+- **Numbers with an uncertainty**, such as `9.81 +/- 0.05`, with arithmetic, sums and averages.
+- **Exact lengths of time, and periods.**
 
-If you use 1.0.0, please also read [what 1.0.1 corrected](https://github.com/JayDweck/Ultimate-Datetime/releases/tag/v1.0.1).
+They can be sorted, indexed, and grouped by hour, day or any interval. Searches can find every time that *could* be in a period. For Windows, there is a download that is ready to install. [Chapter 17 of the manual](https://github.com/JayDweck/Ultimate-Datetime/blob/master/MANUAL.md#17-postgresql) explains it.
+
+The libraries for C, C++, C#, Julia, Python and R are the same as in 1.0.2.
+
+If you use an earlier version, please also read what [1.0.2](https://github.com/JayDweck/Ultimate-Datetime/releases/tag/v1.0.2) and [1.0.1](https://github.com/JayDweck/Ultimate-Datetime/releases/tag/v1.0.1) corrected.
 
 ## Downloads
 
@@ -17,6 +22,7 @@ If you use 1.0.0, please also read [what 1.0.1 corrected](https://github.com/Jay
 | **To see what it does, on Windows** | `...-demonstrations-Windows-x64.zip`. Extract the whole folder, then read `READ ME FIRST.txt`. |
 | The manual, to print | `...-manual.pdf` |
 | C, C++, C# or Julia | `...-libraries-...` for your system |
+| PostgreSQL 16, 17 or 18 on Windows | `...-PostgreSQL-Windows-x64.zip`. Extract it, then read `READ ME FIRST.txt`. On other systems, [build it from the source](https://github.com/JayDweck/Ultimate-Datetime/blob/master/MANUAL.md#17-postgresql). |
 | Python 3.9 or later | The `.whl` file for your version of Python and your system. `cp313` is Python 3.13. Then `python -m pip install` and the name of the file. |
 | R 4.6 on Windows | `ultimatedatetime_....zip`, then `install.packages("the file", repos = NULL)` |
 | R on another system or version | `ultimatedatetime_....tar.gz`, then `install.packages("the file", repos = NULL, type = "source")` |

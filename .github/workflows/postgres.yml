@@ -3,7 +3,7 @@ name: PostgreSQL
 
 on:
   push:
-    paths: ['postgres/**', 'UltimateDatetimeDLL/**', '.github/workflows/postgres.yml']
+    paths: ['postgres/**', 'UltimateDatetimeDLL/**', 'LocalDatetimeDLL/**', 'MANUAL.md', '.github/workflows/postgres.yml']
   workflow_dispatch:
 
 permissions:
@@ -44,6 +44,9 @@ jobs:
           make installcheck PG_CONFIG=$PG_CONFIG || { cat regression.diffs; exit 1; }
           cd .. && sh build.sh && python -m pip install ./python
           python postgres/check_random.py 30000 1 -d postgres
+          python -m pip install tzdata
+          python postgres/check_uncertain.py 15000 1 -d postgres
+          python codebase-analysis-docs/assets/check_manual.py PostgreSQL
 
   macos:
     name: macOS, PostgreSQL 18

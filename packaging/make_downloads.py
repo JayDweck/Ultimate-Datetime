@@ -2,6 +2,7 @@
 
     python packaging/make_downloads.py libraries PLATFORM    Build the libraries first
     python packaging/make_downloads.py demonstrations        Windows only.  See downloads.yml for what to build first.
+    python packaging/make_downloads.py postgres              Windows only.  Run get_postgres.py first.
     python packaging/make_downloads.py r                     The R package with its C source
 
 The results go into build/downloads.  Folders have the same names as in the project, so that what the manual says about the
@@ -127,6 +128,42 @@ https://github.com/JayDweck/Ultimate-Datetime
     compress(folder, True)
 
 
+def postgres():
+    """The extension for each version of PostgreSQL, which must be built separately"""
+    folder = new_folder("Ultimate-Datetime-%s-PostgreSQL-Windows-x64" % VERSION)
+    servers = sorted((PROJECT / "build" / "postgresql").iterdir())
+    versions = [server.name for server in servers if server.is_dir()]
+    assert versions == ["16", "17", "18"], versions
+    for version in versions:
+        library = PROJECT / "build" / "postgres" / "ultimate_datetime.dll"
+        if library.is_file():
+            library.unlink()
+        subprocess.run([str(PROJECT / "postgres" / "build.bat"), str(PROJECT / "build" / "postgresql" / version)], check=True)
+        (folder / version).mkdir()
+        shutil.copy2(str(library), str(folder / version))
+    (folder / "extension").mkdir()
+    for name in tracked("postgres/*.control", "postgres/ultimate_datetime--*.sql"):
+        shutil.copy2(str(PROJECT / name), str(folder / "extension"))
+    copy(folder, ["LICENSE.md", "MANUAL.md"])
+    shutil.copy2(str(PROJECT / "postgres" / "install.bat"), str(folder))
+    write(folder / "READ ME FIRST.txt", """Ultimate Datetime %s: PostgreSQL extension for Windows
+
+This is for PostgreSQL 16, 17 and 18, for 64-bit Windows.
+
+1. Extract this whole folder.  Do not run the program from inside the zip file.
+2. Right-click install.bat, and select "Run as administrator".  It finds PostgreSQL in C:\\Program Files\\PostgreSQL.
+   For another place, use a command prompt:  install.bat "D:\\PostgreSQL\\18"
+3. In each database that needs it, run as a superuser:  CREATE EXTENSION ultimate_datetime;
+
+Windows may say that it protected your PC, since this is not signed.  Select "More info", then "Run anyway".
+
+How to use it is in chapter 17 of MANUAL.md, and Appendix H lists everything.
+
+https://github.com/JayDweck/Ultimate-Datetime
+""" % VERSION)
+    compress(folder, True)
+
+
 def r_source():
     """R compiles the C library from the project folder, so put a copy of it in the package"""
     folder = new_folder("ultimatedatetime")
@@ -153,6 +190,8 @@ if __name__ == "__main__":
         libraries(sys.argv[2])
     elif sys.argv[1:] == ["demonstrations"]:
         demonstrations()
+    elif sys.argv[1:] == ["postgres"]:
+        postgres()
     elif sys.argv[1:] == ["r"]:
         r_source()
     else:

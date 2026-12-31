@@ -2,15 +2,16 @@
 language lists every public function, and that the links work.
 
     python check_manual.py                     Check everything
-    python check_manual.py C Python            Check some languages: C, C++, C#, Julia, Python or R
+    python check_manual.py C Python            Check some languages: C, C++, C#, Julia, Python, R or PostgreSQL
     python check_manual.py --update [...]      Put what the examples print in the manual
 
 Build the C libraries first, and install the R package.  This needs Python 3.9 or later with NumPy, a C and a C++ compiler (gcc, or
-set CC and CXX), dotnet, julia and Rscript.
+set CC and CXX), dotnet, julia and Rscript.  PostgreSQL is only checked if you name it, since it needs a server with the extension:
+psql, or the program in PSQL, must connect without arguments.
 
 The examples are in the chapter for each language:
-- C, C++ and C#: a block that is followed by "Output:" and a text block.  Each C block is separate, but a C++ or C#
-  block can use variables from the ones before.  A C block with a main function is a whole program.
+- C, C++, C# and PostgreSQL: a block that is followed by "Output:" and a text block.  Each C block is separate, but a C++ or C#
+  block can use variables from the ones before, and a PostgreSQL block the tables.  A C block with a main function is a whole program.
 - Julia, Python and R: lines that begin with a prompt, followed by what they print."""
 import contextlib
 import io
@@ -29,7 +30,7 @@ MARK = "@@next example@@"
 WINDOWS = sys.platform == "win32"
 LIBRARIES = ROOT / "x64" / "Release" if WINDOWS else ROOT / "build"
 PROMPTS = {"Julia": "julia> ", "Python": ">>> ", "R": "> "}
-BLOCKS = {"C": "c", "C++": "cpp", "C#": "csharp", "Julia": "julia", "Python": "python", "R": "r"}
+BLOCKS = {"PostgreSQL": "sql", "C": "c", "C++": "cpp", "C#": "csharp", "Julia": "julia", "Python": "python", "R": "r"}
 
 
 def run(command, **options):
@@ -167,7 +168,20 @@ def run_r(lines, folder):
     return (folder / "output.txt").read_bytes().decode("utf-8").split(MARK + "\n")[:-1]
 
 
-RUNNERS = {"C": run_c, "C++": run_cpp, "C#": run_csharp, "Julia": run_julia, "Python": run_python, "R": run_r}
+def run_postgres(examples, folder):
+    psql, name = os.environ.get("PSQL", "psql"), "ultimate_datetime_manual"
+    run([psql, "-X", "-q", "-d", "postgres", "-c", "DROP DATABASE IF EXISTS " + name, "-c", "CREATE DATABASE %s ENCODING 'UTF8' TEMPLATE template0" % name])
+    source = "\\set VERBOSITY terse\nSET timezone = 'UTC';\nCREATE EXTENSION ultimate_datetime;\n" + "".join("%s\\echo '%s'\n" % (example, MARK) for example in examples)
+    try:
+        text = run([psql, "-X", "-q", "-d", name], input=source.encode("utf-8"), env=dict(os.environ, PGCLIENTENCODING="UTF8"))
+    finally:
+        run([psql, "-X", "-q", "-d", "postgres", "-c", "DROP DATABASE " + name])
+    # psql puts spaces at the end of headings, and an empty line after each table
+    lines = re.sub(r" +$", "", text, flags=re.M)
+    return [part.strip("\n") + "\n" for part in lines.split(MARK + "\n")[:-1]]
+
+
+RUNNERS = {"PostgreSQL": run_postgres, "C": run_c, "C++": run_cpp, "C#": run_csharp, "Julia": run_julia, "Python": run_python, "R": run_r}
 
 
 def section(text, heading):
@@ -240,6 +254,12 @@ def public_names(language):
                 if isinstance(value, type) and (hasattr(value, "_struct") or hasattr(value, "_dtype")):
                     names |= {member for member in dir(value) if not member.startswith("_")}
         return names
+    if language == "PostgreSQL":
+        # The types, aggregates and functions that nothing else in the file uses, such as an operator, a cast or a type
+        code = re.sub(r"'[^']*'|--.*", "", read("postgres", "ultimate_datetime--1.0.sql"))
+        names = set(re.findall(r"CREATE (?:TYPE|AGGREGATE) (\w+)", code))
+        functions = re.findall(r"CREATE FUNCTION (\w+)\(", code)
+        return names | {name for name in functions if len(re.findall(r"\b%s\b" % name, code)) == functions.count(name)}
     return set(re.findall(r"export\((\w+)\)", read("r", "NAMESPACE")))
 
 
@@ -271,7 +291,7 @@ def check_links(text):
 
 def main():
     update = "--update" in sys.argv
-    languages = [name for name in sys.argv[1:] if name != "--update"] or list(RUNNERS)
+    languages = [name for name in sys.argv[1:] if name != "--update"] or [name for name in RUNNERS if name != "PostgreSQL"]
     original = MANUAL.read_bytes().decode("utf-8")
     text, wrong = original.replace("\r\n", "\n"), 0
     for language in languages:
