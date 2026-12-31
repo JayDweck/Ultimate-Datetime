@@ -11,7 +11,7 @@
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <RootNamespace>UltimateDatetime</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Description>Dates and times from the Big Bang to the year 100 billion, with uncertainty, leap seconds, time zones and historical calendars</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/JayDweck/Ultimate-Datetime</RepositoryUrl>
