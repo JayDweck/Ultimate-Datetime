@@ -808,6 +808,7 @@ PASSED A LocalDatetime after the last leap second requires a future adjustment
 PASSED A number that is too large is infinite
 PASSED A number that is too small is 0, with an uncertainty
 PASSED A calendar that is extended by a day from the end of February
+PASSED The day of the year of a date that does not exist
 PASSED A day of the year after the end of time
 PASSED There is no text for an error code of 0
 PASSED Multiply 32 bit integers

@@ -407,6 +407,7 @@ static void regressionChecks(FILE *ofp)
 
 	// Faults that need unusual arguments
 	reportCheck(ofp, numLeapDays(0, 1700, 1017000228) == 1 && lastJulianDate(1017000228).dayOfMonth == 29 && lastJulianDate(1019230228).month == 3, "A calendar that is extended by a day from the end of February");
+	reportCheck(ofp, monthDayToDayOfYear(13, 1, 0) == 0 && monthDayToDayOfYear(255, 255, 1) == 0 && monthDayToDayOfYear(12, 31, 1) == 366, "The day of the year of a date that does not exist");
 	reportCheck(ofp, createDateCoordsFromDayOfYear(100, 0, 1, 0).dateInit == 0 && createDateCoordsFromDayOfYear(100, 0, 180, 0).dateInit != 0, "A day of the year after the end of time");
 	{
 		char text[800];
