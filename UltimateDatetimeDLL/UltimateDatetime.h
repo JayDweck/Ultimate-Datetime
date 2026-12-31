@@ -75,13 +75,6 @@ typedef struct
 
 typedef struct
 {
-	/* Structure to store the result of the multiplication of 2 @ unsigned 32 bit integers */
-	uint32_t low;
-	uint32_t high;
-} UInt32MultResult;
-
-typedef struct
-{
 	/* Double value with precision and uncertainty */
 	double value;
 	double precision; // Smallest significant digit.  Generally will be a power of 10.
@@ -1166,6 +1159,8 @@ DLLExport uint16_t checkCalCoordsElements(int8_t gigayear, int32_t year, uint8_t
 DLLExport int isSkipped(uint32_t year, uint8_t month, uint8_t dayOfMonth, uint32_t calendar);
 
 // Check the validity of Date coordinates
+// Determine whether a calendar is 0, 1, 2 or the last Julian date of a country
+DLLExport int isValidCalendar(uint32_t calendar);
 DLLExport uint16_t checkDateCoordsElements(int8_t gigayear, int32_t year, uint8_t month,
 	uint8_t dayOfMonth, uint32_t calendar);
 
@@ -1206,8 +1201,6 @@ DLLExport int isValidUncertainty(int8_t uncertainty, int8_t precision, int8_t is
 DLLExport int8_t adjustZeroUncertainty(int8_t uncertainty, int8_t precision, int8_t isRelDatetime);
 
 // Adjust a precision / uncertainty pair so the uncertainty falls within the allowed range
-DLLExport PrecisionUncertainty adjustPrecisionUncertainty(int8_t precision, int uncertainty,
-	int8_t isRelDatetime);
 
 // Calculate the absolute value of uncertainty in seconds
 DLLExport double secondsUncertainty(int8_t uncertainty, int8_t precision, int8_t isRelDatetime);
@@ -1367,8 +1360,6 @@ DLLExport UncertainDouble divideUncertainDoubles(UncertainDouble u1, UncertainDo
 // Min and max functions
 static inline int max ( int a, int b ) { return a > b ? a : b; }
 static inline int min ( int a, int b ) { return a < b ? a : b; }
-// Multiply 2 32 bit integers and produce a 64 bit integer represented as 2 32 bit integers
-DLLExport UInt32MultResult uInt32Mult (uint32_t f1, uint32_t f2);
 // Integer exponentiation
 DLLExport int power(int base, unsigned int exp);
 

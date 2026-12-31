@@ -371,6 +371,49 @@ class TestSaving(unittest.TestCase):
         self.assertEqual(values[1].adjust(), values[1])
 
 
+class TestFarFutureAndLimits(unittest.TestCase):
+    def test_uncertainty_of_a_calendar_length(self):
+        for start in (UTCDatetime(2019, 7, 23, 10), LocalDatetime(2019, 7, 23, 10, zone=NEW_YORK)):
+            for precision, uncertainty in ((3, 1), (4, 1), (4, 7), (5, 1), (6, 2), (9, 3)):
+                total = start + RelCalCoords(years=1, precision=precision, uncertainty=uncertainty)
+                self.assertEqual((total.precision, total.uncertainty), (precision, uncertainty))
+            self.assertRaises(DatetimeError, lambda: UTCDatetime(2019, precision=15, uncertainty=9) + RelCalCoords(precision=15, uncertainty=9))
+            self.assertRaises(DatetimeError, lambda: LocalDatetime(2019, zone=NEW_YORK, precision=15, uncertainty=9) + RelCalCoords(precision=15, uncertainty=9))
+
+    def test_after_the_first_billion_years(self):
+        self.assertRaises(DatetimeError, DateCoords, 1000000100, 2, 29)
+        self.assertEqual(DateCoords(1000000100, 2, 28).day_of_week, Weekday.SUNDAY)
+        self.assertEqual(DateCoords(1000000100, 3, 1).day_of_week, Weekday.MONDAY)
+        for year in (1000000100, 2000001935, 7000001500, 98000000000):
+            for month, day in ((1, 1), (3, 1), (12, 31)):
+                date = DateCoords(year, month, day)
+                julian = date.to_julian()
+                self.assertEqual(date, julian)
+                self.assertEqual(julian.to_gregorian(), date)
+                self.assertEqual(julian.day_of_week, date.day_of_week)
+                self.assertTrue(str(julian).endswith("Julian"))
+
+    def test_invalid_values(self):
+        for precision in (51, 17, 98):
+            self.assertRaises(DatetimeError, TAIRelDatetime.from_seconds, 1.5, precision=precision)
+            self.assertRaises(DatetimeError, TAIRelDatetime.from_days, 1.5, precision=precision)
+        for calendar in (3, 19588218, 19230229, 17520900, 41000301):
+            self.assertRaises(DatetimeError, DateCoords, 1958, 12, 26, calendar=calendar)
+            self.assertRaises(DatetimeError, DateCoords(1958, 12, 26).to_calendar, calendar)
+        self.assertRaises(DatetimeError, UTCDatetime, -13826151188, 12, 24, 20)
+        self.assertRaises(DatetimeError, UTCDatetime, 100000000000)
+
+    def test_numbers_beyond_a_double(self):
+        for seconds in (1e-120, 1e-137, 1e-200, 1e-300):
+            self.assertEqual(TAIRelDatetime.from_seconds(seconds).uncertainty_seconds(), 5e-19)
+        self.assertRaises(DatetimeError, TAIRelDatetime.from_seconds, float("nan"))
+        self.assertRaises(DatetimeError, TAIRelDatetime.from_seconds, float("inf"))
+        large, small = UncertainFloat(1e200), UncertainFloat(1e-200)
+        self.assertEqual(str(large * large), "Infinity")
+        self.assertEqual((small * small).value, 0)
+        self.assertGreater((small * small).uncertainty, 0)
+
+
 class TestThreads(unittest.TestCase):
     def test_threads(self):
         def result(i):

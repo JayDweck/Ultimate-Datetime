@@ -4,7 +4,7 @@ name: Random calls
 
 on:
   push:
-    branches: [library-tests]
+    paths: ['UltimateDatetimeDLL/**', 'LocalDatetimeDLL/**', codebase-analysis-docs/assets/fuzz_library.py, .github/workflows/fuzz.yml]
   workflow_dispatch:
 
 permissions:
@@ -30,8 +30,6 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build
         run: |
-          # Fixes that are proposed for problems that are already known, so that this can find others
-          patch -p1 < codebase-analysis-docs/assets/fuzz_fixes.patch
           python3 codebase-analysis-docs/assets/fuzz_library.py fuzz.c
           clang -g -O1 -w -I. -DCHECKED -DVALID_ONLY=${{ matrix.values == 'valid' && 1 || 0 }} -fsanitize=${{ matrix.check }} -fsanitize-recover=all -fno-omit-frame-pointer fuzz.c UltimateDatetimeDLL/UltimateDatetime.c LocalDatetimeDLL/LocalDatetime.c -lm -lpthread -o fuzz
       - name: Run

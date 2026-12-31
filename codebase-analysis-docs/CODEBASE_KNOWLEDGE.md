@@ -469,7 +469,7 @@ The "Memory checks" job on GitHub builds the libraries and the Python extension 
 - A new leap second means updating `numLeapSeconds`, `UTCLeapDates` and `leapTicks` together.
 - Changing a C struct means changing the matching Julia `struct`, and those in `python/ultimate_datetime/_native.py`, `cpp/ultimate_datetime.hpp` and `csharp/UltimateDatetime/Native.cs`.
 - New zone data may exceed `maxTimeZonePeriods` (127), and may use syntax the generator does not support; it stops with an error for the cases known.
-- Dormant: `alignmentInstant` is 3,000 days too late but unused. `adjustPrecisionUncertainty` drops a sign but is never called; the patch fixes it.
+- Dormant: `alignmentInstant` is 3,000 days too late but unused.
 
 ## 8. Recommended order
 

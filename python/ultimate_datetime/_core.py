@@ -716,7 +716,7 @@ def _check_gregorian(date):
 
 def _checked_calendar(calendar):
     value = _calendar(calendar)
-    if not (value <= 2 or 15821004 <= value <= 41000228):
+    if not _udt.isValidCalendar(value):
         _raise(ErrorCode.CALENDAR)
     return value
 

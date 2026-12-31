@@ -2,6 +2,7 @@
 #include "../LocalDatetimeDLL/LocalDatetime.h"
 #include "private.h"
 #include <time.h>
+#include <math.h>
 static void reportCheck(FILE *ofp, int passed, const char *description)
 {
 	fprintf(ofp, "\n%s %s", (passed ? "PASSED" : "FAILED"), description);
@@ -335,6 +336,74 @@ static void regressionChecks(FILE *ofp)
 		cc.time.hour == 0 && cc.time.minute == 30, "Offsetting a CalCoords carries into the next year");
 	cc = offsetCalCoords(createCalCoords(0, 2018, 12, 31, 23, 30, 0, 0, 0, 0), createUTCOffset(0, 0, 1, 0, 0, 0, "sp1"));
 	reportCheck(ofp, cc.ccInit != 0, "A period jump offset cannot be applied to a CalCoords");
+
+	// The uncertainty of a time plus a RelCalCoords
+	rcc = createRelCalCoords(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 4, 1, 0);
+	r = addRelCalToUTCDatetime(createUTCDatetime(0, 2019, 7, 23, 10, 0, 0, 0, 0, 99, 0, 0, 1), rcc, 1);
+	ldt = addRelCalToLocalDatetime(createLocalDatetime(0, 2019, 7, 23, 10, 0, 0, 0, 0, 99, 0, 0, "Europe/Rome", 2, 0, 1), rcc, 1);
+	reportCheck(ofp, r.precision == 4 && r.uncertainty == 1 && ldt.precision == 4 && ldt.uncertainty == 1, "A time plus 1 month +/- 1 month is +/- 1 month");
+	r = addRelCalToUTCDatetime(createUTCDatetime(0, 2019, 7, 23, 10, 0, 0, 0, 0, 5, 2, 0, 1), createRelCalCoords(0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 5, 3, 0), 1);
+	reportCheck(ofp, r.precision == 5 && r.uncertainty == 5, "+/- 2 years and +/- 3 years is +/- 5 years");
+	rcc = createRelCalCoords(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 15, 9, 0);
+	ldt = addRelCalToLocalDatetime(createLocalDatetime(0, 2019, 7, 23, 10, 0, 0, 0, 0, 15, 9, 0, "Europe/Rome", 2, 0, 1), rcc, 1);
+	reportCheck(ofp, ldt.ldtInit != 0, "A LocalDatetime cannot be more uncertain than 90 gigayears");
+
+	// Years after the first billion
+	{
+		static const int years[] = { 96, 100, 400, 900, 1500, 1700, 2000, 2100 };
+		int i, leap, leapDays = 0, weekdays = 0, conversions = 0;
+		DateCoords julian;
+		for (i = 0; i < 8; i++)
+		{
+			leap = (years[i] % 100 != 0 || years[i] % 400 == 0);
+			leapDays += ((createDateCoords(1, years[i], 2, 29, 0).dateInit == 0) == leap && (createUTCDatetime(1, years[i], 2, 29, 0, 0, 0, 0, 0, 99, 0, 0, 1).taiInit == 0) == leap);
+			d = createDateCoords(1, years[i], 3, 1, 0);
+			weekdays += (dayOfTheWeek(d) == (dayOfTheWeek(createDateCoords(1, years[i], 2, 28, 0)) + 1 + leap) % 7);
+			julian = convertToJulian(d);
+			conversions += (julian.dateInit == 0 && dayOfTheWeek(julian) == dayOfTheWeek(d) && isEqualDateCoords(convertToCalendar(julian, 0), d));
+		}
+		reportCheck(ofp, leapDays == 8, "Leap years after the first billion years");
+		reportCheck(ofp, weekdays == 8, "1 March follows the last day of February after the first billion years");
+		reportCheck(ofp, conversions == 8, "Dates after the first billion years are converted to Julian and back");
+	}
+	d = convertToJulian(createDateCoords(2, 1935, 7, 23, 0));
+	reportCheck(ofp, d.dateInit == 0 && d.year >= 0 && d.year < 1000000000 && isEqualDateCoords(d, createDateCoords(d.gigayear, d.year, d.month, d.dayOfMonth, 1)), "The year of a Julian date is less than a billion");
+	d = convertToJulian(createDateCoords(50, 500000000, 7, 23, 0));
+	reportCheck(ofp, strstr(asStringDateCoords(d, string), "Julian") != NULL, "A Julian date after the first billion years is marked as Julian");
+
+	// Values that are not valid
+	reportCheck(ofp, createTAIRelDatetimeFromSecondFrac(1.5, 51, 0).relInit != 0 && createTAIRelDatetimeFromDayFrac(1.5, 17, 0).relInit != 0 &&
+		createUTCDatetimeFromDayFrac(0, 2019, 1, 1, 0.5, 51, 0, 0, 1).taiInit != 0, "A precision that does not exist");
+	reportCheck(ofp, createTAIRelDatetimeFromSecondFrac(1e-137, 99, 0).relInit == 0 && createTAIRelDatetimeFromSecondFrac(1e-200, 99, 0).precision == -18, "Very small lengths");
+	reportCheck(ofp, createTAIRelDatetimeFromSecondFrac(NAN, 99, 0).relInit != 0 && createTAIRelDatetimeFromDayFrac(INFINITY, 99, 0).relInit != 0 &&
+		createUTCDatetimeFromSecondFrac(0, 2019, 1, 1, 0, 0, NAN, 0, 0, 0, 1).taiInit != 0, "A length that is not a number");
+	{
+		static const uint32_t calendars[] = { 0, 1, 2, 15821004, 17520902, 19240229, 41000228, 3, 15821003, 19230229, 19588218, 17520900, 17520631, 41000301, 1000000001 };
+		int i, correct = 0;
+		cc = createCalCoords(0, 1958, 12, 26, 10, 0, 0, 0, 0, 0);
+		for (i = 0; i < 15; i++) correct += (isValidCalendar(calendars[i]) == (i < 7) && (createDateCoords(0, 2019, 7, 23, calendars[i]).dateInit == 0) == (i < 7) &&
+			(convertCalToCalendar(cc, calendars[i]).ccInit == 0) == (i < 7) && (createLocalCalCoordsDTFromUTCDatetime(createUTCDatetime(0, 1958, 12, 26, 10, 0, 0, 0, 0,
+			99, 0, 0, 1), "Europe/Rome", 2, calendars[i], 1).lccInit == 0) == (i < 7));
+		reportCheck(ofp, correct == 15, "Calendars that do not exist");
+	}
+	d = createDateCoordsFromWeekdayRule(0, 3901, 2, 1, 1, 2, 39010131);
+	reportCheck(ofp, d.dateInit != 0, "A weekday rule in a month that a calendar change skips");
+	reportCheck(ofp, createUTCDatetime(-13, -826151188, 12, 24, 20, 0, 0, 0, 0, 99, 0, 0, 1).taiInit != 0 && createUTCDatetime(100, 0, 1, 1, 0, 0, 0, 0, 0, 99, 0, 0, 1).taiInit != 0 &&
+		createUTCDatetime(99, 999999999, 12, 31, 23, 59, 59, 999999999, 999999999, 99, 0, 0, 1).taiInit == 0 &&
+		createLocalDatetime(100, 0, 1, 1, 5, 0, 0, 0, 0, 99, 0, 0, "Asia/Tokyo", 2, 0, 1).ldtInit == 0, "The beginning and end of time");
+	l = offsetLocalCalCoordsDT(translateToUniversal(createLocalCalCoordsDT(0, 2019, 7, 23, 10, 0, 0, 0, 0, 0, "America/New_York", 2, 0, 1)), createUTCOffset(0, 0, 5, 0, 0, 0, "u-s"));
+	reportCheck(ofp, createUTCDatetimeFromLocalCalCoordsDT(l, 99, 0).taiInit == InvalidTimeZone, "A standard time without a time zone");
+	u = createUTCDatetime(0, 2040, 7, 23, 10, 0, 0, 0, 0, 99, 0, 0, 1);
+	reportCheck(ofp, createLocalDatetimeFromUTCDatetime(u, "Europe/Rome", 2, 0, 0).ldtInit == InvalidFutureAdjust, "A LocalDatetime after the last leap second requires a future adjustment");
+
+	// Numbers beyond the range of a double
+	{
+		UncertainDouble large = createUncertainDouble(1e200, 0., 0.), tiny = createUncertainDouble(1e-200, 0., 0.);
+		large = multiplyUncertainDoubles(large, large);
+		tiny = multiplyUncertainDoubles(tiny, tiny);
+		reportCheck(ofp, isinf(large.value) && isinf(large.precision) && isinf(large.uncertainty), "A number that is too large is infinite");
+		reportCheck(ofp, tiny.value == 0. && tiny.precision > 0. && tiny.uncertainty >= 0.5 && tiny.uncertainty < 10., "A number that is too small is 0, with an uncertainty");
+	}
 }
 
 int main(void)

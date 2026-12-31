@@ -82,9 +82,20 @@ as_calendar <- function(x) named(x, calendars, "The calendar")
 as_frame <- function(x) named(x, frames, "The frame")
 as_adjust <- function(x) named(x, adjusts, "future_adjust")
 
+# As isValidCalendar in the C library: 0, 1, 2 or the last Julian date of a country
+is_calendar <- function(calendar) {
+  if (calendar %in% 0:2) return(TRUE)
+  if (calendar < 15821004 || calendar > 41000228 || calendar != floor(calendar)) return(FALSE)
+  month <- calendar %/% 100 %% 100
+  day <- calendar %% 100
+  if (month < 1 || month > 12) return(FALSE)
+  days <- c(31, if (calendar %/% 10000 %% 4 == 0) 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+  day >= 1 && day <= days[month]
+}
+
 one_calendar <- function(calendar) {
   calendar <- as_calendar(calendar)
-  if (length(calendar) != 1L || is.na(calendar) || !(calendar %in% 0:2 || (calendar >= 15821004 && calendar <= 41000228)))
+  if (length(calendar) != 1L || is.na(calendar) || !is_calendar(calendar))
     raise("datetime_error", "Invalid calendar", 0x0020L)
   as.integer(calendar)
 }

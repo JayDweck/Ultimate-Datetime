@@ -789,3 +789,21 @@ PASSED A time within the forward jump on 1 Apr 1964 is midnight
 PASSED A LocalDatetime before the backward jump on 1 Feb 1968
 PASSED Offsetting a CalCoords carries into the next year
 PASSED A period jump offset cannot be applied to a CalCoords
+PASSED A time plus 1 month +/- 1 month is +/- 1 month
+PASSED +/- 2 years and +/- 3 years is +/- 5 years
+PASSED A LocalDatetime cannot be more uncertain than 90 gigayears
+PASSED Leap years after the first billion years
+PASSED 1 March follows the last day of February after the first billion years
+PASSED Dates after the first billion years are converted to Julian and back
+PASSED The year of a Julian date is less than a billion
+PASSED A Julian date after the first billion years is marked as Julian
+PASSED A precision that does not exist
+PASSED Very small lengths
+PASSED A length that is not a number
+PASSED Calendars that do not exist
+PASSED A weekday rule in a month that a calendar change skips
+PASSED The beginning and end of time
+PASSED A standard time without a time zone
+PASSED A LocalDatetime after the last leap second requires a future adjustment
+PASSED A number that is too large is infinite
+PASSED A number that is too small is 0, with an uncertainty

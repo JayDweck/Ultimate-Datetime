@@ -269,7 +269,7 @@ A calendar is a number, and the common ones have names. It is the calendar that 
 | 0 | Gregorian. It is Julian up to 4 October 1582, and the next day is 15 October 1582. |
 | 1 | Julian, for all dates |
 | 2 | Swedish, including its 30 February 1712 |
-| `yyyymmdd` | Julian up to and including this date, then Gregorian. From 15821004 to 41000228. |
+| `yyyymmdd` | Julian up to and including this date, then Gregorian. From 15821004 to 41000228, and it must be a real date. |
 
 Some countries' last Julian dates, to use as the calendar:
 
@@ -805,6 +805,7 @@ The structures contain no pointers, so use `fwrite(&x, sizeof(x), 1, file)` and 
 ### Troubleshooting
 
 - **A printed date makes no sense.** The value is probably invalid. Check its error field.
+- **The program stops when it compares two values.** They are probably `LocalCalCoords` in different zones or frames. See [Ordinary comparisons](#ordinary-comparisons).
 - **The same text is printed twice.** `asStringTAITicks`, `asStringUncertainDouble`, `asStringUTCOffset` and the `sprintf...` functions return a buffer that they use again. Copy the text before you call the function again. Each thread has its own buffer.
 - **The program cannot find `UltimateDatetimeDLL.dll`.** Copy both DLLs next to it.
 
@@ -2198,6 +2199,8 @@ Join a name on the left to a type on the right, such as `canEqualLocalDatetimes(
 - The six for `UncertainDoubles` are marked in the header to be withdrawn. Use the 20 above.
 - `compareCalCoords`, `compareDateCoords`, `compareDateCoords_NC`, `compareTimeCoords`, `compareLocalCalCoordsDT`, `compareLocalCalCoords`, `compareUTCOffsets` and `compareLDTLCC` do all six at once, for the functions above.
 
+**Local calendar values stop the program if they cannot be compared.** The functions for `LocalCalCoords`, `LocalCalCoordsDT` and `LDTLCC` call `abort()` for two values in different time zones or frames that cannot be put in order, or a value that is not valid, because they have no way to return an error. Check the error field first, and translate both to the same zone and frame. To compare times in different zones, use `LocalDatetime`.
+
 ### DateCoords, TimeCoords and CalCoords
 
 ```c
@@ -2333,7 +2336,7 @@ The functions for ticks also have versions ending in `64` and `32`, for one size
 | `isValidUncertainty(uncertainty, precision, isRelDatetime)` | Check a pair. The last argument is 1 for a `TAIRelDatetime` and 0 for the others. |
 | `secondsUncertainty(uncertainty, precision, isRelDatetime)` | The uncertainty in seconds |
 | `precisionFromSecondsUncertainty(seconds, isRelDatetime)` | The pair that suits an uncertainty in seconds |
-| `addPrecisionUncertainty(...)`, `adjustPrecisionUncertainty(...)`, `adjustZeroUncertainty(...)`, `boundedSecondsUncertainty(...)`, `subSecondPrecision(...)` | Used inside the library |
+| `addPrecisionUncertainty(...)`, `adjustZeroUncertainty(...)`, `boundedSecondsUncertainty(...)`, `subSecondPrecision(...)` | Used inside the library |
 
 ### Used inside the library
 
@@ -2342,8 +2345,7 @@ You are unlikely to need these.
 - **Leap seconds and drift:** `cumLeapSecondsUnadj`, `cumLeapSecondsAdj`, `adjustRelTicks`, `unAdjustRelTicks`.
 - **Formatting:** `asStringDatetime`, `readableNumberString`, `sprintfComma`, `sprintfDoubleComma`, `sprintfUncertaintyUTCDatetime`, `sprintfUncertaintyTAIRelDatetime`, `sprintfYear`, `sprintfDays`, `rightTrim`, `underscoreToBlank`.
 - **Zone tables:** `outputTimeZonePeriods`, `findRuleIndex`, `findRuleSetIndex`, `lastApplicableYearBeforeUntil`, `setPeriodFieldsNoDSTR`, `setPeriodBeginFieldsWithPrevPeriod`, `setPeriodBeginFieldsWithoutPrevPeriod`, `getUntilYear`, `createAtLocalCalCoords`, `pBegNoPeriodTZArray`, `createBracketingSegments`, `computeTZFields`, `julianUntilCoords`, `gregorianFromCoords`, `getMaxTZNameLength`.
-- **Arithmetic:** `max`, `min`, `power`, `uInt32Mult`.
-- **Earlier versions:** `offsetLocalCalCoords_old`, `offsetLocalCalCoordsDT_old`.
+- **Arithmetic:** `max`, `min`, `power`.
 
 ---
 
@@ -2994,7 +2996,7 @@ In C, they are the values of `taiInit`, `ldtInit`, `lccInit`, `ccInit`, `dateIni
 | `0x0004` | `InvalidYear` | A year of a billion or more, or `gigayear` and `year` with different signs |
 | `0x0008` | `InvalidMonth` | Not 1 to 12 |
 | `0x0010` | `InvalidDayOfMonth` | No such day, or skipped by a calendar change |
-| `0x0020` | `InvalidCalendar` | Not 0, 1, 2 or a date from 15821004 to 41000228 |
+| `0x0020` | `InvalidCalendar` | Not 0, 1, 2 or a real date from 15821004 to 41000228 |
 | `0x0040` | `HourMinSecGtMax` | Hour over 23, minute over 59 or second over 60 |
 | `0x0080` | `NanoGtMax` | 10⁹ or more nanoseconds |
 | `0x0100` | `AttoGtMax` | 10⁹ or more attoseconds |

@@ -128,6 +128,7 @@ DateCoords createDateCoords(std::int8_t, std::int32_t, std::uint8_t, std::uint8_
 DateCoords createDateCoordsFromDayOfYear(std::int8_t, std::int32_t, std::uint32_t, std::uint32_t);
 DateCoords createDateCoordsFromWeekdayRule(std::int8_t, std::int32_t, std::uint8_t, std::uint8_t, std::uint8_t,
 	std::uint8_t, std::uint32_t);
+int isValidCalendar(std::uint32_t);
 DateCoords convertToCalendar(DateCoords, std::uint32_t);
 std::uint8_t dayOfTheWeek(DateCoords);
 std::uint32_t dayOfYearFromDate(DateCoords);
@@ -346,7 +347,7 @@ inline std::uint32_t calendar(Calendar value) // 3 is not a calendar
 inline std::uint32_t checkedCalendar(Calendar value)
 {
 	std::uint32_t number = calendar(value);
-	if (number > 2 && (number < 15821004 || number > 41000228)) raise(ErrorCode::Calendar);
+	if (!c::isValidCalendar(number)) raise(ErrorCode::Calendar);
 	return number;
 }
 // A year is split into gigayears and years, which have the same sign
