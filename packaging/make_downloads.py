@@ -101,6 +101,7 @@ def demonstrations():
     # dotnet publish made these, with .NET included
     for name, target in (("csharp", "demos/csharp"), ("wpf", "demos/wpf")):
         shutil.copytree(str(PROJECT / "build" / "publish" / name), str(folder / target), ignore=shutil.ignore_patterns("*.pdb", "*.xml"))
+        assert (folder / target / "UltimateDatetimeDLL.dll").is_file() and (folder / target / "LocalDatetimeDLL.dll").is_file(), target
     write(folder / "launcher.bat", '@echo off\nrem Show the demonstrations in every language, in one window.  Double-click this file.\ncall "%~dp0demos\\launcher.bat"\n')
     write(folder / "READ ME FIRST.txt", """Ultimate Datetime %s: demonstrations for Windows
 
