@@ -152,7 +152,7 @@ In these three and in [Python](MANUAL.md#15-python), `==` means the same value, 
 
 ## Storing times in PostgreSQL
 
-[postgres/](postgres/README.md) is an extension for PostgreSQL 16 or later. It stores exact times with leap seconds and attoseconds, and times and numbers with uncertainty, with or without a time zone. They have indexes, arithmetic and grouping for time series. See [chapter 17](MANUAL.md#17-postgresql) of the manual. It is new, and is not in a release yet.
+[postgres/](postgres/README.md) is an extension for PostgreSQL 16 or later. It stores exact times with leap seconds and attoseconds, and times and numbers with uncertainty, with or without a time zone. They have indexes, arithmetic and grouping for time series. See [chapter 17](MANUAL.md#17-postgresql) of the manual.
 
 ## Main types
 
