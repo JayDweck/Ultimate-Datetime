@@ -190,6 +190,7 @@ char * reportUTCOffsetConstructionError(uint8_t init, char buffer[], int lenBuff
 	int offset = 0;
 	int numError = 0;
 	memset(buffer, ' ', lenBuffer - 1);
+	buffer[0] = '\0'; // Blank if there is no error
 
 	if (init != 0)
 	{

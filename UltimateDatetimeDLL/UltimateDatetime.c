@@ -5968,6 +5968,8 @@ DateCoords createDateCoordsFromDayOfYear(int8_t gigayear, int32_t year, uint32_t
 	init &= ~InvalidDayOfMonth;
 	//	The Big Bang was on 25 December, so January 1st of that year is not valid either
 	if (gigayear == -13 && year == bbYear) init &= ~NegativeTime;
+	//	1 Jan 100,000,000,000 is a valid local date, but the rest of that year is not
+	if (gigayear == 100 && dayOfYear > 1) init |= TimeGtMax;
 
 	// If any of the tests failed, set dateInit and return
 	if (init != 0)
@@ -7212,6 +7214,7 @@ char * reportUTCConstructionError(uint16_t init, char buffer[], int lenBuffer, i
 	int offset = 0;
 	int numError = 0;
 	memset(buffer, ' ', lenBuffer - 1);
+	buffer[0] = '\0'; // Blank if there is no error
 
 	if (init != 0)
 	{
@@ -7327,6 +7330,7 @@ char * reportTAIRelConstructionError(uint8_t init, char buffer[], int lenBuffer,
 	int offset = 0;
 	int numError = 0;
 	memset(buffer, ' ', lenBuffer - 1);
+	buffer[0] = '\0'; // Blank if there is no error
 
 	if (init != 0)
 	{
@@ -9277,8 +9281,9 @@ int8_t subSecondPrecision(double value, double dprecision)
 	// Increment prec, unless log10 is an exact integer
 	if (prec != x) prec++;
 
-	// Very small values are beyond the range of an int8_t
-	return (int8_t)(prec > maxPrecision ? prec : maxPrecision);
+	// Very small and very large values are beyond the range of an int8_t
+	if (!(prec > maxPrecision)) return maxPrecision;
+	return (int8_t)(prec < 99. ? prec : 99.);
 }
 
 // Datetime Coordiante comparison functions
@@ -9805,7 +9810,8 @@ DateCoords lastJulianDate(uint32_t calendar)
 			// April, June, September and November only have 30 days
 			if (date1.month == 4 || date1.month == 6 || date1.month == 9 || date1.month == 11) daysInMonth = 30;
 			// February 
-			if (date1.month == 2) daysInMonth = 28 + numLeapDays(date1.gigayear, date1.year, calendar);
+			//	The date is on the Julian calendar.  numLeapDays calls this function for other calendars.
+			if (date1.month == 2) daysInMonth = 28 + numLeapDays(date1.gigayear, date1.year, 1);
 			//
 			date1.dayOfMonth += 1;
 			if (date1.dayOfMonth > daysInMonth)

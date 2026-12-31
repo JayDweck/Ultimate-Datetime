@@ -405,6 +405,18 @@ static void regressionChecks(FILE *ofp)
 		reportCheck(ofp, tiny.value == 0. && tiny.precision > 0. && tiny.uncertainty >= 0.5 && tiny.uncertainty < 10., "A number that is too small is 0, with an uncertainty");
 	}
 
+	// Faults that need unusual arguments
+	reportCheck(ofp, numLeapDays(0, 1700, 1017000228) == 1 && lastJulianDate(1017000228).dayOfMonth == 29 && lastJulianDate(1019230228).month == 3, "A calendar that is extended by a day from the end of February");
+	reportCheck(ofp, createDateCoordsFromDayOfYear(100, 0, 1, 0).dateInit == 0 && createDateCoordsFromDayOfYear(100, 0, 180, 0).dateInit != 0, "A day of the year after the end of time");
+	{
+		char text[800];
+		int correct = 0;
+		correct += (strcmp(reportTAIRelConstructionError(0, text, 800, 0), "") == 0);
+		correct += (strcmp(reportUTCConstructionError(0, text, 800, 0), "") == 0);
+		correct += (strcmp(reportUTCOffsetConstructionError(0, text, 800, 0), "") == 0);
+		reportCheck(ofp, correct == 3, "There is no text for an error code of 0");
+	}
+
 	// Multiply 32 bit integers
 	{
 		static const uint32_t factors[] = { 0, 1, 3, 65535, 65536, 100000, 1000000000, 2147483648u, 4294967295u };

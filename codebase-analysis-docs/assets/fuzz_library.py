@@ -259,6 +259,8 @@ static void checkLocal(LocalDatetime t)
 	if (!sameTicks(u.tai, t.tai)) wrong("a local time and its UTC time have different TAI counts");
 	again = createLocalDatetimeFromUTCDatetime(u, getLDTTimeZoneName(t), (uint8_t)getFrame(t.tzFields), t.calendar % 1000000000, 1);
 	if (again.ldtInit != 0) wrong("a local time cannot be created again from its UTC time");
+	/* A universal time can be on a date that the calendar skips, e.g., 14 Oct 1582.  It is the same time as another date. */
+	else if (getFrame(t.tzFields) == 0 && t.gigayear == 0 && isSkipped(t.year, t.month, t.dayOfMonth, t.calendar % 1000000000) && sameTicks(again.tai, t.tai)) return;
 	else if (again.year != t.year || again.month != t.month || again.dayOfMonth != t.dayOfMonth || again.hour != t.hour || again.minute != t.minute || again.second != t.second || !sameTicks(again.tai, t.tai))
 		wrong("a local time changes when it is converted to UTC and back");
 }
