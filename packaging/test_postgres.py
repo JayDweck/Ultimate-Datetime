@@ -36,15 +36,16 @@ def test(version, download, folder):
     run("initdb", "-D", data, "-U", "postgres", "-A", "trust", "-E", "UTF8", "--locale=C", stdout=subprocess.DEVNULL)
     run("pg_ctl", "-D", data, "-l", folder / ("log%s.txt" % version), "-o", "-p " + port, "-w", "start", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        with open(PROJECT / "postgres" / "sql" / "ultimate_datetime.sql", "rb") as source:
-            output = run("psql", "-X", "-a", "-q", "-d", "postgres", stdin=source, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+        for name in ("ultimate_datetime", "uncertain"):
+            with open(PROJECT / "postgres" / "sql" / (name + ".sql"), "rb") as source:
+                output = run("psql", "-X", "-a", "-q", "-d", "postgres", stdin=source, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+            right = (PROJECT / "postgres" / "expected" / (name + ".out")).read_text(encoding="utf-8")
+            if output.decode("utf-8").replace("\r\n", "\n") != right:
+                wrong = PROJECT / "build" / "postgres" / ("%s-%s.out" % (name, version))
+                wrong.write_bytes(output)
+                raise SystemExit("PostgreSQL %s: the results are different.  See %s" % (version, wrong))
     finally:
         run("pg_ctl", "-D", data, "-m", "fast", "-w", "stop", stdout=subprocess.DEVNULL)
-    right = (PROJECT / "postgres" / "expected" / "ultimate_datetime.out").read_text(encoding="utf-8")
-    if output.decode("utf-8").replace("\r\n", "\n") != right:
-        (PROJECT / "build" / "postgres").mkdir(parents=True, exist_ok=True)
-        (PROJECT / "build" / "postgres" / ("wrong%s.out" % version)).write_bytes(output)
-        raise SystemExit("PostgreSQL %s: the results are different.  See build/postgres/wrong%s.out" % (version, version))
     print("PostgreSQL %s: the tests passed" % version)
 
 

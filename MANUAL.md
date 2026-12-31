@@ -1,11 +1,11 @@
 # Ultimate Datetime User Manual
 
-Ultimate Datetime represents any instant from the Big Bang to the end of the year 99,999,999,999, to a resolution of one attosecond (10⁻¹⁸ second). It knows how accurately each time is known, and handles leap seconds, time zones and historical calendars. It is a C library that can be used from six languages.
+Ultimate Datetime represents any instant from the Big Bang to the end of the year 99,999,999,999, to a resolution of one attosecond (10⁻¹⁸ second). It knows how accurately each time is known, and handles leap seconds, time zones and historical calendars. It is a C library that can be used from six languages, and to store dates and times in PostgreSQL.
 
 ## How to use this manual
 
 - **Part 1** explains the ideas. They are the same in every language, so read it once.
-- **Part 2** has a chapter for each language, with the same sections in the same order. Read the one for yours. To see it work first, start with the quick tour in that chapter.
+- **Part 2** has a chapter for each language, with the same sections in the same order. Read the one for yours. To see it work first, start with the quick tour in that chapter. The last chapter is about storing values in a PostgreSQL database.
 - **Part 3** lists every function in each language, and the error codes.
 
 The examples in part 2 are run by the project's tests, so the output shown is what the library prints. The library has the IANA 2026f time zones and 27 leap seconds.
@@ -33,6 +33,7 @@ The examples in part 2 are run by the project's tests, so the output shown is wh
 14. [Julia](#14-julia)
 15. [Python](#15-python)
 16. [R](#16-r)
+17. [PostgreSQL](#17-postgresql)
 
 **Part 3. Reference**
 
@@ -43,6 +44,7 @@ The examples in part 2 are run by the project's tests, so the output shown is wh
 - [Appendix E. Python reference](#appendix-e-python-reference)
 - [Appendix F. R reference](#appendix-f-r-reference)
 - [Appendix G. Error codes](#appendix-g-error-codes)
+- [Appendix H. PostgreSQL reference](#appendix-h-postgresql-reference)
 
 ---
 
@@ -74,6 +76,7 @@ The [latest release](https://github.com/JayDweck/Ultimate-Datetime/releases/late
 | `ultimate_datetime-1.0.0-cp313-....whl` | The Python package. Choose the one for your version of Python, where `cp313` is 3.13, and your system. Install it with `python -m pip install` and the name of the file. |
 | `Ultimate-Datetime-1.0.0-manual.pdf` | This manual, to print on Letter paper. |
 | `ultimatedatetime_1.0.0.zip` | The R package for Windows, and the version of R in the release notes. Install it with `install.packages("ultimatedatetime_1.0.0.zip", repos = NULL)`. |
+| `Ultimate-Datetime-1.1.0-PostgreSQL-Windows-x64.zip` | The [PostgreSQL extension](#17-postgresql) for Windows, from version 1.1.0. Extract it, then read `READ ME FIRST.txt`. |
 | `ultimatedatetime_1.0.0.tar.gz` | The R package for other systems and versions of R. Install it with `install.packages("ultimatedatetime_1.0.0.tar.gz", repos = NULL, type = "source")`. It needs R's tools for compiling packages. |
 
 The programs are not signed. Windows may say that it protected your PC: select **More info**, then **Run anyway**. On macOS, run `xattr -dr com.apple.quarantine .` in the extracted folder to allow the libraries.
@@ -472,6 +475,8 @@ Comparisons are between instants, so 10:00 in New York equals 14:00 UTC in July.
 ### Save them
 
 Every language can save values and load them again: see *Save values* in its chapter. They can be loaded on the same kind of computer. A saved `LocalDatetime` holds a permanent zone number, so it still means the same place after the zones are updated.
+
+To keep many values, or search them, store them in [PostgreSQL](#17-postgresql).
 
 To exchange dates with other programs, write the separate fields. The library formats dates as text, but cannot read text.
 
@@ -2108,6 +2113,458 @@ Use `saveRDS` and `readRDS`, as for any R object. Then call `adjust(x)` if the l
 
 ---
 
+## 17. PostgreSQL
+
+The extension in `postgres/` adds these dates, times and numbers to PostgreSQL 16 or later, as types that can be stored, indexed and searched. It does not need any of the other languages. Your programs send and receive the values as text.
+
+### Install it
+
+You need to be an administrator of the server. Most hosted databases only allow the extensions on their own list.
+
+**Windows, ready to use.** Releases from 1.1.0 have `...-PostgreSQL-Windows-x64.zip`, for PostgreSQL 16, 17 and 18. Extract it, right-click `install.bat`, and select **Run as administrator**.
+
+**Windows, from the source.** With Visual Studio 2022, in a command prompt that was run as administrator:
+
+```bat
+postgres\build.bat "C:\Program Files\PostgreSQL\18" install
+```
+
+**Linux and macOS.** With a C compiler and PostgreSQL's files for developers, such as `postgresql-server-dev-18` on Debian and Ubuntu:
+
+```sh
+cd postgres
+make
+sudo make install
+```
+
+If you have several versions of PostgreSQL, add `PG_CONFIG=/path/to/pg_config` to both commands.
+
+Then, in each database that needs it, run this as a superuser:
+
+```sql
+CREATE EXTENSION ultimate_datetime;
+```
+
+### A quick tour
+
+```sql
+CREATE TABLE readings (t tai_datetime PRIMARY KEY, value uncertain_double);
+INSERT INTO readings VALUES
+  ('2016-12-31 23:59:59.5', '20.1 +/- 0.2'),
+  ('2016-12-31 23:59:60.5', '20.3 +/- 0.2'), -- A leap second
+  ('2017-01-01 00:00:00.5', '20.6 +/- 0.2');
+SELECT t, t - lag(t) OVER (ORDER BY t) AS gap, value FROM readings;
+```
+
+Output:
+
+```text
+           t            | gap |    value
+------------------------+-----+--------------
+ 2016-12-31 23:59:59.5Z |     | 20.1 +/- 0.2
+ 2016-12-31 23:59:60.5Z | 1s  | 20.3 +/- 0.2
+ 2017-01-01 00:00:00.5Z | 1s  | 20.6 +/- 0.2
+(3 rows)
+```
+
+```sql
+CREATE TABLE sightings (what text, t local_datetime);
+INSERT INTO sightings VALUES
+  ('Bright light', '2019-07-23 22:00 America/New_York +/- 5 minutes'),
+  ('Loud noise', '2019-07-24 03:05 Europe/London +/- 1 minute');
+SELECT a.what, b.what, can_equal(a.t, b.t) AS same_time, a.t - b.t AS seconds
+  FROM sightings AS a, sightings AS b WHERE a.what < b.what;
+```
+
+Output:
+
+```text
+     what     |    what    | same_time |   seconds
+--------------+------------+-----------+--------------
+ Bright light | Loud noise | t         | -300 +/- 360
+(1 row)
+```
+
+### Which type should you use?
+
+| Type | For | Bytes |
+|---|---|---|
+| `tai_datetime` | An exact instant | 16 |
+| `utc_datetime` | A time in UTC with an uncertainty | 24 |
+| `local_datetime` | A time in a time zone, exact or with an uncertainty | 32 |
+| `uncertain_double` | A number with an uncertainty | 16 |
+| `tai_duration` | An exact length of time, positive or negative | 16 |
+| `tai_range` | A period between two instants | |
+
+PostgreSQL's own `timestamptz` has 8 bytes. It is a good choice if you don't need leap seconds, uncertainty, less than a microsecond, or dates outside 4713 BC to 294276.
+
+**For a large time series, store what is the same only once.** If every reading from a sensor has the same time zone and uncertainty, keep them in the table of sensors, and a `tai_datetime` in each reading. Then put them together when you need to:
+
+```sql
+CREATE TABLE sensors (id integer PRIMARY KEY, zone text, uncertainty text);
+INSERT INTO sensors VALUES (1, 'Asia/Tokyo', '0.005 seconds');
+SELECT local_datetime('2020-01-01 03:00:00.25', zone, uncertainty) FROM sensors WHERE id = 1;
+```
+
+Output:
+
+```text
+                      local_datetime
+-----------------------------------------------------------
+ 2020-01-01 12:00:00.25+09:00 Asia/Tokyo +/- 0.005 seconds
+(1 row)
+```
+
+### Dates and times
+
+| Part | How to write it |
+|---|---|
+| Date | `2019-07-23`. End the date and time with `BC` for years before 1. |
+| Time | `10:00`, `10:00:15` or `10:00:15.123456789012345678`. Without a time, it is midnight. |
+| Offset from UTC | `Z`, `-04` or `+05:30`, right after the time. It is optional. |
+| Time zone | `America/New_York`, for a `local_datetime` only |
+| Uncertainty | `+/- 5 minutes`. `±` also works. It is not for a `tai_datetime`. |
+| Options | In parentheses at the end, such as `(keep instant)` |
+
+```sql
+SELECT '2019-07-23 10:00:15.25 +/- 0.01 seconds'::utc_datetime AS a, '2019 +/- 2 years'::utc_datetime AS b;
+SELECT '4540000000 BC +/- 50000000 years'::utc_datetime AS age_of_the_earth;
+```
+
+Output:
+
+```text
+                    a                     |                b
+------------------------------------------+----------------------------------
+ 2019-07-23 10:00:15.25Z +/- 0.01 seconds | 2019-01-01 00:00:00Z +/- 2 years
+(1 row)
+
+                 age_of_the_earth
+--------------------------------------------------
+ 4540000000-01-01 00:00:00Z BC +/- 50000000 years
+(1 row)
+```
+
+The number and its unit give both the [precision and the uncertainty](#3-precision-and-uncertainty). `0.01 seconds` is a precision of 0.01 second and an uncertainty of 1. So the number can only have one digit that is not 0, or two for minutes, hours, days, months, and seconds up to 59. Half a unit is written with both units, such as `+/- 30 seconds to the minute`.
+
+**The time is not cut to its precision.** In the other languages, 10:32 with a precision of hours becomes 10:00. Here it stays 10:32, and the uncertainty is on each side of the time that you wrote.
+
+These read and convert the values:
+
+```sql
+SELECT uncertainty(t), uncertainty_seconds(t), earliest(t), latest(t), tai_part('hour', t)
+  FROM (SELECT '2019-07-23 10:00 +/- 5 minutes'::utc_datetime AS t) AS example;
+SELECT '2019-07-23 10:00:15.123456789'::tai_datetime::timestamptz, now()::tai_datetime > '2026-01-01' AS after_2026;
+```
+
+Output:
+
+```text
+ uncertainty | uncertainty_seconds |       earliest       |        latest        | tai_part
+-------------+---------------------+----------------------+----------------------+----------
+ 5 minutes   |                 300 | 2019-07-23 09:55:00Z | 2019-07-23 10:05:00Z |       10
+(1 row)
+
+          timestamptz          | after_2026
+-------------------------------+------------
+ 2019-07-23 10:00:15.123456+00 | t
+(1 row)
+```
+
+Every type can be changed to `tai_datetime` and to PostgreSQL's `timestamptz`, by way of `tai_datetime`. That removes the uncertainty and the time zone. A `timestamptz` rounds down to a microsecond, and a leap second becomes the first second of the next day.
+
+### Time zones
+
+A `local_datetime` is shown with its offset from UTC. `to_zone` gives the same instant somewhere else:
+
+```sql
+SELECT t, to_zone(t, 'Asia/Kathmandu'), t::utc_datetime FROM (SELECT '2019-07-23 10:00 America/New_York'::local_datetime AS t) AS example;
+```
+
+Output:
+
+```text
+                     t                      |                 to_zone                  |          t
+--------------------------------------------+------------------------------------------+----------------------
+ 2019-07-23 10:00:00-04:00 America/New_York | 2019-07-23 19:45:00+05:45 Asia/Kathmandu | 2019-07-23 14:00:00Z
+(1 row)
+```
+
+When the clocks go back, an hour is repeated, so the offset is needed to say which:
+
+```sql
+SELECT '2019-11-03 01:30 America/New_York'::local_datetime;
+SELECT '2019-11-03 01:30-04 America/New_York'::local_datetime AS first, '2019-11-03 01:30-05 America/New_York'::local_datetime AS second;
+```
+
+Output:
+
+```text
+ERROR:  the clocks went back, so this local time occurred twice: "2019-11-03 01:30 America/New_York" at character 8
+                   first                    |                   second
+--------------------------------------------+--------------------------------------------
+ 2019-11-03 01:30:00-04:00 America/New_York | 2019-11-03 01:30:00-05:00 America/New_York
+(1 row)
+```
+
+If you give an offset that is wrong for the zone by 3 hours or less, the instant is what counts, and the value [needs to be adjusted](#save-values-6). More than that is an error.
+
+### Lengths and periods
+
+A `tai_duration` is a number of seconds, or a length such as `1d 2h 3m 4.5s`. A day is always 86,400 seconds.
+
+```sql
+SELECT '2017-01-01'::tai_datetime - '2016-12-31'::tai_datetime AS a_day_with_a_leap_second;
+SELECT '2019-11-02 12:00 America/New_York'::local_datetime + '1d'::tai_duration AS exactly_24_hours_later;
+SELECT '2019-07-23 10:00 +/- 5 minutes'::utc_datetime - '2019-07-23 09:00 +/- 1 minute' AS seconds;
+SELECT '[2020-01-01, 2020-02-01)'::tai_range @> '2020-01-15'::tai_datetime AS in_january;
+```
+
+Output:
+
+```text
+ a_day_with_a_leap_second
+--------------------------
+ 1d 0h 0m 1s
+(1 row)
+
+           exactly_24_hours_later
+--------------------------------------------
+ 2019-11-03 11:00:00-05:00 America/New_York
+(1 row)
+
+   seconds
+--------------
+ 3600 +/- 360
+(1 row)
+
+ in_january
+------------
+ t
+(1 row)
+```
+
+- **The difference between two exact times** of type `tai_datetime` is a `tai_duration`. Between two of the other types, it is an `uncertain_double`, in seconds.
+- **To add calendar months**, use `timestamptz` and PostgreSQL's `interval`, or one of the other languages.
+
+### Calendars
+
+Dates are Gregorian from 15 October 1582 and Julian before, as in the rest of the library. PostgreSQL's own dates are Gregorian for all years, so the same day has another date there. The casts allow for this.
+
+A `local_datetime` can be on another [calendar](#4-calendars):
+
+```sql
+SELECT '1752-09-02 12:00 Europe/London (Julian to 1752-09-02)'::local_datetime + '1d'::tai_duration AS the_next_day;
+```
+
+Output:
+
+```text
+                           the_next_day
+-------------------------------------------------------------------
+ 1752-09-14 12:00:00-00:01:15 Europe/London (Julian to 1752-09-02)
+(1 row)
+```
+
+The calendars are `(Julian)`, `(Swedish)` and `(Julian to 1752-09-02)`, with the last Julian date.
+
+### Comparisons
+
+**`<` and `=` are for sorting and indexes, and do not have the same meaning as in the other languages.** A database needs an order for all values. So `<` compares the midpoints, and then the uncertainties. `=` means the same instant and the same uncertainty.
+
+To ask what can or must be true, use the functions, which have the [same names as in Python](#8-comparisons):
+
+```sql
+SELECT a < b AS midpoint_is_less, must_be_less(a, b), can_be_less(a, b), can_equal(a, b)
+  FROM (SELECT '2019-07-23 10:00 +/- 5 minutes'::utc_datetime AS a, '2019-07-23 10:04'::utc_datetime AS b) AS example;
+```
+
+Output:
+
+```text
+ midpoint_is_less | must_be_less | can_be_less | can_equal
+------------------+--------------+-------------+-----------
+ t                | f            | t           | t
+(1 row)
+```
+
+### Uncertain numbers
+
+Write an `uncertain_double` as `9.81 +/- 0.05`. Arithmetic, `sum` and `avg` keep the uncertainty:
+
+```sql
+SELECT '9.81 +/- 0.05'::uncertain_double * 2 AS twice, '1.10 +/- 0.01'::uncertain_double + '2.5 +/- 0.1' AS total;
+SELECT avg(value), sum(value), uncertainty(avg(value)) FROM readings;
+```
+
+Output:
+
+```text
+    twice     |    total
+--------------+--------------
+ 19.6 +/- 0.1 | 3.6 +/- 0.11
+(1 row)
+
+     avg      |     sum      | uncertainty
+--------------+--------------+-------------
+ 20.3 +/- 0.2 | 61.0 +/- 0.6 |         0.2
+(1 row)
+```
+
+- **`sum` adds the uncertainties**, and `avg` is the sum divided by the count, so the uncertainty of an average does not get smaller with more readings. That is right if they can all be wrong in the same direction, such as from a sensor that is not calibrated. If the errors are independent, calculate it from the uncertainties: `sqrt(sum(uncertainty(value) ^ 2)) / count(*)`.
+- **The value keeps every digit** that it is stored with, and the uncertainty has about 7 digits.
+- **`uncertain_double(value, uncertainty)`** makes one from two numbers, and `value::float8` removes the uncertainty.
+
+### Grouping by time
+
+`tai_trunc` gives the start of the year, month, week, day, hour, minute or second. For a `local_datetime`, that is by the local clock:
+
+```sql
+CREATE TABLE hourly AS SELECT '2019-03-09'::tai_datetime + '1h'::tai_duration * n AS t, n AS value FROM generate_series(0, 71) AS n;
+SELECT tai_trunc('day', local_datetime(t, 'America/New_York')) AS day, count(*), avg(value) FROM hourly GROUP BY 1 ORDER BY 1;
+```
+
+Output:
+
+```text
+                    day                     | count |         avg
+--------------------------------------------+-------+---------------------
+ 2019-03-08 00:00:00-05:00 America/New_York |     5 |  2.0000000000000000
+ 2019-03-09 00:00:00-05:00 America/New_York |    24 | 16.5000000000000000
+ 2019-03-10 00:00:00-05:00 America/New_York |    23 | 40.0000000000000000
+ 2019-03-11 00:00:00-04:00 America/New_York |    20 | 61.5000000000000000
+(4 rows)
+```
+
+10 March had only 23 hours in New York.
+
+`tai_bucket` is for other intervals. They all have exactly the same length, so they move away from the clock by 1 second at each leap second. To follow the clock, count from midnight:
+
+```sql
+SELECT tai_bucket('6h', t, tai_trunc('day', t)) AS start, count(*) FROM hourly GROUP BY 1 ORDER BY 1 LIMIT 2;
+```
+
+Output:
+
+```text
+        start         | count
+----------------------+-------
+ 2019-03-09 00:00:00Z |     6
+ 2019-03-09 06:00:00Z |     6
+(2 rows)
+```
+
+A leap second is then an interval by itself, on the 27 days that had one.
+
+### Fast searches
+
+An ordinary index works for every type, and is all that exact times need. For *all the times that could be in a period*, index the earliest and latest times:
+
+```sql
+CREATE TABLE events AS SELECT utc_datetime('2020-01-01'::tai_datetime + '1m'::tai_duration * n, '2 minutes') AS t FROM generate_series(0, 9999) AS n;
+CREATE INDEX ON events (t);
+CREATE INDEX ON events USING brin (earliest(t), latest(t));
+SELECT count(*) FROM events WHERE t >= '2020-01-02 06:00' AND t < '2020-01-02 07:00'; -- By midpoint
+SELECT count(*) FROM events WHERE earliest(t) < '2020-01-02 07:00' AND latest(t) >= '2020-01-02 06:00'; -- Can be in this hour
+```
+
+Output:
+
+```text
+ count
+-------
+    60
+(1 row)
+
+ count
+-------
+    64
+(1 row)
+```
+
+- **If the rows are added in order of time**, use `brin`, as above. The index is tiny. With a million rows, it had 24 kB, and a search took 20 milliseconds instead of 640.
+- **If they are in any other order**, use `CREATE INDEX ON events USING gist (tai_range(t))`, and search with `tai_range(t) && '[2020-01-02 06:00, 2020-01-02 07:00)'`.
+- **The functions such as `can_equal` do not use an index.** Use one of these conditions too, so that they only look at a few rows.
+
+### TimescaleDB
+
+`tai_seconds` divides a table into chunks, with a length in seconds. Add an index on the time too:
+
+```text
+SELECT create_hypertable('readings', by_range('t', 86400, partition_func => 'tai_seconds'));
+CREATE INDEX ON readings (t);
+```
+
+Queries skip the chunks that they do not need, and compression works. This was tried with `tai_datetime` and TimescaleDB 2.32.3. TimescaleDB's own functions for time, such as `time_bucket`, do not accept these types.
+
+### Errors
+
+A mistake stops the statement, as for any other type. The hint often says what to write:
+
+```sql
+SELECT '2015-12-31 23:59:60'::tai_datetime; -- There was no leap second
+SELECT '2019-03-10 02:30 America/New_York'::local_datetime;
+SELECT pg_input_is_valid('2019-07-23 10:00 +/- 1.5 minutes', 'utc_datetime') AS is_valid;
+```
+
+Output:
+
+```text
+ERROR:  invalid date or time: "2015-12-31 23:59:60" at character 8
+ERROR:  the clocks went forward and skipped this local time: "2019-03-10 02:30 America/New_York" at character 8
+ is_valid
+----------
+ f
+(1 row)
+```
+
+### Save values
+
+Backups with `pg_dump` have the values as text, and restore exactly.
+
+**After you install a version with a new leap second or new time zone rules**, some future times can be out of date. They keep the date and time that they had, until you decide to adjust them. This is what would happen if New York no longer had daylight saving time when this meeting was stored:
+
+```sql
+CREATE TABLE meetings (t local_datetime);
+INSERT INTO meetings VALUES ('2030-07-23 10:00-05:00 America/New_York'), ('2030-12-23 10:00-05:00 America/New_York');
+SELECT t, needs_adjust(t) FROM meetings;
+UPDATE meetings SET t = adjust(t) WHERE needs_adjust(t);
+SELECT t FROM meetings ORDER BY t;
+```
+
+Output:
+
+```text
+                     t                      | needs_adjust
+--------------------------------------------+--------------
+ 2030-07-23 10:00:00-05:00 America/New_York | t
+ 2030-12-23 10:00:00-05:00 America/New_York | f
+(2 rows)
+
+                     t
+--------------------------------------------
+ 2030-07-23 10:00:00-04:00 America/New_York
+ 2030-12-23 10:00:00-05:00 America/New_York
+(2 rows)
+```
+
+`adjust` keeps the date and time, so the instant changes. For an eclipse or a satellite, add `(keep instant)` to the value, and it keeps the instant instead. A `tai_datetime` always keeps the instant, so it never needs to be adjusted.
+
+Indexes on the column are updated by the `UPDATE`. A new version can also change what `tai_trunc` or `tai_part` give for future local times, so after installing one, run `REINDEX` on any index that uses them.
+
+### Troubleshooting
+
+| Problem | Solution |
+|---|---|
+| `extension "ultimate_datetime" is not available` | The files are not in this PostgreSQL's folders. Check which one `install.bat` or `make install` used. |
+| `permission denied to create extension` | Run `CREATE EXTENSION` as a superuser, such as `postgres` |
+| `could not load library` on Windows | The files are for another version of PostgreSQL. `install.bat` chooses the right one. |
+| `install.bat` could not write | Run it as administrator. If you are replacing an earlier version, stop the PostgreSQL service first. |
+| `function ... is not unique` | Give the type of a value in quotes, such as `'2019-07-23'::utc_datetime` |
+| A 15-minute interval starts at 10:14:55 | See [Grouping by time](#grouping-by-time) |
+
+---
+
 # Part 3. Reference
 
 ## Appendix A. C reference
@@ -3025,3 +3482,81 @@ For `relInit` and `rccInit`:
 | `0x80` | `InvalidRelPrecision` | A precision or uncertainty outside the table |
 
 For `uOffInit`: `0x01` `OffInvalidIsNegative`, `0x02` `OffDaysGtMax`, `0x04` `OffHoursGtMax`, `0x08` `OffMinutesGtMax`, `0x10` `OffSecondsGtMax`, `0x20` `OffHundredthsGtMax`, `0x40` `OffInvalidType`, and `0x80` `OffInvalidOperation`, for adding offsets that don't connect.
+
+---
+
+## Appendix H. PostgreSQL reference
+
+*t* is a `utc_datetime` or a `local_datetime`, unless it says otherwise.
+
+### Types
+
+| Type | Such as | Bytes |
+|---|---|---|
+| `tai_datetime` | `2016-12-31 23:59:60.5` | 16 |
+| `utc_datetime` | `2019-07-23 10:00 +/- 5 minutes (keep instant)` | 24 |
+| `local_datetime` | `2019-07-23 10:00-04:00 America/New_York +/- 5 minutes (standard, Julian to 1752-09-02, keep instant)` | 32 |
+| `uncertain_double` | `9.81 +/- 0.05` | 16 |
+| `tai_duration` | `90061.5` or `1d 1h 1m 1.5s` | 16 |
+| `tai_range` | `[2020-01-01, 2020-02-01)` | |
+
+The options of a `local_datetime` are `keep instant`, a calendar (`Julian`, `Swedish`, or `Julian to` a date), and a [frame](#frames-of-reference) if it is not the wall clock (`standard` or `universal`).
+
+### Create and convert
+
+| Use | What it does |
+|---|---|
+| `utc_datetime(tai, uncertainty, keep_instant)` | Create from a `tai_datetime`. The uncertainty is text, such as `'5 minutes'`, and `'exact'` if you leave it out. `keep_instant` is true or false. |
+| `local_datetime(tai, zone, uncertainty, options)` | The same in a time zone. The options are text, such as `'keep instant, Julian'`. |
+| `uncertain_double(value, uncertainty)` | Create from two numbers |
+| `to_zone(t, zone)` | The same instant and uncertainty in another time zone |
+| `t::tai_datetime`, `t::utc_datetime` | Without the uncertainty, or without the time zone |
+| `tai::utc_datetime`, `stamp::tai_datetime`, `tai::timestamptz` | Between instants. *stamp* is a `timestamptz`. |
+| `interval::tai_duration`, `number::tai_duration`, `length::numeric`, `length::float8` | Lengths and numbers of seconds. An interval with months or years is an error. |
+| `number::uncertain_double`, `x::float8` | Add or remove an uncertainty |
+
+### Read
+
+| Use | What it gives |
+|---|---|
+| `tai_part(unit, t)` | The `year`, `month`, `day`, `hour`, `minute` or `second`, as a `numeric`. Also for a `tai_datetime`. The year is negative BC. |
+| `time_zone(t)` | The name of the zone of a `local_datetime` |
+| `uncertainty(t)`, `uncertainty_seconds(t)` | The uncertainty as text, such as `5 minutes`, and as a number |
+| `uncertainty(x)` | The uncertainty of an `uncertain_double` |
+| `earliest(t)`, `latest(t)` | The limits, as a `tai_datetime` |
+| `tai_range(t)` | Both limits, as a `tai_range` that includes them |
+| `tai_range(start, end)` | A period from two instants, which does not include the end |
+
+### Group by time
+
+| Use | What it gives |
+|---|---|
+| `tai_trunc(unit, t)` | The start of the `year`, `month`, `week`, `day`, `hour`, `minute` or `second`. For a `tai_datetime`, in UTC, or a `local_datetime`, in its zone. |
+| `tai_bucket(width, t, origin)` | The start of the interval of this length that has the `tai_datetime` in it, counting from the origin, or from 2000 if you leave it out |
+| `tai_seconds(t)` | The whole number of TAI seconds since the Big Bang, for TimescaleDB. Also for a `tai_datetime`. |
+| `min`, `max` | For every type except `tai_range` |
+| `sum` | For `tai_duration` and `uncertain_double` |
+| `avg` | For `uncertain_double` |
+
+### Operators
+
+| Operator | For |
+|---|---|
+| `<`, `<=`, `=`, `>=`, `>`, `<>` | Two values of the same type, by midpoint and then uncertainty |
+| time `-` time | A `tai_duration` for two of type `tai_datetime`, or an `uncertain_double`, in seconds, for the others |
+| time `+` length, time `-` length | Every type of time and a `tai_duration` |
+| `+`, `-` | Two of type `tai_duration`, or a minus sign before one |
+| length `*` whole number, length `/` length | A `tai_duration`, or a `float8` |
+| `+`, `-`, `*`, `/` | An `uncertain_double` and another, or an ordinary number |
+| `@>`, `&&` and [the others for ranges](https://www.postgresql.org/docs/current/functions-range.html) | A `tai_range` contains an instant, or overlaps another |
+
+### Comparisons that consider uncertainty
+
+These are for two of type `utc_datetime`, `local_datetime` or `uncertain_double`, and their meanings are in [Comparisons](#8-comparisons): `must_equal`, `may_not_equal`, `can_equal`, `cannot_equal`, `is_equal_midpoint`, `is_not_equal_midpoint`, `is_equal_range`, `is_not_equal_range`, `must_be_less`, `must_be_less_or_equal`, `must_be_greater`, `must_be_greater_or_equal`, `can_be_less`, `may_be_less_or_equal`, `can_be_greater`, `may_be_greater_or_equal`, `is_less_midpoint`, `is_less_or_equal_midpoint`, `is_greater_midpoint` and `is_greater_or_equal_midpoint`.
+
+### Update stored values
+
+| Use | What it does |
+|---|---|
+| `needs_adjust(t)` | Whether leap seconds or time zone rules have changed since the value was stored, in a way that matters to it |
+| `adjust(t)` | The value for the new rules, with the same date and time, or with `(keep instant)` the same instant |

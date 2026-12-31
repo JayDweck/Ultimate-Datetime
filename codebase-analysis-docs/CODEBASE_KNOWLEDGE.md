@@ -457,16 +457,21 @@ All follow the design of the Python package.
 
 ### PostgreSQL
 
-`postgres/` is an extension, described in its README. `ultimate_datetime_pg.c` is compiled together with `UltimateDatetime.c`, and does not use `LocalDatetimeDLL`.
+`postgres/` is an extension, described in chapter 17 of the manual. Its two C files are compiled together with `UltimateDatetime.c` and `LocalDatetime.c`, so it does not need the DLLs.
 
 - `tai_datetime` stores only the ticks, as two 64-bit integers. Arithmetic is done on the ticks, and the library converts them to and from UTC.
 - **1958-1971.** Several ticks can have the same UTC time, to an attosecond, and the forward jumps have ticks with no UTC time. `makeInstant` converts these to UTC and back, as the library does. Otherwise a backup, which is text, would not restore the same value. Every `tai_datetime` that is calculated must be made by `makeInstant`.
-- `check_random.py` compares it with the Python package. 240,000 random times had the same ticks, differences, sums, buckets and parts.
-- The input and output functions are declared IMMUTABLE, so adding a leap second changes the text of later stored times. The stored ticks do not change.
+- **`utc_datetime` and `local_datetime`** begin with the same 20 bytes, so most functions are the same for both. Calendar fields are not stored. To adjust a value after an update, it has the number of leap seconds that the library knew, and a local time also has its offset from UTC. That is why `local_datetime` has 32 bytes and not 24. Until it is adjusted, a value is displayed with its original date and time, which also makes its text restore exactly.
+- **`uncertain_double`** has the value as 8 bytes, the uncertainty as 4 and the exponent of the precision as 2. The precision is always a power of 10. `createUncertainDouble` does not always return the same value for its own result, so `packNumber` repeats it until it does.
+- **SQL functions in the script** must use `RETURN`, or be in C. The operators in the text of a function in quotes are not found by `ANALYZE` and index builds from PostgreSQL 17, which use a safe search path. `tai_range_subdiff` had this fault before it was released.
+- `<` is the order for indexes, by midpoint and then uncertainty. It is not "must be less", as in the other languages. Around the backward jumps of 1961 and 1968, it is the order of the UTC times.
+- `check_random.py` and `check_uncertain.py` compare it with the Python package. 300,000 random exact times and 120,000 random values of the other types agreed. In about 1 of 40,000 sums, a number has one digit less, because an uncertainty that was not given, about 1e-16, was rounded.
+- The input and output functions are declared IMMUTABLE, although a new leap second or time zone rule changes some results. The manual says to run `adjust` and REINDEX.
+- The Windows download is made by `packaging/make_downloads.py postgres` and tested by `test_postgres.py`.
 
 ### The manual
 
-`MANUAL.md` has the ideas in part 1, a chapter for each language in part 2, with the same sections in the same order, and a reference for each language in part 3. `assets/check_manual.py` runs the examples of all six languages, and checks that each reference lists every public function and that the links work. After changing an example, run it with `--update` to put the new output in the manual.
+`MANUAL.md` has the ideas in part 1, a chapter for each language in part 2, with the same sections in the same order, and a reference for each language in part 3. `assets/check_manual.py` runs the examples of all six languages, and of PostgreSQL if you name it, and checks that each reference lists every public function and that the links work. After changing an example, run it with `--update` to put the new output in the manual.
 
 ### Memory checks
 

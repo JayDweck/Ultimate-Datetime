@@ -5,25 +5,11 @@
 
 	Only the TAI count is stored, so comparing, sorting and subtracting need no calendar.  The UTC date and time are
 	calculated for text and for the parts of a date.  There is no precision or uncertainty: every value is exact.
+
+	The types that have them, and time zones, are in ultimate_datetime_uncertain.c.
 */
-#include "postgres.h"
-
-#if PG_VERSION_NUM < 160000
-#error This needs PostgreSQL 16 or later
-#endif
-
-#include <ctype.h>
-#include "common/hashfn.h"
-#include "common/int.h"
-#include "fmgr.h"
-#include "libpq/pqformat.h"
-#include "utils/builtins.h"
-#include "utils/numeric.h"
-#include "utils/sortsupport.h"
+#include "ultimate_datetime_pg.h"
 #include "utils/timestamp.h"
-#include "varatt.h"
-
-#include "UltimateDatetimeDLL/UltimateDatetime.h"
 
 #if defined(_MSC_VER)
 #include <intrin.h>
@@ -31,38 +17,9 @@
 
 PG_MODULE_MAGIC;
 
-#define ATTOS INT64CONST(1000000000000000000)
-#define DAY 86400
-#define NO_PRECISION 99
-
-typedef struct
-{
-	int64 seconds;	// Since the Big Bang, and never negative
-	int64 attos;	// 0 to 10^18 - 1
-} Instant;
-
-typedef struct
-{
-	int64 seconds;	// Rounded down, so -0.5 seconds is -1 second and 5 * 10^17 attoseconds
-	int64 attos;	// 0 to 10^18 - 1
-} Duration;
-
-typedef struct
-{
-	int64 year;		// 0 is 1 BCE
-	int month, day, hour, minute, second;
-	int64 attos;
-} Fields;
-
-#define PG_GETARG_INSTANT(n) ((Instant *) PG_GETARG_POINTER(n))
-#define PG_GETARG_DURATION(n) ((Duration *) PG_GETARG_POINTER(n))
-
-// Errors in text can be returned instead of raised, which pg_input_is_valid and COPY use
-#define TEXT_ERROR(...) ereturn(fcinfo->context, (Datum) 0, (errcode(ERRCODE_INVALID_DATETIME_FORMAT), __VA_ARGS__))
-
 //******** Arithmetic with seconds and attoseconds
 
-static int compareParts(int64 s1, int64 a1, int64 s2, int64 a2)
+int compareParts(int64 s1, int64 a1, int64 s2, int64 a2)
 {
 	if (s1 != s2) return s1 < s2 ? -1 : 1;
 	return a1 < a2 ? -1 : a1 > a2;
@@ -70,7 +27,7 @@ static int compareParts(int64 s1, int64 a1, int64 s2, int64 a2)
 
 #define COMPARE(x, y) compareParts((x)->seconds, (x)->attos, (y)->seconds, (y)->attos)
 
-static bool addParts(int64 s1, int64 a1, int64 s2, int64 a2, int64 * s, int64 * a)
+bool addParts(int64 s1, int64 a1, int64 s2, int64 a2, int64 * s, int64 * a)
 {
 	// Returns false if the result does not fit
 	int64 attos = a1 + a2, carry = 0;
@@ -86,7 +43,7 @@ static bool addParts(int64 s1, int64 a1, int64 s2, int64 a2, int64 * s, int64 * 
 	return !pg_add_s64_overflow(s1, s2, s);
 }
 
-static bool negateParts(int64 s, int64 a, int64 * ns, int64 * na)
+bool negateParts(int64 s, int64 a, int64 * ns, int64 * na)
 {
 	if (a == 0)
 	{
@@ -112,7 +69,7 @@ static uint64 multiplyDivide(uint64 a, uint64 b, uint64 add, uint64 divisor, uin
 #endif
 }
 
-static bool isInstant(int64 seconds, int64 attos)
+bool isInstant(int64 seconds, int64 attos)
 {
 	return seconds >= 0 && attos >= 0 && attos < ATTOS &&
 		compareParts(seconds, attos, (int64) EndOfTime.seconds, (int64) EndOfTime.attoseconds) <= 0;
@@ -123,7 +80,7 @@ static void durationOverflow(void)
 	ereport(ERROR, (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("tai_duration out of range")));
 }
 
-static Datum makeDuration(int64 seconds, int64 attos)
+Datum makeDuration(int64 seconds, int64 attos)
 {
 	Duration * result = (Duration *) palloc(sizeof(Duration));
 	if (seconds == PG_INT64_MIN && attos == 0) durationOverflow(); // So that every length can be negated and written
@@ -142,11 +99,10 @@ static UTCDatetime deriveUTC(int64 seconds, int64 attos)
 	return deriveUTCDatetime(t, NO_PRECISION, 0, 2);
 }
 
-static Fields fieldsOf(const Instant * t)
+Fields fieldsOfUTC(UTCDatetime utc)
 {
-	UTCDatetime utc = deriveUTC(t->seconds, t->attos);
 	Fields f;
-	if (utc.taiInit != 0) elog(ERROR, "invalid tai_datetime");
+	if (utc.taiInit != 0) elog(ERROR, "invalid time");
 	f.year = (int64) utc.gigayear * 1000000000 + utc.year;
 	f.month = utc.month;
 	f.day = utc.dayOfMonth;
@@ -154,22 +110,42 @@ static Fields fieldsOf(const Instant * t)
 	f.minute = utc.minute;
 	f.second = utc.second;
 	// UTC seconds were not SI seconds before 1972, so these can differ from the attoseconds of the count
-	f.attos = (int64) getNanosecond(utc.tai) * 1000000000 + getAttosecond(utc.tai);
+	f.attos = (int64) getUTCNanosecond(utc) * 1000000000 + getUTCAttosecond(utc);
 	return f;
+}
+
+static Fields fieldsOf(const Instant * t)
+{
+	return fieldsOfUTC(deriveUTC(t->seconds, t->attos));
+}
+
+UTCDatetime utcOfFields(const Fields * f)
+{
+	// taiInit has the error bits of the library, which are 0 if the date and time are valid
+	int64 giga = f->year / 1000000000;
+	if (f->year > INT64CONST(99999999999) || f->year < -INT64CONST(99999999999))
+	{
+		UTCDatetime invalid = { 0 };
+		invalid.taiInit = InvalidYear;
+		return invalid;
+	}
+	return createUTCDatetime((int8_t) giga, (int32_t) (f->year - giga * 1000000000), (uint8_t) f->month, (uint8_t) f->day,
+		(uint8_t) f->hour, (uint8_t) f->minute, (uint8_t) f->second, (uint32_t) (f->attos / 1000000000),
+		(uint32_t) (f->attos % 1000000000), NO_PRECISION, 0, 0, 2);
 }
 
 static uint16_t instantOf(const Fields * f, Instant * result)
 {
-	// Returns the error bits of the library, which are 0 if the date and time are valid
-	int64 giga = f->year / 1000000000;
-	UTCDatetime utc;
-	if (f->year > INT64CONST(99999999999) || f->year < -INT64CONST(99999999999)) return InvalidYear;
-	utc = createUTCDatetime((int8_t) giga, (int32_t) (f->year - giga * 1000000000), (uint8_t) f->month, (uint8_t) f->day,
-		(uint8_t) f->hour, (uint8_t) f->minute, (uint8_t) f->second, (uint32_t) (f->attos / 1000000000),
-		(uint32_t) (f->attos % 1000000000), NO_PRECISION, 0, 0, 2);
+	UTCDatetime utc = utcOfFields(f);
 	result->seconds = (int64) utc.tai.seconds;
 	result->attos = (int64) utc.tai.attoseconds;
 	return utc.taiInit;
+}
+
+const char * describeError(uint16_t error, char * buffer, int size)
+{
+	// The library begins with whether a test passed or failed
+	return reportUTCConstructionError(error, buffer, size, 0) + strlen("FAILED ");
 }
 
 static bool isEarly(int64 seconds)
@@ -189,7 +165,7 @@ static bool isEarly(int64 seconds)
 	return seconds >= start && seconds < end;
 }
 
-static Datum makeInstant(int64 seconds, int64 attos)
+Datum makeInstant(int64 seconds, int64 attos)
 {
 	Instant * result = (Instant *) palloc(sizeof(Instant));
 	if (!isInstant(seconds, attos))
@@ -213,7 +189,7 @@ static Datum makeInstantFromFields(const Fields * f)
 	char text[1000];
 	if (error != 0)
 		ereport(ERROR, (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("invalid UTC date or time"),
-			errdetail_internal("%s", reportUTCConstructionError(error, text, sizeof(text), 0) + strlen("FAILED "))));
+			errdetail_internal("%s", describeError(error, text, sizeof(text)))));
 	return makeInstant(t.seconds, t.attos);
 }
 
@@ -237,9 +213,34 @@ static uint16_t moveDays(Fields * f, int64 days)
 	return 0;
 }
 
+uint16_t shiftFields(Fields * f, int64 hundredths)
+{
+	// Change a date and time from one offset from UTC to another.  A leap second is still second 60, unless the offset has seconds.
+	int64 total, days, attos = f->attos;
+	if (hundredths % 6000 == 0)
+	{
+		total = f->hour * 60 + f->minute + hundredths / 6000;
+		days = (total < 0 ? -((1439 - total) / 1440) : total / 1440);
+		total -= days * 1440;
+	}
+	else
+	{
+		total = ((f->hour * 60 + f->minute) * 60 + f->second) * INT64CONST(100) + attos / INT64CONST(10000000000000000) + hundredths;
+		attos %= INT64CONST(10000000000000000);
+		days = (total < 0 ? -((8639999 - total) / 8640000) : total / 8640000);
+		total -= days * 8640000;
+		f->attos = attos + total % 100 * INT64CONST(10000000000000000);
+		f->second = (int) (total / 100 % 60);
+		total /= 6000;
+	}
+	f->hour = (int) (total / 60);
+	f->minute = (int) (total % 60);
+	return days == 0 ? 0 : moveDays(f, days);
+}
+
 //******** Text
 
-static void appendFraction(StringInfo s, int64 attos)
+void appendFraction(StringInfo s, int64 attos)
 {
 	// Without zeros at the end
 	char digits[20];
@@ -251,13 +252,13 @@ static void appendFraction(StringInfo s, int64 attos)
 	appendBinaryStringInfo(s, digits, length);
 }
 
-static const char * skipSpaces(const char * p)
+const char * skipSpaces(const char * p)
 {
 	while (isspace((unsigned char) *p)) p++;
 	return p;
 }
 
-static int parseNumber(const char ** p, int maxDigits, int64 * value)
+int parseNumber(const char ** p, int maxDigits, int64 * value)
 {
 	// Returns the number of digits, or 0 if there are none or the number is too large
 	int digits = 0;
@@ -287,7 +288,7 @@ static bool parseFraction(const char ** p, int64 * attos)
 	return true;
 }
 
-static bool parseWord(const char ** p, const char * word)
+bool parseWord(const char ** p, const char * word)
 {
 	size_t length = strlen(word);
 	if (pg_strncasecmp(*p, word, length) != 0 || isalnum((unsigned char) (*p)[length])) return false;
@@ -295,103 +296,129 @@ static bool parseWord(const char ** p, const char * word)
 	return true;
 }
 
-PG_FUNCTION_INFO_V1(tai_datetime_in);
-Datum tai_datetime_in(PG_FUNCTION_ARGS)
+bool parseClock(const char ** text, Clock * clock)
 {
-	// [-]year-month-day[ hour:minute[:second[.fraction]]][Z | UTC | +hour[:minute]] [BC | BCE | AD | CE]
-	const char * text = PG_GETARG_CSTRING(0), * p = skipSpaces(text);
-	Fields f = { 0 };
-	Instant t;
-	int64 n, offset = 0;
-	bool negative = (*p == '-'), hasTime = false;
-	uint16_t error = 0;
+	// [-]year[-month[-day[ hour:minute[:second[.fraction]]]]][Z | UTC | +hour[:minute[:second[.hundredths]]]] [BC | BCE | AD | CE]
+	const char * p = skipSpaces(*text);
+	Fields * f = &clock->fields;
+	int64 n;
+	bool negative = (*p == '-');
 
+	memset(clock, 0, sizeof(*clock));
+	f->month = f->day = 1;
 	if (*p == '-' || *p == '+') p++;
-	if (parseNumber(&p, 12, &f.year) == 0 || *p++ != '-') goto invalid;
-	if (parseNumber(&p, 2, &n) == 0 || *p++ != '-') goto invalid;
-	f.month = (int) n;
-	if (parseNumber(&p, 2, &n) == 0) goto invalid;
-	f.day = (int) n;
-
-	if ((*p == 'T' || *p == 't') && isdigit((unsigned char) p[1])) p++;
-	else if (isspace((unsigned char) *p)) p = skipSpaces(p);
-	else if (isdigit((unsigned char) *p)) goto invalid;
-	if (isdigit((unsigned char) *p))
+	if (parseNumber(&p, 12, &f->year) == 0) return false;
+	if (*p == '-' && isdigit((unsigned char) p[1]))
 	{
-		hasTime = true;
-		if (parseNumber(&p, 2, &n) == 0 || *p++ != ':') goto invalid;
-		f.hour = (int) n;
-		if (parseNumber(&p, 2, &n) != 2) goto invalid;
-		f.minute = (int) n;
-		if (*p == ':')
+		p++;
+		if (parseNumber(&p, 2, &n) == 0) return false;
+		f->month = (int) n;
+		clock->hasMonth = true;
+		if (*p == '-')
 		{
 			p++;
-			if (parseNumber(&p, 2, &n) != 2) goto invalid;
-			f.second = (int) n;
-			if (!parseFraction(&p, &f.attos)) goto invalid;
+			if (parseNumber(&p, 2, &n) == 0) return false;
+			f->day = (int) n;
+			clock->hasDay = true;
+		}
+	}
+	if (isdigit((unsigned char) *p)) return false;
+	if (clock->hasDay)
+	{
+		if ((*p == 'T' || *p == 't') && isdigit((unsigned char) p[1])) p++;
+		else p = skipSpaces(p);
+		if (isdigit((unsigned char) *p))
+		{
+			clock->hasTime = true;
+			if (parseNumber(&p, 2, &n) == 0 || *p++ != ':') return false;
+			f->hour = (int) n;
+			if (parseNumber(&p, 2, &n) != 2) return false;
+			f->minute = (int) n;
+			if (*p == ':')
+			{
+				p++;
+				if (parseNumber(&p, 2, &n) != 2) return false;
+				f->second = (int) n;
+				if (!parseFraction(&p, &f->attos)) return false;
+			}
 		}
 	}
 	p = skipSpaces(p);
-	if (hasTime && (*p == '+' || *p == '-'))
+	if (clock->hasTime && (*p == '+' || *p == '-') && isdigit((unsigned char) p[1]))
 	{
-		int sign = (*p++ == '-' ? -1 : 1);
-		int64 minutes = 0;
-		if (!isdigit((unsigned char) p[0]) || !isdigit((unsigned char) p[1])) goto invalid;
-		n = (p[0] - '0') * 10 + (p[1] - '0');
-		if (n > 15) goto invalid;
-		p += 2;
-		if (*p == ':' && !isdigit((unsigned char) *++p)) goto invalid;
-		if (isdigit((unsigned char) *p) && (parseNumber(&p, 2, &minutes) != 2 || minutes > 59)) goto invalid;
-		offset = sign * (n * 60 + minutes);
+		int sign = (*p++ == '-' ? -1 : 1), part;
+		int64 parts[3] = { 0 }, hundredths = 0;
+		// Two digits each, with or without a colon
+		for (part = 0; part < 3; part++)
+		{
+			if (part > 0 && *p == ':') p++;
+			else if (part == 2 || (part > 0 && !isdigit((unsigned char) *p))) break;
+			if (!isdigit((unsigned char) p[0]) || !isdigit((unsigned char) p[1])) return false;
+			parts[part] = (p[0] - '0') * 10 + (p[1] - '0');
+			p += 2;
+		}
+		if (part == 3 && *p == '.')
+		{
+			if (!parseFraction(&p, &hundredths) || hundredths % (ATTOS / 100) != 0) return false;
+			hundredths /= ATTOS / 100;
+		}
+		if (parts[0] > 15 || parts[1] > 59 || parts[2] > 59) return false;
+		clock->hasOffset = true;
+		clock->offset = sign * (((parts[0] * 60 + parts[1]) * 60 + parts[2]) * 100 + hundredths);
 	}
-	else if (parseWord(&p, "Z") || parseWord(&p, "UTC")) {}
+	else if (parseWord(&p, "Z") || parseWord(&p, "UTC")) clock->hasOffset = true;
 	p = skipSpaces(p);
 	if (parseWord(&p, "BC") || parseWord(&p, "BCE"))
 	{
-		if (negative || f.year == 0) goto invalid;
-		f.year = 1 - f.year;
+		if (negative || f->year == 0) return false;
+		f->year = 1 - f->year;
 	}
 	else
 	{
 		(void) (parseWord(&p, "AD") || parseWord(&p, "CE"));
-		if (negative) f.year = -f.year;
+		if (negative) f->year = -f->year;
 	}
-	if (*skipSpaces(p) != '\0') goto invalid;
+	*text = skipSpaces(p);
+	return true;
+}
 
-	if (offset != 0 && f.hour < 24 && f.minute < 60)
-	{
-		// Change the hour and minute to UTC, and keep the second, which can be a leap second
-		int64 minutes = f.hour * 60 + f.minute - offset;
-		int64 days = (minutes < 0 ? -1 : minutes >= 1440 ? 1 : 0);
-		minutes -= days * 1440;
-		f.hour = (int) (minutes / 60);
-		f.minute = (int) (minutes % 60);
-		if (days != 0) error = moveDays(&f, days);
-	}
-	if (error == 0) error = instantOf(&f, &t);
+PG_FUNCTION_INFO_V1(tai_datetime_in);
+Datum tai_datetime_in(PG_FUNCTION_ARGS)
+{
+	const char * text = PG_GETARG_CSTRING(0), * p = text;
+	Clock clock;
+	Instant t;
+	uint16_t error = 0;
+
+	if (!parseClock(&p, &clock) || *p != '\0' || !clock.hasDay || clock.offset % 6000 != 0)
+		TEXT_ERROR(errmsg("invalid input syntax for type %s: \"%s\"", "tai_datetime", text),
+			errhint("Use a UTC time such as \"2016-12-31 23:59:60.5\", with up to 18 decimal places."));
+	// An hour of 24 and a minute of 60 are errors, whatever the offset is
+	if (clock.offset != 0 && clock.fields.hour < 24 && clock.fields.minute < 60) error = shiftFields(&clock.fields, -clock.offset);
+	if (error == 0) error = instantOf(&clock.fields, &t);
 	if (error != 0)
 	{
 		char report[1000];
-		TEXT_ERROR(errmsg("invalid date or time: \"%s\"", text),
-			errdetail_internal("%s", reportUTCConstructionError(error, report, sizeof(report), 0) + strlen("FAILED ")));
+		TEXT_ERROR(errmsg("invalid date or time: \"%s\"", text), errdetail_internal("%s", describeError(error, report, sizeof(report))));
 	}
 	return makeInstant(t.seconds, t.attos);
+}
 
-invalid:
-	TEXT_ERROR(errmsg("invalid input syntax for type %s: \"%s\"", "tai_datetime", text),
-		errhint("Use a UTC time such as \"2016-12-31 23:59:60.5\", with up to 18 decimal places."));
+void appendClock(StringInfo s, const Fields * f)
+{
+	// ISO 8601.  The caller writes BC after the offset, as PostgreSQL does.
+	appendStringInfo(s, "%04lld-%02d-%02d %02d:%02d:%02d", (long long) (f->year > 0 ? f->year : 1 - f->year), f->month, f->day,
+		f->hour, f->minute, f->second);
+	appendFraction(s, f->attos);
 }
 
 PG_FUNCTION_INFO_V1(tai_datetime_out);
 Datum tai_datetime_out(PG_FUNCTION_ARGS)
 {
-	// ISO 8601, with the year and BC that PostgreSQL writes
 	Fields f = fieldsOf(PG_GETARG_INSTANT(0));
 	StringInfoData s;
 	initStringInfo(&s);
-	appendStringInfo(&s, "%04lld-%02d-%02d %02d:%02d:%02d", (long long) (f.year > 0 ? f.year : 1 - f.year), f.month, f.day,
-		f.hour, f.minute, f.second);
-	appendFraction(&s, f.attos);
+	appendClock(&s, &f);
 	appendStringInfoString(&s, f.year > 0 ? "Z" : "Z BC");
 	PG_RETURN_CSTRING(s.data);
 }
@@ -571,6 +598,14 @@ Datum tai_in_range(PG_FUNCTION_ARGS)
 
 //******** Arithmetic
 
+PG_FUNCTION_INFO_V1(tai_range_subdiff);
+Datum tai_range_subdiff(PG_FUNCTION_ARGS)
+{
+	// For indexes and statistics of ranges, which only need to be approximate
+	Instant * a = PG_GETARG_INSTANT(0), * b = PG_GETARG_INSTANT(1);
+	PG_RETURN_FLOAT8((double) (a->seconds - b->seconds) + (double) (a->attos - b->attos) / 1e18);
+}
+
 PG_FUNCTION_INFO_V1(tai_datetime_mi);
 Datum tai_datetime_mi(PG_FUNCTION_ARGS)
 {
@@ -657,14 +692,14 @@ Datum tai_duration_div(PG_FUNCTION_ARGS)
 
 //******** Parts of a date
 
-static int unitOf(text * name, bool extended)
+int unitOf(text * name, bool extended)
 {
 	static const char * const names[] = { "year", "month", "day", "hour", "minute", "second" };
 	char * unit = text_to_cstring(name);
 	int i;
 	for (i = 0; i < 6; i++) if (pg_strcasecmp(unit, names[i]) == 0) return i;
 	if (extended && pg_strcasecmp(unit, "week") == 0) return 6;
-	ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("unit \"%s\" not recognized for type tai_datetime", unit),
+	ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("unit \"%s\" not recognized", unit),
 		errhint("Use year, month, %sday, hour, minute or second.", extended ? "week, " : "")));
 	return -1;
 }
@@ -686,22 +721,27 @@ static Numeric numericOf(int64 whole, int64 attos)
 	return DatumGetNumeric(DirectFunctionCall3(numeric_in, CStringGetDatum(s.data), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1)));
 }
 
+Datum partOfFields(text * unit, const Fields * f)
+{
+	switch (unitOf(unit, false))
+	{
+		case 0: PG_RETURN_NUMERIC(numericOf(f->year > 0 ? f->year : f->year - 1, 0)); // As for timestamps, 1 BC is -1
+		case 1: PG_RETURN_NUMERIC(numericOf(f->month, 0));
+		case 2: PG_RETURN_NUMERIC(numericOf(f->day, 0));
+		case 3: PG_RETURN_NUMERIC(numericOf(f->hour, 0));
+		case 4: PG_RETURN_NUMERIC(numericOf(f->minute, 0));
+		default: PG_RETURN_NUMERIC(numericOf(f->second, f->attos));
+	}
+}
+
 PG_FUNCTION_INFO_V1(tai_part);
 Datum tai_part(PG_FUNCTION_ARGS)
 {
 	Fields f = fieldsOf(PG_GETARG_INSTANT(1));
-	switch (unitOf(PG_GETARG_TEXT_PP(0), false))
-	{
-		case 0: PG_RETURN_NUMERIC(numericOf(f.year > 0 ? f.year : f.year - 1, 0)); // As for timestamps, 1 BC is -1
-		case 1: PG_RETURN_NUMERIC(numericOf(f.month, 0));
-		case 2: PG_RETURN_NUMERIC(numericOf(f.day, 0));
-		case 3: PG_RETURN_NUMERIC(numericOf(f.hour, 0));
-		case 4: PG_RETURN_NUMERIC(numericOf(f.minute, 0));
-		default: PG_RETURN_NUMERIC(numericOf(f.second, f.attos));
-	}
+	return partOfFields(PG_GETARG_TEXT_PP(0), &f);
 }
 
-static int64 dayNumber(const Fields * f)
+int64 dayNumber(const Fields * f)
 {
 	// Julian day number at noon.  Dates before 15 October 1582 are Julian, as in the library.
 	int64 a = (14 - f->month) / 12, y = f->year + 4800 - a, m = f->month + 12 * a - 3;

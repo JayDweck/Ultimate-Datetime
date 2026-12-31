@@ -232,7 +232,7 @@ SELECT p, tai_trunc(p, '2016-12-31 23:59:60.25'), tai_trunc(p, '1961-08-02 01:02
 (7 rows)
 
 SELECT tai_part('century', '2020-01-01');
-ERROR:  unit "century" not recognized for type tai_datetime
+ERROR:  unit "century" not recognized
 SELECT tai_trunc('year', '13826151189-12-25 13:00 BC');
            tai_trunc            
 --------------------------------
@@ -304,6 +304,16 @@ SELECT '[2020-01-01, 2020-02-01)'::tai_range @> '2020-01-31 23:59:59.99999999999
  t      | f
 (1 row)
 
+CREATE TABLE periods AS SELECT tai_range('2020-01-01'::tai_datetime + '1h'::tai_duration * n, '2020-01-01'::tai_datetime + '1h'::tai_duration * (n + 2)) AS p FROM generate_series(0, 9999) AS n;
+CREATE INDEX ON periods USING gist (p);
+ANALYZE periods;
+SELECT count(*) FROM periods WHERE p @> '2020-02-01 00:30'::tai_datetime;
+ count 
+-------
+     2
+(1 row)
+
+DROP TABLE periods;
 -- Binary
 SELECT encode(tai_datetime_send('2016-12-31 23:59:60.5'), 'hex'), encode(tai_duration_send('-0.5'), 'hex');
               encode              |              encode              

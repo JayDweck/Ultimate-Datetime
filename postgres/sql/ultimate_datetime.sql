@@ -81,6 +81,11 @@ SELECT count(*) FROM (SELECT '4713-11-24 BC'::timestamptz + interval '1 day 01:0
 SELECT '1 day -00:00:00.5'::interval::tai_duration, 1.25::tai_duration, '-1.25'::tai_duration::numeric, '-0.000000000000000001'::tai_duration::numeric, '-1.25'::tai_duration::float8;
 SELECT '1 month'::interval::tai_duration;
 SELECT '[2020-01-01, 2020-02-01)'::tai_range @> '2020-01-31 23:59:59.999999999999999999'::tai_datetime AS inside, '[2020-01-01, 2020-02-01)'::tai_range && '[2020-02-01, 2020-03-01)'::tai_range AS overlaps;
+CREATE TABLE periods AS SELECT tai_range('2020-01-01'::tai_datetime + '1h'::tai_duration * n, '2020-01-01'::tai_datetime + '1h'::tai_duration * (n + 2)) AS p FROM generate_series(0, 9999) AS n;
+CREATE INDEX ON periods USING gist (p);
+ANALYZE periods;
+SELECT count(*) FROM periods WHERE p @> '2020-02-01 00:30'::tai_datetime;
+DROP TABLE periods;
 
 -- Binary
 SELECT encode(tai_datetime_send('2016-12-31 23:59:60.5'), 'hex'), encode(tai_duration_send('-0.5'), 'hex');

@@ -1,10 +1,10 @@
 # Build the PostgreSQL extension on Linux or macOS: make && sudo make install && make installcheck
 # For Windows, use build.bat.  To choose a version of PostgreSQL, add PG_CONFIG=/path/to/pg_config.
 MODULE_big = ultimate_datetime
-OBJS = ultimate_datetime_pg.o UltimateDatetime.o
+OBJS = ultimate_datetime_pg.o ultimate_datetime_uncertain.o UltimateDatetime.o LocalDatetime.o
 EXTENSION = ultimate_datetime
 DATA = ultimate_datetime--1.0.sql
-REGRESS = ultimate_datetime
+REGRESS = ultimate_datetime uncertain
 PG_CPPFLAGS = -I$(srcdir)/..
 
 PG_CONFIG ?= pg_config
@@ -24,4 +24,7 @@ override CFLAGS += -Wno-declaration-after-statement -Wno-missing-braces -Wno-unu
 UltimateDatetime.o: $(srcdir)/../UltimateDatetimeDLL/UltimateDatetime.c $(srcdir)/../UltimateDatetimeDLL/UltimateDatetime.h
 	$(CC) $(CFLAGS) $(CFLAGS_SL) -I$(srcdir)/.. -c -o $@ $<
 
-ultimate_datetime_pg.o: $(srcdir)/../UltimateDatetimeDLL/UltimateDatetime.h
+LocalDatetime.o: $(srcdir)/../LocalDatetimeDLL/LocalDatetime.c $(wildcard $(srcdir)/../LocalDatetimeDLL/*.h) $(srcdir)/../UltimateDatetimeDLL/UltimateDatetime.h
+	$(CC) $(CFLAGS) $(CFLAGS_SL) -I$(srcdir)/.. -c -o $@ $<
+
+ultimate_datetime_pg.o ultimate_datetime_uncertain.o: $(srcdir)/ultimate_datetime_pg.h $(srcdir)/../UltimateDatetimeDLL/UltimateDatetime.h $(srcdir)/../LocalDatetimeDLL/LocalDatetime.h
