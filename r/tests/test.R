@@ -173,6 +173,7 @@ check(d == to_julian(d) && d$day_of_week == 4 && d < date_coords(1776, 7, 5) && 
 check(date_coords(2019, 7, 4)$day_of_year == 185 && date_from_day_of_year(2019, 185) == date_coords(2019, 7, 4))
 check(date_from_weekday_rule(2019, 11, 4, "thursday") == date_coords(2019, 11, 28) && date_from_weekday_rule(2019, 5, "last", 1) == date_coords(2019, 5, 27))
 fails(date_from_weekday_rule(2019, 11, 5, "monday"), "datetime_error")
+fails(date_from_weekday_rule(2019, 3, "last", "tuesday", after = 27), "datetime_error")
 fails(date_coords(1752, 9, 5, calendar = "britain"), "datetime_error")
 fails(to_calendar(d, 7), "datetime_error")
 fails(to_calendar(d, 19588218), "datetime_error", 0x0020)

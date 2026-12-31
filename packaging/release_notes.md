@@ -1,14 +1,14 @@
 Dates and times from the Big Bang to the year 100 billion, to a resolution of one attosecond, with precision, uncertainty, leap seconds, time zones and historical calendars.
 
-## New in 1.0.1
+## New in 1.0.2
 
-This version corrects some wrong answers. They came from calling the library billions of times with random values. If you use 1.0.0, please replace it.
+This version corrects two wrong answers. They came from comparing the library with independent sources, such as the IANA time zone compiler, the leap second tables of the US Naval Observatory, and Java's calendars. The time zones, leap seconds and calendars agreed.
 
-- **Adding a calendar length with an uncertainty.** A time plus a `RelCalCoords` had an uncertainty 3 to 4 times too large, if the length's precision was months or coarser. "1 month ± 1 month" gave ± 3 months. If you saved results like this, calculate them again.
-- **Adding an exact whole number to an uncertain number**, or subtracting one, rounded the result to a whole number. 1 - 0.25 gave 0 ± 0.5. Dates, times and lengths were not affected.
-- **Years after the first billion.** Some weekdays, leap days and Julian dates were wrong. Julian dates that far ahead are now marked "Julian".
-- **Values that are not valid.** A precision that does not exist could stop a program. This and some other mistakes now give an error, such as a calendar that is not a real date.
-- **For C programs.** `isValidCalendar` is new. `offsetLocalCalCoords_old`, `offsetLocalCalCoordsDT_old` and `adjustPrecisionUncertainty`, which nothing used, are gone. `uInt32Mult` gives the right answer. The manual says when comparing local calendar values stops the program.
+- **The last weekday of a month, on or after a day.** The rule ignored the earliest day. The last Tuesday of March 2019, from the 29th on, gave the 26th. There is no such day, so it is now an error. Rules for the last week without an earliest day were not affected.
+- **An uncertain number smaller than its precision** always became 0. It is now rounded to the nearest. (891 ± 1) - (800 ± 200) gave 0 ± 200, and now gives 100 ± 200.
+- **The manual** says that the uncertainty of a quotient is an estimate, if the relative uncertainties are large.
+
+If you use 1.0.0, please also read [what 1.0.1 corrected](https://github.com/JayDweck/Ultimate-Datetime/releases/tag/v1.0.1).
 
 ## Downloads
 

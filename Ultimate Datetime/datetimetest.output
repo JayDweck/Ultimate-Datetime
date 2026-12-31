@@ -802,6 +802,7 @@ PASSED Very small lengths
 PASSED A length that is not a number
 PASSED Calendars that do not exist
 PASSED A weekday rule in a month that a calendar change skips
+PASSED The last Tuesday of a month, on or after a day
 PASSED The beginning and end of time
 PASSED A standard time without a time zone
 PASSED A LocalDatetime after the last leap second requires a future adjustment
@@ -813,6 +814,7 @@ PASSED The Julian calendar cannot be extended
 PASSED 1 + (0.1 +/- 0.01) is 1.10 +/- 0.01
 PASSED 1 - 0.25 is 0.75
 PASSED 1 + 2 is exact, and 7 + (120 +/- 20) is 130 +/- 20
+PASSED A value less than its precision is rounded to the nearest
 PASSED The text of a value that is not a number
 PASSED A calendar that is extended by a day from the end of February
 PASSED The day of the year of a date that does not exist

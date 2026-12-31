@@ -233,7 +233,7 @@ Run the test program from a folder containing `datetimetest.input`. It overwrite
 
 | Check | Original | With patch |
 |---|---|---|
-| Project suite | 691/691 | 821/821, with 130 tests added |
+| Project suite | 691/691 | 823/823, with 132 tests added |
 | Date to ticks, 1,880,047 dates | 0 wrong | 0 wrong |
 | Ticks to date, same dates | 36,459 wrong | 0 wrong |
 | Gregorian to Julian, 298,403 days, 1583-2399 | 1,845 wrong | 0 wrong |
@@ -478,7 +478,14 @@ The "Memory checks" job on GitHub builds the libraries and the Python extension 
 
 ## 9. Limits
 
-The Xcode projects were not tried. The 32-bit tick build (`Ticks32` instead of `Ticks64` in `UltimateDatetime.h`) passed all 809 C tests on Windows on 2026-12-30. GitHub does not test it, by choice. Formatting, uncertain-number arithmetic and the zone-table builder were only skimmed. Zone results were compared with a separate implementation, not with IANA's own compiler.
+The Xcode projects were not tried. The 32-bit tick build (`Ticks32` instead of `Ticks64` in `UltimateDatetime.h`) passed all 809 C tests on Windows on 2026-12-30. GitHub does not test it, by choice. Formatting was only skimmed.
+
+On 2026-12-31 the results were compared with independent sources: IANA's `zic`, Joda-Time, Java, ERFA, and the tables of the US Naval Observatory and the IERS. See `independent/README.md`. Dates, times, time zones and comparisons had no unexpected differences. Two faults were found and fixed:
+
+- A weekday rule for the last week ignored the earliest day to consider.
+- An uncertain number below its precision always became 0, instead of the nearest: 91 with a precision of 100 is now 100.
+
+The uncertainty of a quotient is only an estimate if the relative uncertainties are large. The manual says so.
 
 ## Assets
 
