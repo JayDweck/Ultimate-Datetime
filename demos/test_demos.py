@@ -35,7 +35,11 @@ LIBRARY_ERRORS = {"Before / after specification": "The clocks went back, so this
 
 class Demo(Program):
     def question(self, name, **values):
-        answer = json.loads(self.ask(name, values).decode("utf-8"))
+        text = self.ask(name, values).decode("utf-8")
+        try:
+            answer = json.loads(text)
+        except ValueError:
+            sys.exit("%s did not answer %s %s correctly: %r\n%s" % (self.language, name, values, text[:300], self.output()[-2000:]))
         assert answer.pop("ms") >= 0
         if "problem" in answer:
             sys.exit("%s cannot answer %s %s: %s" % (self.language, name, values, answer["problem"]))

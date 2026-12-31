@@ -406,8 +406,10 @@ static void regressionChecks(FILE *ofp)
 	}
 
 	d = createDateCoords(0, 2019, 7, 23, 0);
-	d.dateInit = InvalidMonth;
-	reportCheck(ofp, convertToJulian(d).dateInit == InvalidMonth && convertToUTCGregorian(d).dateInit == InvalidMonth, "Converting a date that is not valid keeps its error");
+	d.dateInit = 0xCCCC;
+	reportCheck(ofp, convertToJulian(d).dateInit == 0 && convertToJulian(d).dayOfMonth == 10 && dayOfTheWeek(d) == 2, "A date can be used if a program did not set dateInit");
+	d.month = 13;
+	reportCheck(ofp, (convertToJulian(d).dateInit & InvalidMonth) != 0 && (convertToUTCGregorian(d).dateInit & InvalidMonth) != 0, "Converting a date that is not valid keeps its error");
 
 	// An exact number does not limit the precision of a sum
 	{

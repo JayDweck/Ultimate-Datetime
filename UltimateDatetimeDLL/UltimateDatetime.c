@@ -10452,12 +10452,21 @@ DateCoords uTCGregorianToJulian(DateCoords dateUTCGreg)
 	}
 }
 
+static int isInvalidDate(DateCoords * date)
+{
+	// Determine whether a date that is marked as invalid really is.  A program can set the fields of a DateCoords
+	//	without setting dateInit, so its value can be anything.  Set it to the correct value.
+	if (date->dateInit == 0 || date->calendar >= e9) return 0;
+	date->dateInit = checkDateCoordsElements(date->gigayear, date->year, date->month, date->dayOfMonth, date->calendar);
+	return date->dateInit != 0;
+}
+
 DateCoords convertToUTCGregorian(DateCoords dateCal)
 {
 	// Convert a date on a specified Gregorian calendar to a UTC Gregorian date
 	// If dateCal is not a valid date, return it with its error
 	DateCoords dateUTCGreg = { 0 }, dateJulian = { 0 };
-	if (dateCal.dateInit != 0) return dateCal;
+	if (isInvalidDate(&dateCal)) return dateCal;
 
 	// Check if conversion is necessary
 	if (dateCal.calendar == 0) return dateCal;
@@ -10559,7 +10568,7 @@ DateCoords convertToJulian(DateCoords dateCalIn)
 	// Convert a date on a specified calendar to a Julian date
 	// If dateCalIn is not a valid date, return it with its error
 	DateCoords dateJulian, dateCal = dateCalIn;
-	if (dateCalIn.dateInit != 0) return dateCalIn;
+	if (isInvalidDate(&dateCal)) return dateCal;
 
 	// If the calendar was extended due to a translation from wall time to
 	//	universal time, convert to non-extended calendar

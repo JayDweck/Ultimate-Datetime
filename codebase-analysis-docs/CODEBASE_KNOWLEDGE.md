@@ -233,7 +233,7 @@ Run the test program from a folder containing `datetimetest.input`. It overwrite
 
 | Check | Original | With patch |
 |---|---|---|
-| Project suite | 691/691 | 819/819, with 128 tests added |
+| Project suite | 691/691 | 820/820, with 129 tests added |
 | Date to ticks, 1,880,047 dates | 0 wrong | 0 wrong |
 | Ticks to date, same dates | 36,459 wrong | 0 wrong |
 | Gregorian to Julian, 298,403 days, 1583-2399 | 1,845 wrong | 0 wrong |
@@ -466,6 +466,7 @@ The "Memory checks" job on GitHub builds the libraries and the Python extension 
 ## 7. Before changing the code
 
 - Any static buffer that is changed must be `THREAD_LOCAL`, as in 5.30.
+- Do not trust `dateInit` alone: a program can set the fields of a `DateCoords` without it. To find uses of values that were never set, build with `-ftrivial-auto-var-init=pattern` and run the C tests.
 - A new leap second means updating `numLeapSeconds`, `UTCLeapDates` and `leapTicks` together.
 - Changing a C struct means changing the matching Julia `struct`, and those in `python/ultimate_datetime/_native.py`, `cpp/ultimate_datetime.hpp` and `csharp/UltimateDatetime/Native.cs`.
 - New zone data may exceed `maxTimeZonePeriods` (127), and may use syntax the generator does not support; it stops with an error for the cases known.
