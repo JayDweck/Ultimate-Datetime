@@ -14,15 +14,14 @@ ifeq ($(shell uname -s), Linux)
 SHLIB_LINK += -Wl,-Bsymbolic
 endif
 SHLIB_LINK += -lm
+# Bitcode is only for inlining the functions in queries, and would need Clang
+override with_llvm = no
 include $(PGXS)
 
 # The style of the library is not PostgreSQL's
-override CFLAGS += -Wno-declaration-after-statement
+override CFLAGS += -Wno-declaration-after-statement -Wno-missing-braces -Wno-unused-variable -Wno-unused-but-set-variable -Wno-missing-prototypes
 
 UltimateDatetime.o: $(srcdir)/../UltimateDatetimeDLL/UltimateDatetime.c $(srcdir)/../UltimateDatetimeDLL/UltimateDatetime.h
 	$(CC) $(CFLAGS) $(CFLAGS_SL) -I$(srcdir)/.. -c -o $@ $<
 
 ultimate_datetime_pg.o: $(srcdir)/../UltimateDatetimeDLL/UltimateDatetime.h
-# Only for link-time optimization of the server, which this extension does not need
-%.bc:
-	@:

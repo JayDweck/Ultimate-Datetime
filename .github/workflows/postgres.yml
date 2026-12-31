@@ -64,7 +64,7 @@ jobs:
 
   windows:
     name: Windows
-    runs-on: windows-2022
+    runs-on: windows-2025 # Which has PostgreSQL 17
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7

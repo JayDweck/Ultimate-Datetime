@@ -8,6 +8,10 @@
 */
 #include "postgres.h"
 
+#if PG_VERSION_NUM < 160000
+#error This needs PostgreSQL 16 or later
+#endif
+
 #include <ctype.h>
 #include "common/hashfn.h"
 #include "common/int.h"
@@ -23,10 +27,6 @@
 
 #if defined(_MSC_VER)
 #include <intrin.h>
-#endif
-
-#if PG_VERSION_NUM < 160000
-#error This needs PostgreSQL 16 or later
 #endif
 
 PG_MODULE_MAGIC;
