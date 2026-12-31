@@ -29,15 +29,16 @@ The buttons at the top left change the language, and stay on the same page. The 
 
 These need only their own language. R also needs its package, and Julia needs `Nullables`.
 
-| Language | Command |
-|---|---|
-| C on Windows | Double-click `demos\c_demo.bat`, which builds it with Visual Studio and starts it |
-| C++ on Windows | Double-click `demos\cpp_demo.bat`, which does the same |
-| C and C++ on Linux and macOS | See below |
-| C# | `dotnet run --project demos/csharp -c Release`. On Windows, you can double-click `demos\csharp_demo.bat`. |
-| Python | `python demos/python_demo.py` |
-| R | `Rscript demos/r_demo.R`, or `source("demos/r_demo.R")` in R |
-| Julia | `julia demos/julia_demo.jl` |
+On Windows, double-click the batch file in the `demos` folder. Those for C and C++ build the program with Visual Studio first.
+
+| Language | Windows | Anywhere |
+|---|---|---|
+| C | `c_demo.bat` | See below |
+| C++ | `cpp_demo.bat` | See below |
+| C# | `csharp_demo.bat` | `dotnet run --project demos/csharp -c Release` |
+| Python | `python_demo.bat` | `python demos/python_demo.py` |
+| R | `r_demo.bat` | `Rscript demos/r_demo.R`, or `source("demos/r_demo.R")` in R |
+| Julia | `julia_demo.bat` | `julia demos/julia_demo.jl` |
 
 ```sh
 cmake -S demos -B build/demos
