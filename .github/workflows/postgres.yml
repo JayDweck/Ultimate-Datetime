@@ -1,0 +1,79 @@
+# Build and test the PostgreSQL extension when it or the library changes
+name: PostgreSQL
+
+on:
+  push:
+    paths: ['postgres/**', 'UltimateDatetimeDLL/**', '.github/workflows/postgres.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux, PostgreSQL ${{ matrix.version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+        version: [16, 17, 18]
+        include:
+          - { os: ubuntu-24.04-arm, version: 18 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install PostgreSQL
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-${{ matrix.version }} postgresql-server-dev-${{ matrix.version }}
+      - name: Build and test
+        run: |
+          BIN=/usr/lib/postgresql/${{ matrix.version }}/bin
+          export PG_CONFIG=$BIN/pg_config PATH="$BIN:$PATH" PGHOST=/tmp PGPORT=5499
+          $BIN/initdb -D "$RUNNER_TEMP/data" -U "$USER" -A trust -E UTF8 --locale=C
+          $BIN/pg_ctl -D "$RUNNER_TEMP/data" -l "$RUNNER_TEMP/log.txt" -o "-k /tmp -p $PGPORT" -w start
+          cd postgres
+          make PG_CONFIG=$PG_CONFIG
+          sudo make install PG_CONFIG=$PG_CONFIG
+          make installcheck PG_CONFIG=$PG_CONFIG || { cat regression.diffs; exit 1; }
+          cd .. && sh build.sh && python -m pip install ./python
+          python postgres/check_random.py 30000 1 -d postgres
+
+  macos:
+    name: macOS, PostgreSQL 18
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and test
+        run: |
+          brew install postgresql@18
+          export PATH="$(brew --prefix postgresql@18)/bin:$PATH"
+          initdb -D "$RUNNER_TEMP/data" -U "$USER" -A trust -E UTF8 --locale=C
+          pg_ctl -D "$RUNNER_TEMP/data" -l "$RUNNER_TEMP/log.txt" -o "-k /tmp" -w start
+          export PGHOST=/tmp
+          cd postgres
+          make && make install
+          make installcheck || { cat regression.diffs; exit 1; }
+
+  windows:
+    name: Windows
+    runs-on: windows-2025 # Which has PostgreSQL 17
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and test
+        shell: cmd
+        run: |
+          "%PGBIN%\initdb" -D "%RUNNER_TEMP%\data" -U postgres -A trust -E UTF8 --locale=C || exit /b 1
+          "%PGBIN%\pg_ctl" -D "%RUNNER_TEMP%\data" -l "%RUNNER_TEMP%\log.txt" -o "-p 5433" -w start
+          set PGPORT=5433
+          set PGUSER=postgres
+          set PGPASSWORD=
+          postgres\build.bat "%PGROOT%" test

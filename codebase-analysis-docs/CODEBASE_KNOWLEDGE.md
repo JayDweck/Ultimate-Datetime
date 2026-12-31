@@ -455,6 +455,15 @@ All follow the design of the Python package.
 | C# | `csharp/UltimateDatetime`: `Native.cs` calls C, `Types.cs` has the public types, and `Comparisons.cs` has the 20 comparisons | Declared again in `Native.cs` | `dotnet run --project csharp/Tests` |
 | R | `r/R/values.R` and `r/src/glue.c` | From the C headers. The package compiles the C source files itself, so it can only be installed from the project folder. A vector is a list of the bytes of the C structures, or no bytes for `NA`. | `r/tests/test.R` |
 
+### PostgreSQL
+
+`postgres/` is an extension, described in its README. `ultimate_datetime_pg.c` is compiled together with `UltimateDatetime.c`, and does not use `LocalDatetimeDLL`.
+
+- `tai_datetime` stores only the ticks, as two 64-bit integers. Arithmetic is done on the ticks, and the library converts them to and from UTC.
+- **1958-1971.** Several ticks can have the same UTC time, to an attosecond, and the forward jumps have ticks with no UTC time. `makeInstant` converts these to UTC and back, as the library does. Otherwise a backup, which is text, would not restore the same value. Every `tai_datetime` that is calculated must be made by `makeInstant`.
+- `check_random.py` compares it with the Python package. 240,000 random times had the same ticks, differences, sums, buckets and parts.
+- The input and output functions are declared IMMUTABLE, so adding a leap second changes the text of later stored times. The stored ticks do not change.
+
 ### The manual
 
 `MANUAL.md` has the ideas in part 1, a chapter for each language in part 2, with the same sections in the same order, and a reference for each language in part 3. `assets/check_manual.py` runs the examples of all six languages, and checks that each reference lists every public function and that the links work. After changing an example, run it with `--update` to put the new output in the manual.

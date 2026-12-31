@@ -65,3 +65,5 @@
 # Scripts for sh must not have Windows line endings
 *.sh text eol=lf
 *.bat text eol=crlf
+postgres/sql/*.sql text eol=lf
+postgres/expected/*.out text eol=lf

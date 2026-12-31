@@ -1,0 +1,5 @@
+comment = 'Exact times from the Big Bang to the year 100 billion, with leap seconds and attoseconds'
+default_version = '1.0'
+module_pathname = '$libdir/ultimate_datetime'
+relocatable = true
+trusted = false
