@@ -40,7 +40,8 @@ def build(command):
     """Run a compiler, and return an error with its last lines if it fails"""
     result = subprocess.run(command, cwd=str(PROJECT), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if result.returncode != 0:
-        raise Missing("It could not be built:  " + "  ".join(result.stdout.decode("utf-8", "replace").strip().splitlines()[-4:]))
+        lines = result.stdout.decode("utf-8", "replace").strip().splitlines()
+        raise Missing("It could not be built:  " + "  ".join([line for line in lines if "error" in line.lower()][:6] or lines[-6:]))
 
 
 BUILDING = threading.Lock()  # C and C++ are built together

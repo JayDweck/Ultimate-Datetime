@@ -7,8 +7,11 @@ for /f "usebackq delims=" %%i in (`"%WHERE%" -latest -products * -requires Micro
 if not defined VS goto missing
 set "PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%"
 call "%VS%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 -no_logo || goto failed
-cmake -S "%~dp0." -B "%~dp0..\build\demos" > nul || goto failed
-cmake --build "%~dp0..\build\demos" --config Release -- -nologo -v:q || goto failed
+rem Use the cmake of Visual Studio, since another one, such as that of Rtools, may choose another compiler
+set "CMAKE=%VS%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+if not exist "%CMAKE%" set "CMAKE=cmake"
+"%CMAKE%" -S "%~dp0." -B "%~dp0..\build\demos" > nul || goto failed
+"%CMAKE%" --build "%~dp0..\build\demos" --config Release -- -nologo -v:q || goto failed
 exit /b 0
 :missing
 echo This needs Visual Studio with "Desktop development with C++".

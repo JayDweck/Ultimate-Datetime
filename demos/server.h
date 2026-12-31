@@ -184,7 +184,7 @@ static void demoServe(Socket connection)
 static DWORD WINAPI demoThread(void * connection) { demoServe((Socket)(UINT_PTR)connection); return 0; }
 static DWORD WINAPI demoAccept(void * server)
 {
-	for (;;)
+	while (demoAnswer != NULL) /* Always */
 	{
 		Socket connection = accept((Socket)(UINT_PTR)server, NULL, NULL);
 		HANDLE thread;
@@ -193,12 +193,13 @@ static DWORD WINAPI demoAccept(void * server)
 		if (thread == NULL) demoClose(connection);
 		else CloseHandle(thread);
 	}
+	return 0;
 }
 #else
 static void * demoThread(void * connection) { demoServe((int)(long)connection); return NULL; }
 static void * demoAccept(void * server)
 {
-	for (;;)
+	while (demoAnswer != NULL) /* Always */
 	{
 		Socket connection = accept((int)(long)server, NULL, NULL);
 		pthread_t thread;

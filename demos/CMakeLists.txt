@@ -14,7 +14,7 @@ add_subdirectory(../cpp ultimate_datetime)
 find_package(Threads REQUIRED)
 add_executable(c_demo c_demo.c)
 add_executable(cpp_demo cpp_demo.cpp)
-target_include_directories(c_demo PRIVATE ..)
+target_include_directories(c_demo SYSTEM PRIVATE ..) # Without the warnings about the headers of the library
 target_link_libraries(c_demo PRIVATE LocalDatetimeDLL UltimateDatetimeDLL)
 target_link_libraries(cpp_demo PRIVATE ultimate_datetime)
 foreach(demo c_demo cpp_demo)
