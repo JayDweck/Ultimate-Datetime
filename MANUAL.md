@@ -2983,7 +2983,7 @@ The 20 [comparisons](#8-comparisons) are used like `can_equal(a, b)`:
 
 ## Appendix G. Error codes
 
-These are the same in every language. C, C++, C# and Python have names for them, and R gives the number.
+These are the same in every language. C, C++, C# and Python have names for them, and R gives the number. Julia prints the reason instead. To get the number in Julia, for the fields of a `UTCDatetime`, use `UltimateDatetime.checkDatetimeElements`: with `y=2019, m=13`, it gives `0x0008`.
 
 In C, they are the values of `taiInit`, `ldtInit`, `lccInit`, `ccInit`, `dateInit` and `timeInit`. More than one can be set.
 
