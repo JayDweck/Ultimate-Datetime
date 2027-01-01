@@ -14,6 +14,7 @@ permissions:
 
 env:
   PYTHONUTF8: 1
+  LC_ALL: C.UTF-8 # The containers have no language, and real computers do
 
 jobs:
   libraries:

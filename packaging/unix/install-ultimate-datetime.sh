@@ -593,6 +593,7 @@ developer() {
 	if [ ! -e "$CLONE/.git" ] || [ ! -f "$CLONE/build.sh" ]; then
 		printf 'Which folder should it go in? [%s] ' "$HOME/Ultimate-Datetime"
 		read -r CLONE <&3
+		# shellcheck disable=SC2088 # Someone could type a ~, which the shell does not expand here
 		case "$CLONE" in '') CLONE="$HOME/Ultimate-Datetime" ;; "~/"*) CLONE="$HOME/${CLONE#"~/"}" ;; /*) ;; *) CLONE="$(pwd)/$CLONE" ;; esac
 		if [ ! -e "$CLONE/.git" ] && [ -d "$CLONE" ] && [ -n "$(ls -A "$CLONE")" ]; then echo "$CLONE has other files.  Choose a new folder."; exit 1; fi
 	fi
