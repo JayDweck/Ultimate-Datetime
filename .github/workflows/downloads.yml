@@ -6,7 +6,7 @@ on:
   push:
     tags: ['v*']
     branches: ['**']
-    paths: ['packaging/**', 'demos/**', 'postgres/**', '.github/workflows/downloads.yml']
+    paths: ['packaging/**', 'demos/**', 'postgres/**', '.github/workflows/downloads.yml', '!**.md']
   workflow_dispatch:
 
 permissions:

@@ -2491,11 +2491,16 @@ Output:
 `tai_seconds` divides a table into chunks, with a length in seconds. Add an index on the time too:
 
 ```text
-SELECT create_hypertable('readings', by_range('t', 86400, partition_func => 'tai_seconds'));
+SELECT create_hypertable('readings', by_range('t', 86400,
+  partition_func => 'tai_seconds(tai_datetime)'::regprocedure::oid::regproc));
 CREATE INDEX ON readings (t);
 ```
 
-Queries skip the chunks that they do not need, and compression works. This was tried with `tai_datetime` and TimescaleDB 2.32.3. TimescaleDB's own functions for time, such as `time_bucket`, do not accept these types.
+- **For another type**, write `tai_seconds(utc_datetime)` or `tai_seconds(local_datetime)`. The type must be there: with only the name, the error is `more than one function named "tai_seconds"`.
+- **If the table already has rows**, add `migrate_data => true` after `by_range(...)`.
+- **If the time is the primary key**, it has an index already, so leave out `CREATE INDEX`.
+
+Queries skip the chunks that they do not need, and compression works. This was tried with TimescaleDB 2.32.3. TimescaleDB's own functions for time, such as `time_bucket`, do not accept these types.
 
 ### Errors
 
