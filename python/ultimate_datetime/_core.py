@@ -1293,10 +1293,7 @@ class LocalDatetime(_Instant):
     @property
     def utc_offset(self):
         """The TAIRelDatetime to subtract from this local time to get UTC"""
-        utc, here = self.to_utc(), self.cal_coords.to_gregorian()
-        seconds = [_seconds_of_day(value) for value in (here, utc)]
-        days = (here.date.day_of_week - utc.cal_coords.date.day_of_week + 1) % 7 - 1
-        return TAIRelDatetime(days=days, nanoseconds=seconds[0] - seconds[1])
+        return _wrap(TAIRelDatetime, _loc.utcOffsetOfLocalDatetime(self._c))
 
     @property
     def nanosecond(self):
@@ -1344,11 +1341,6 @@ class LocalDatetime(_Instant):
             return _wrap(LocalDatetime, _loc.subtractRelCalFromLocalDatetime(self._c, other._c, self._next_adjust))
         pair = self._pair(other)
         return NotImplemented if pair is None else _wrap(TAIRelDatetime, _loc.diffLocalDatetimes(*pair))
-
-
-def _seconds_of_day(value):
-    """Nanoseconds since midnight"""
-    return ((value.hour * 60 + value.minute) * 60 + value.second) * E9 + value.nanosecond
 
 
 @_ordering("LocalCalCoordsDT")

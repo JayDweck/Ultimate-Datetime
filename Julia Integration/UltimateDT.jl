@@ -15,7 +15,7 @@ export TAITicks, TAIRelTicks, UTCDatetime, TAIRelDatetime, UncertainFloat64, Dat
 export UTCOffset, UTCDatetime, CalCoords, RelCalCoords, LocalCalCoordsDT, LocalDatetime
 export asJulian, asGregorian, asCalendar
 export LDOM, NDONM, EOMError
-export showDatetime, translate, adjust, calendarDifference, translateToUniversal, timeZoneName
+export showDatetime, translate, adjust, calendarDifference, utcOffset, translateToUniversal, timeZoneName
 # Open the C libraries
 libraryPrefix = Sys.iswindows() ? "" : "lib"
 libraryPath(folder, name) = joinpath(folder, libraryPrefix * name * "." * Libdl.dlext)
@@ -1598,6 +1598,10 @@ end
 function calendarDifference(x::UTCDatetime, y::UTCDatetime)
     return ccall((:calendarDifferenceUTCDatetimes,UDTPath), RelCalCoords, (UTCDatetime, UTCDatetime), x, y)
 end
+# The length of time to subtract from a local time to get UTC
+function utcOffset(x::LocalDatetime)
+    return ccall((:utcOffsetOfLocalDatetime,LocPath), TAIRelDatetime, (LocalDatetime,), x)
+end
 function calendarDifference(x::LocalDatetime, y::LocalDatetime)
     return ccall((:calendarDifferenceLocalDatetimes,LocPath), RelCalCoords, (LocalDatetime, LocalDatetime), x, y)
 end
@@ -2359,6 +2363,7 @@ end
     @test !(july23 ==″ UTCDatetime(y=2019,m=7,d=22,h=15))
     @test string(july23 + TAIRelDatetime(h=1)) == "23-Jul-2019 13h ± 12 hours UTC"
     @test string(july23 + TAIRelDatetime(d=1)) == "24-Jul-2019 UTC"
+    @test utcOffset(LocalDatetime(7,23,2019,"America/New_York",h=22)) == TAIRelDatetime(h=4,isneg=true)
     @test string(calendarDifference(UTCDatetime(y=2020,m=3,d=15,p=3,u=2), UTCDatetime(y=2019,m=1,d=10,p=3,u=1))) == "1 year 2 months 5 days ± 3 days"
     @test !(day == day)
     @test day ==‴ day

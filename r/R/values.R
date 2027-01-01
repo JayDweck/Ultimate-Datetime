@@ -328,11 +328,7 @@ adjust <- function(x) {
 
 utc_offset_of <- function(x) {
   needs(x, "local_datetime")
-  here <- fields(to_gregorian(as_cal_coords(x)))
-  utc <- fields(as_utc(x))
-  days <- (to_gregorian(as_date_coords(x))$day_of_week - as_date_coords(as_utc(x))$day_of_week + 1) %% 7 - 1
-  tai_rel_datetime(days, here$hour - utc$hour, here$minute - utc$minute, here$second - utc$second,
-                   here$nanosecond - utc$nanosecond)
+  unary(C_localUtcOffset, x, "tai_rel_datetime")
 }
 
 # Fields ----------------------------------------------------------------------------------------------------------

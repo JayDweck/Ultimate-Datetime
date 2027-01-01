@@ -2711,6 +2711,7 @@ UTCDatetime createUTCDatetimeFromLocalDatetime(LocalDatetime ldt);
 | `rangeOfLocalDatetime(x)`, `midpointOfLocalDatetime(x)` | As `rangeOfUTCDatetime` and `midpointOfUTCDatetime` |
 | `diffLocalDatetimes(a, b)` | `a - b` |
 | `calendarDifferenceLocalDatetimes(a, b)` | The same on the calendar, as a `RelCalCoords` |
+| `utcOffsetOfLocalDatetime(x)` | The difference from UTC, as a `TAIRelDatetime` |
 | `addRelToLocalDatetime(x, r, futureAdjust)`, `subtractRelFromLocalDatetime(...)` | Add or subtract a `TAIRelDatetime` |
 | `addRelCalToLocalDatetime(x, c, futureAdjust)`, `subtractRelCalFromLocalDatetime(...)` | Add or subtract a `RelCalCoords` |
 | `adjustLocalDatetime(x)` | Update a saved value |
@@ -3205,6 +3206,7 @@ TAIRelTicks([gs=0, s=0, ns=0, as=0, isneg=false])
 | `calendarDifference(a, b)` | `a - b` [on the calendar](#the-time-between-two-dates-on-the-calendar), as a `RelCalCoords`. Both must be the same type. |
 | `translateToUniversal(x)` | Change a `LocalCalCoordsDT` to universal time |
 | `timeZoneName(x)` | The zone of a `LocalDatetime` |
+| `utcOffset(x)` | The difference from UTC of a `LocalDatetime` |
 | `adjust(x)` | Update a saved `UTCDatetime` or `LocalDatetime` |
 | `asGregorian(x)`, `asJulian(x)`, `asCalendar(x, cal)` | Change the calendar of a `DateCoords` or `CalCoords` |
 | `showDatetime(m, d, y; ...)` | Format fields as text, without checking them. The frame `f` is a character: `'u'`, `'s'` or `'w'`. |

@@ -188,6 +188,7 @@ static SEXP newUncertain(SEXP args)
 	{ RESULTS(XLENGTH(x), To, From a; if (get(x, i, &a, sizeof(a))) { value = expression; code = field; } else isNA = 1; ) }
 UNARY(utcAdjust, UTCDatetime, UTCDatetime, adjustUTCDatetime(a), value.taiInit)
 UNARY(localAdjust, LocalDatetime, LocalDatetime, adjustLocalDatetime(a), value.ldtInit)
+UNARY(localUtcOffset, LocalDatetime, TAIRelDatetime, utcOffsetOfLocalDatetime(a), value.relInit)
 UNARY(localToUtc, LocalDatetime, UTCDatetime, createUTCDatetimeFromLocalDatetime(a), value.taiInit)
 UNARY(localToLcc, LocalDatetime, LocalCalCoordsDT, createLocalCalCoordsDTFromLocalDatetime(a), value.lccInit)
 UNARY(lccToUtc, LocalCalCoordsDT, UTCDatetime, createUTCDatetimeFromLocalCalCoordsDT(a, s8(OPTION(0)), s8(OPTION(1))), value.taiInit)
@@ -401,7 +402,7 @@ static SEXP zones(SEXP older)
 static const R_CallMethodDef entries[] = {
 	ENTRY(newUtc, 1), ENTRY(newUtcFraction, 1), ENTRY(newLocal, 2), ENTRY(newDate, 1), ENTRY(newDateFromDay, 1), ENTRY(newDateFromRule, 1),
 	ENTRY(newCal, 1), ENTRY(newRel, 1), ENTRY(newRelFraction, 1), ENTRY(newRelCal, 1), ENTRY(newOffset, 2), ENTRY(newUncertain, 1),
-	ENTRY(utcAdjust, 2), ENTRY(localAdjust, 2), ENTRY(localToUtc, 2), ENTRY(localToLcc, 2), ENTRY(lccToUtc, 2), ENTRY(lccToLocal, 2),
+	ENTRY(utcAdjust, 2), ENTRY(localAdjust, 2), ENTRY(localToUtc, 2), ENTRY(localUtcOffset, 2), ENTRY(localToLcc, 2), ENTRY(lccToUtc, 2), ENTRY(lccToLocal, 2),
 	ENTRY(lccToCal, 2), ENTRY(utcToCal, 2), ENTRY(calToUtc, 2), ENTRY(calToDate, 2), ENTRY(calToCalendar, 2), ENTRY(dateToCalendar, 2),
 	ENTRY(relNegate, 2), ENTRY(relCalNegate, 2), ENTRY(offsetNegate, 2), ENTRY(uncertainNegate, 2),
 	ENTRY(utcToZone, 3), ENTRY(localToZone, 3), ENTRY(lccToZone, 3), ENTRY(calToLcc, 3),
