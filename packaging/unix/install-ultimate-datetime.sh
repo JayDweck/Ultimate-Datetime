@@ -21,11 +21,11 @@ case "$SYSTEM" in
 	Linux)
 		TARGET="${XDG_DATA_HOME:-$HOME/.local/share}/ultimate-datetime"
 		WHEELS=manylinux
-		ENDING=sh ;;
+		ENDING='sh' ;;
 	Darwin)
 		TARGET="$HOME/Applications/Ultimate Datetime"
 		WHEELS=macosx
-		ENDING=command ;; # Finder runs these after a double-click
+		ENDING='command' ;; # Finder runs these after a double-click
 	*) echo "This is for Linux and macOS.  On Windows, use Install-Ultimate-Datetime.bat."; exit 1 ;;
 esac
 FOLDER="$TARGET/project"
@@ -66,7 +66,7 @@ fetch() { # ADDRESS FILE
 # ---- Files of the release
 
 sums() { if have sha256sum; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1; }
-name_of() { sed -n 's/^[0-9a-f]\{64\} [ *]//p' "$WORK/SHA256SUMS.txt" | grep -E "$1" | head -n 1; }
+name_of() { sed -n 's/^[0-9a-f]\{64\} [ *]//p' "$WORK/SHA256SUMS.txt" | grep -E -e "$1" | head -n 1; }
 
 get_file() { # NAME.  Download it, and check that it is the one that GitHub built
 	[ -n "$1" ] || { problem "The release has no file for this system"; return 1; }
@@ -75,8 +75,9 @@ get_file() { # NAME.  Download it, and check that it is the one that GitHub buil
 		if [ -n "${ULTIMATE_DATETIME_FILES:-}" ]; then cp "$ULTIMATE_DATETIME_FILES/$1" "$WORK/$1"
 		else fetch "$PROJECT/releases/download/v$VERSION/$1" "$WORK/$1"; fi || { problem "Could not download $1"; return 1; }
 	fi
-	expected=$(grep -F " $1" "$WORK/SHA256SUMS.txt" | grep -E "[ *]$(printf '%s' "$1" | sed 's/[.]/[.]/g')\$" | cut -c 1-64)
-	if [ "$(sums "$WORK/$1")" != "$expected" ]; then
+	pattern=$(printf '%s' "$1" | sed 's/[.]/[.]/g')
+	expected=$(sed -n "s/^\([0-9a-f]*\) [ *]$pattern\$/\1/p" "$WORK/SHA256SUMS.txt")
+	if [ -z "$expected" ] || [ "$(sums "$WORK/$1")" != "$expected" ]; then
 		rm -f "$WORK/$1"
 		problem "$1 was damaged on the way, so it was not used.  Please try again."
 	fi
@@ -107,7 +108,7 @@ install_project() {
 		Darwin-x86_64) platform=macOS-Intel ;;
 		*) problem "There are no libraries for $SYSTEM on $MACHINE.  The manual says how to build them."; return 1 ;;
 	esac
-	libraries=$(name_of "-libraries-$platform[.]tar[.]gz\$")
+	libraries=$(name_of "-libraries-${platform}[.]tar[.]gz\$")
 	manual=$(name_of '-manual[.]pdf$')
 	get_file "$libraries" && get_file "$manual" || return 1
 	echo "  Getting the source"
@@ -179,7 +180,8 @@ install_packages() { # NAME PACKAGE...  Install those that are missing, and reme
 
 find_python() {
 	# The newest Python that the release has a package for
-	PYTHON= WHEEL=
+	PYTHON=''
+	WHEEL=''
 	for program in python3.15 python3.14 python3.13 python3.12 python3.11 python3.10 python3.9 python3; do
 		have "$program" || continue
 		# On a new Mac, python3 only offers to install the tools for developers

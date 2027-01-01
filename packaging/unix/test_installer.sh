@@ -57,5 +57,5 @@ fact "nothing is removed without a yes" [ -d "$TARGET/project/demos" ]
 run 0 "y y y y y y y y y y y y" "$TARGET/Uninstall.$ENDING"
 fact "nothing was left behind" [ "$(cd "$TARGET" && find . -type f)" = ./project/mine.txt ]
 fact "every program could be removed" eval '! says "could not be removed"'
-while IFS='|' read -r title by packages; do fact "$title was removed" says "Removing $title"; done < "$LOG.programs"
+while IFS='|' read -r title _; do fact "$title was removed" says "Removing $title"; done < "$LOG.programs"
 echo "The installer works"
