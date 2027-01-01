@@ -33,6 +33,7 @@ for part in "Ultimate Datetime" Demonstrations Python R Julia PostgreSQL; do fac
 fact "the manual" [ -f "$TARGET/Ultimate Datetime manual.pdf" ]
 echo "Programs that it installed:"; cat "$TARGET/installed programs.txt" 2>/dev/null
 cp "$TARGET/installed programs.txt" "$LOG.programs" 2>/dev/null || : > "$LOG.programs"
+cp "$TARGET/new packages.txt" "$LOG.new" 2>/dev/null || : > "$LOG.new"
 # Build and use the demonstrations, and leave what they make
 (cd "$TARGET/project" && PATH="$HOME/.juliaup/bin:$PATH" ../python/bin/python demos/test_demos.py c cpp python r julia)
 fact "the demonstrations answer" [ $? = 0 ]
@@ -64,6 +65,7 @@ fact "every program could be removed" eval '! says "could not be removed"'
 while IFS='|' read -r title _; do fact "$title was considered" says "Removing $title"; done < "$LOG.programs"
 # Nothing else here needs these, if the installer added them
 if grep -q "^R|" "$LOG.programs"; then fact "R was removed" eval '! command -v Rscript > /dev/null'; fi
-if grep -q "^PostgreSQL|" "$LOG.programs"; then fact "PostgreSQL was removed" eval '! says "So PostgreSQL was kept" && ! ls /usr/lib/postgresql/*/bin/postgres > /dev/null 2>&1'; fi
+if grep -q "^PostgreSQL|" "$LOG.programs"; then fact "PostgreSQL was removed" eval '! says "So PostgreSQL was kept"'; fi
+if grep -qE '^postgresql-[0-9]+$' "$LOG.new"; then fact "the server was removed" eval '! ls /usr/lib/postgresql/*/bin/postgres > /dev/null 2>&1'; fi
 if grep -q "^CMake|" "$LOG.programs"; then fact "CMake was removed" eval '! command -v cmake > /dev/null'; fi
 echo "The installer works"

@@ -718,7 +718,7 @@ try {
         Write-Host "Ultimate Datetime $Version" -ForegroundColor Cyan
         Write-Host 'Dates and times from the Big Bang to the year 100 billion.'
         Write-Host ''
-        if ((Test-Path -LiteralPath $List) -and (Read-YesNo 'It is already installed.  Do you want to remove it?' $false)) { Uninstall-UltimateDatetime }
+        if ((Test-Path -LiteralPath (Join-Path $Target 'Manual')) -and (Test-Path -LiteralPath $List) -and (Read-YesNo 'It is already installed.  Do you want to remove it?' $false)) { Uninstall-UltimateDatetime }
         else { Install-UltimateDatetime }
     }
 }
