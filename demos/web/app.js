@@ -274,6 +274,7 @@ async function arithmeticPage() {
   const unit = h("select", { style: "margin:0 18px 8px 0", onchange: change, "aria-label": "Unit" },
     ["seconds", "minutes", "hours", "days", "weeks", "months", "years"].map(name => h("option", {}, name)));
   const last = h("input", { type: "radio", name: "end", checked: true, onchange: change }), next = h("input", { type: "radio", name: "end", onchange: change });
+  const code = codePanel();
   const [exact, period, exactBetween, periodBetween] = ["", " b", "", " b"].map(kind => h("div", { class: "result" + kind }));
   const pair = (name1, result1, name2, result2) => h("div", { class: "two" }, h("div", {}, h("div", { class: "label" }, name1), result1), h("div", {}, h("div", { class: "label" }, name2), result2));
   const example = (a, b, n, name) => () => {
@@ -292,12 +293,13 @@ async function arithmeticPage() {
       h("label", { class: "choice" }, last, "Use its last day"), h("label", { class: "choice" }, next, "Continue in the next month")),
       pair("Exact length", exact, "Period on the calendar", period)),
     h("div", { class: "card" }, h("h3", {}, "Time between the start and this"), end.element,
-      pair("Exact length", exactBetween, "On the calendar, between the local dates and times", periodBetween)));
-  redraw = latest(() => {
+      pair("Exact length", exactBetween, "On the calendar, between the local dates and times", periodBetween)), code.element);
+  redraw = latest(async () => {
     try {
       const n = number(amount, "amount");
       if (Math.abs(n) > 1e11) throw new RangeError("The amount must be a whole number, up to 100 billion");
-      return ask("arithmetic", { a: start.get(), b: end.get(), n, unit: unit.value, next: next.checked ? 1 : 0 });
+      const values = { a: start.get(), b: end.get(), n, unit: unit.value, next: next.checked ? 1 : 0 };
+      return { ...await ask("arithmetic", values), values };
     } catch (error) {
       const problem = { error: error.message };
       return { exact: problem, period: problem, exactBetween: problem, periodBetween: problem };
@@ -309,13 +311,14 @@ async function arithmeticPage() {
     put(period, answer.period);
     put(exactBetween, answer.exactBetween);
     put(periodBetween, answer.periodBetween);
+    if (answer.values) code.draw("arithmetic", { ...answer.values, answer });
   });
   await clocks();
 }
 
 async function uncertaintyPage() {
   heading("Uncertainty", "Is one time before another?  If they are uncertain, the answer may be yes, no or perhaps.  So there are 20 comparisons, in place of the usual 6.");
-  const a = editor(() => redraw(), false), b = editor(() => redraw(), false), ranges = h("div", { class: "ranges" }), tests = h("div", { class: "tests" });
+  const a = editor(() => redraw(), false), b = editor(() => redraw(), false), ranges = h("div", { class: "ranges" }), tests = h("div", { class: "tests" }), code = codePanel();
   const example = (minute, later, precision, ua, ub) => () => {
     a.set([2019, 7, 23, 10, minute, 0, precision, ua]);
     b.set([2019, 7, 23, 10, minute + later, 0, precision, ub]);
@@ -328,7 +331,7 @@ async function uncertaintyPage() {
       ["One inside the other", example(0, 3, 1, 20, 2)], ["The same range", example(10, 0, 1, 5, 5)], ["The same minute", example(10, 0, 1, 0, 0)],
       ["A whole day, and 15:00", () => { a.set([2019, 7, 23, 0, 0, 0, 3, 0]); b.set([2019, 7, 23, 15, 0, 0, 99, 0]); return redraw(); }],
       ["Equal and exact", example(10, 0, 99, 0, 0)])),
-    h("div", { class: "card" }, ranges), tests);
+    h("div", { class: "card" }, ranges), tests, code.element);
   let shown;
   function draw(answer) {
     shown = answer;
@@ -354,9 +357,9 @@ async function uncertaintyPage() {
   const resized = () => shown && draw(shown);
   window.addEventListener("resize", resized);
   leave = () => window.removeEventListener("resize", resized);
-  redraw = latest(() => {
-    try { return ask("compare", { a: a.get(), b: b.get() }); } catch (error) { return { error: error.message }; }
-  }, draw);
+  redraw = latest(async () => {
+    try { const values = { a: a.get(), b: b.get() }; return { ...await ask("compare", values), values }; } catch (error) { return { error: error.message }; }
+  }, answer => { draw(answer); if (answer.values) code.draw("uncertainty", { ...answer.values, answer }); });
   await overlapping();
 }
 
@@ -369,7 +372,7 @@ async function calendarsPage() {
   const month = h("select", { style: "margin:0 8px 8px 0", "aria-label": "Month", onchange: () => redraw() }, MONTHS.map(name => h("option", {}, name)));
   const which = h("select", { class: "right", style: "margin-bottom:8px", "aria-label": "Calendar", onchange: () => redraw() }, CALENDARS.map(c => h("option", {}, c[0])));
   const days = h("div", { class: "days" }), note = h("p", { class: "hint", style: "margin:14px 0 0" }), selected = h("div", { class: "result" });
-  const details = h("div", { class: "intro" }), others = h("div", { class: "others" });
+  const details = h("div", { class: "intro" }), others = h("div", { class: "others" }), code = codePanel();
   let day = 1;
   const example = (y, m, d, calendar) => () => {
     [year.value, month.selectedIndex, day, which.selectedIndex] = [y, m - 1, d, CALENDARS.findIndex(c => c[0] === calendar)];
@@ -385,18 +388,20 @@ async function calendarsPage() {
   page.append(examples(["Rome, October 1582", example(1582, 10, 4, "Gregorian")], ["Britain, September 1752", britain], ["Sweden, February 1712", example(1712, 2, 30, "Swedish")],
     ["Russia, February 1918", example(1918, 2, 14, "Russia")], ["Greece, February 1923", example(1923, 2, 15, "Greece")]),
     h("div", { class: "calendar" }, h("div", { class: "card" }, h("div", { class: "row" }, h("button", { title: "The month before", onclick: move(-1) }, "‹"), year, month,
-      h("button", { title: "The next month", onclick: move(1) }, "›"), which), days, note), h("div", { class: "card" }, selected, details, others)));
-  redraw = latest(() => {
+      h("button", { title: "The next month", onclick: move(1) }, "›"), which), days, note), h("div", { class: "card" }, selected, details, others)), code.element);
+  redraw = latest(async () => {
     try {
       const y = number(year, "year");
       if (Math.abs(y) > 9999999999) throw new RangeError("The year must be from -9,999,999,999 to 9,999,999,999");
-      return ask("calendar", { year: y, month: month.selectedIndex + 1, day, calendar: CALENDARS[which.selectedIndex][1] });
+      const values = { year: y, month: month.selectedIndex + 1, day, calendar: CALENDARS[which.selectedIndex][1] };
+      return { ...await ask("calendar", values), values };
     } catch (error) { return { error: error.message }; }
   }, answer => {
     days.replaceChildren();
     others.replaceChildren();
     note.textContent = answer.error || "";
     selected.textContent = details.textContent = "";
+    if (answer.values) code.draw("calendars", { ...answer.values, answer });
     if (answer.error) return;
     const month31 = answer.days, numbers = month31.map(d => d[0]), last = numbers[numbers.length - 1];
     day = answer.day;
@@ -422,7 +427,7 @@ async function leapSecondsPage() {
   heading("Leap seconds", "The Earth is a little slower than atomic clocks, so UTC sometimes has a minute with 61 seconds.  Most software ignores them.  Select one, and watch it happen.");
   const BEFORE = 3; // Each list of times begins this many seconds before the leap second
   const dates = h("select", { size: 28, "aria-label": "Leap seconds", onchange: () => { stop(); tick = BEFORE; draw(); } });
-  const date = h("div"), clock = h("div", { class: "time" }), passed = h("div"), chart = h("div", { class: "chart" });
+  const date = h("div"), clock = h("div", { class: "time" }), passed = h("div"), chart = h("div", { class: "chart" }), code = codePanel();
   const play = h("button", { class: "primary", style: "width:90px", onclick: () => {
     if (timer) return stop();
     tick = 0;
@@ -443,6 +448,7 @@ async function leapSecondsPage() {
     [date.textContent, clock.textContent] = [now[0], time(now)];
     clock.classList.toggle("leap", now[3] === 60);
     passed.textContent = now[3] === 60 ? "The leap second" : `${now[4]} ${now[4] === 1 ? "second" : "seconds"} since ${time(leap.ticks[0])}`;
+    code.draw("leaps", { year: leap.year, month: leap.month, after: now[4] - BEFORE, text: `${now[0]} ${time(now)}` });
     drawChart();
   }
   function drawChart() {
@@ -466,7 +472,7 @@ async function leapSecondsPage() {
   }
   page.append(h("div", { class: "leaps fill" }, dates, h("div", { class: "side" }, h("div", { class: "clock" }, date, clock, passed),
     h("div", {}, play, h("button", { onclick: step(-1) }, "One second back"), h("button", { onclick: step(1) }, "One second forward")),
-    h("div", { class: "card" }, h("h3", {}, "Seconds that atomic time (TAI) is ahead of UTC"), chart))));
+    h("div", { class: "card" }, h("h3", {}, "Seconds that atomic time (TAI) is ahead of UTC"), chart))), code.element);
   const resized = () => { chart.replaceChildren(); drawChart(); };
   window.addEventListener("resize", resized);
   leave = () => { stop(); window.removeEventListener("resize", resized); };

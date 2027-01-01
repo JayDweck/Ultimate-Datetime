@@ -96,7 +96,7 @@ macOS does not let programs use libraries from the internet at first.  To allow 
 def demonstrations():
     folder = new_folder("Ultimate-Datetime-%s-demonstrations-Windows-x64" % VERSION)
     source = (".c", ".cpp", ".h", ".cs", ".csproj")
-    demos = [name for name in tracked("demos") if not name.endswith(source) and name not in ("demos/build.bat", "demos/CMakeLists.txt", "demos/test_demos.py")]
+    demos = [name for name in tracked("demos") if not name.endswith(source) and name not in ("demos/build.bat", "demos/CMakeLists.txt", "demos/test_demos.py", "demos/test_code.py")]
     copy(folder, demos + built("x64/Release/%s.dll") + built("build/demos/Release/%s.dll") + ["build/demos/Release/c_demo.exe", "build/demos/Release/cpp_demo.exe"] +
          tracked("LICENSE.md", "MANUAL.md", "Julia Integration/UltimateDT.jl", "python/ultimate_datetime", "csharp/README.md", "csharp/Demo/picture.png"))
     # dotnet publish made these, with .NET included
