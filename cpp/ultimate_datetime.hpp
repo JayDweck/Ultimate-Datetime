@@ -143,6 +143,7 @@ CalCoords subtractRelCalFromCalCoords(CalCoords, RelCalCoords);
 RelCalCoords diffCalCoords(CalCoords, CalCoords);
 RelCalCoords calendarDifferenceUTCDatetimes(UTCDatetime, UTCDatetime);
 RelCalCoords calendarDifferenceLocalDatetimes(LocalDatetime, LocalDatetime);
+TAIRelDatetime utcOffsetOfLocalDatetime(LocalDatetime);
 UncertainDouble createUncertainDouble(double, double, double);
 const char * asStringUncertainDouble(UncertainDouble);
 UncertainDouble negateUncertainDouble(UncertainDouble);
@@ -894,17 +895,7 @@ public:
 	FutureAdjust futureAdjust() const { return static_cast<FutureAdjust>(c_.tzFields >> 21 & 3); }
 	int daylightSavingMinutes() const { return c_.sToWMinutes; }
 	// The length of time to subtract from this local time to get UTC
-	TAIRelDatetime utcOffset() const
-	{
-		CalCoords here = calCoords().toGregorian(), utc = toUtc().calCoords();
-		TAIRelDatetime::Parts p;
-		p.days = (static_cast<int>(here.date().dayOfWeek()) - static_cast<int>(utc.date().dayOfWeek()) + 8) % 7 - 1;
-		p.hours = here.hour() - utc.hour();
-		p.minutes = here.minute() - utc.minute();
-		p.seconds = here.second() - utc.second();
-		p.nanoseconds = static_cast<std::int64_t>(here.nanosecond()) - utc.nanosecond();
-		return TAIRelDatetime(p);
-	}
+	TAIRelDatetime utcOffset() const { return TAIRelDatetime(c::utcOffsetOfLocalDatetime(c_)); }
 	c::Ticks tai() const { return c_.tai; }
 	CalCoords calCoords() const { return CalCoords(detail::valid(c::createLocalCalCoordsDTFromLocalDatetime(c_)).cc); }
 	DateCoords date() const { return calCoords().date(); }

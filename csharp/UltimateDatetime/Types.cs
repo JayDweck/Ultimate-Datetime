@@ -523,15 +523,7 @@ namespace UltimateDatetime
         /// <summary>The minutes that daylight saving time adds to standard time at this instant</summary>
         public int DaylightSavingMinutes => Value.SToWMinutes;
         /// <summary>The length of time to subtract from this local time to get UTC</summary>
-        public TAIRelDatetime UtcOffset
-        {
-            get
-            {
-                CalCoords here = CalCoords.ToGregorian(), utc = ToUtc().CalCoords;
-                int days = ((int)here.Date.DayOfWeek - (int)utc.Date.DayOfWeek + 8) % 7 - 1;
-                return new TAIRelDatetime(days, here.Hour - utc.Hour, here.Minute - utc.Minute, here.Second - utc.Second, here.Nanosecond - utc.Nanosecond);
-            }
-        }
+        public TAIRelDatetime UtcOffset => new TAIRelDatetime(Native.utcOffsetOfLocalDatetime(Value));
         /// <summary>The date and time, without the time zone</summary>
         public CalCoords CalCoords => new CalCoords(Native.Valid(Native.createLocalCalCoordsDTFromLocalDatetime(Value)).Cc);
         public DateCoords Date => CalCoords.Date;

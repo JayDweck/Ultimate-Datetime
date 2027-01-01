@@ -209,6 +209,7 @@ _declare(loc, {
     "adjustLocalDatetime": (Local, [Local]),
     "diffLocalDatetimes": (Rel, [Local, Local]),
     "calendarDifferenceLocalDatetimes": (RelCal, [Local, Local]),
+    "utcOffsetOfLocalDatetime": (Rel, [Local]),
     "addRelToLocalDatetime": (Local, [Local, Rel, u8]),
     "subtractRelFromLocalDatetime": (Local, [Local, Rel, u8]),
     "addRelCalToLocalDatetime": (Local, [Local, RelCal, u8]),

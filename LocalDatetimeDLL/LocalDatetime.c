@@ -4996,6 +4996,28 @@ TAIRelDatetime diffLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 		u2.precision, u2.uncertainty);
 }
 
+TAIRelDatetime utcOffsetOfLocalDatetime(LocalDatetime ldt)
+{
+	// Return the length of time to subtract from a LocalDatetime to get UTC, including daylight saving time
+	//	It is the difference of the fields, so it is also right for a saved value that was not adjusted.
+	UTCDatetime utc = createUTCDatetimeFromLocalDatetime(ldt);
+	int64_t nanoseconds, size;
+	int days, seconds;
+	if (utc.taiInit != 0) return deriveTAIRelDatetime(MaxRelTimePlus, 99, 0);
+	if (ldt.calendar == 0 && ldt.year == utc.year && ldt.month == utc.month)
+		days = (int)ldt.dayOfMonth - (int)utc.dayOfMonth;
+	else
+		// The dates are a day apart at most, so compare the days of the week, which are the same on every calendar
+		days = (dayOfTheWeek(createDateCoords(ldt.gigayear, ldt.year, ldt.month, ldt.dayOfMonth, ldt.calendar)) -
+			dayOfTheWeek(createDateCoords(utc.gigayear, utc.year, utc.month, utc.dayOfMonth, 0)) + 8) % 7 - 1;
+	nanoseconds = ((days * 24 + (int)ldt.hour - (int)utc.hour) * 3600 + ((int)ldt.minute - (int)utc.minute) * 60 + (int)ldt.second - (int)utc.second) * (int64_t)e9 +
+		(int64_t)getLDTNanoSecond(ldt) - (int64_t)getUTCNanosecond(utc);
+	size = (nanoseconds < 0 ? -nanoseconds : nanoseconds);
+	seconds = (int)(size / e9);
+	return createTAIRelDatetime(0, seconds / 86400, (uint8_t)(seconds / 3600 % 24), (uint8_t)(seconds / 60 % 60), (uint8_t)(seconds % 60), (uint32_t)(size % e9), 0,
+		nanoseconds < 0, 99, 0);
+}
+
 static LocalDatetime createLocalDatetimeFromTicks(TAITicks tai, int beforeJump, LocalDatetime ldt, uint8_t futureAdjust)
 {
 	// Create an exact LocalDatetime in the time zone, frame and calendar of another
