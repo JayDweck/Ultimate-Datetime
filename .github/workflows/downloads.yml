@@ -192,10 +192,27 @@ jobs:
           path: build/downloads/*.pdf
           if-no-files-found: error
 
+  installer:
+    name: Installer for Windows
+    needs: [libraries, demonstrations, python, r, postgres, manual]
+    runs-on: windows-2025 # It has winget
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - shell: bash
+        run: cd files && sha256sum * > SHA256SUMS.txt
+      - name: Install everything, update it, and remove it
+        shell: powershell
+        run: packaging/windows/test_installer.ps1 files
+
   release:
     name: Draft release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [libraries, demonstrations, python, r, postgres, manual]
+    needs: [libraries, demonstrations, python, r, postgres, manual, installer]
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -214,5 +231,6 @@ jobs:
           merge-multiple: true
       - name: Create the draft
         run: |
+          cp packaging/windows/Install-Ultimate-Datetime.* files
           (cd files && sha256sum * > SHA256SUMS.txt)
           gh release create "$GITHUB_REF_NAME" files/* --draft --title "Ultimate Datetime ${GITHUB_REF_NAME#v}" --notes-file packaging/release_notes.md --verify-tag

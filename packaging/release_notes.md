@@ -35,6 +35,7 @@ Please also read what [1.0.2](https://github.com/JayDweck/Ultimate-Datetime/rele
 
 | You want | Download |
 |---|---|
+| **The easiest way, on Windows** | `Install-Ultimate-Datetime.bat`. Double-click it, and it asks what you want. |
 | **To see what it does, on Windows** | `...-demonstrations-Windows-x64.zip`. Extract the whole folder, then read `READ ME FIRST.txt`. |
 | The manual, to print | `...-manual.pdf` |
 | C, C++, C# or Julia | `...-libraries-...` for your system |

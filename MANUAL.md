@@ -67,7 +67,9 @@ The times are the average of eight common operations on an Intel i7-11700. In C,
 
 ### Download it, ready to use
 
-The [latest release](https://github.com/JayDweck/Ultimate-Datetime/releases/latest) has these files, so you don't need to build anything. `1.0.0` stands for the version.
+**On Windows, there is an installer.** Download [`Install-Ultimate-Datetime.bat`](https://github.com/JayDweck/Ultimate-Datetime/releases/latest/download/Install-Ultimate-Datetime.bat) and double-click it. You do not need a GitHub account. It asks which parts you want: the demonstrations, Python, R, Julia, the libraries for C, C++ and C#, and PostgreSQL. It can also install the languages themselves, if they are not on the computer. Nothing changes until it has shown you the list and you agree. Run it again to update or remove Ultimate Datetime.
+
+Or get the files yourself. The [latest release](https://github.com/JayDweck/Ultimate-Datetime/releases/latest) has these, so you don't need to build anything. `1.0.0` stands for the version.
 
 | File | What it is |
 |---|---|

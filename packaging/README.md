@@ -22,4 +22,6 @@ To make a new version:
 | `get_postgres.py` | Gets the official Windows files of PostgreSQL 16, 17 and 18, to build the extension with. Update the versions there. |
 | `test_postgres.py` | Installs the extension from the download in each of those, and runs its tests |
 | `make_manual.py` | Makes a PDF of `MANUAL.md` to print, with page numbers in the contents. For A4 paper, run it with `a4`. |
+| `windows/Install-Ultimate-Datetime.bat` and `.ps1` | The installer for Windows, which is part of the release. It downloads the other files of the release. |
+| `windows/test_installer.ps1` | Installs everything on one of GitHub's computers, updates it, and removes it. Do not run it on yours. |
 | `release_notes.md` | What the release page says |
