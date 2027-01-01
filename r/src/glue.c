@@ -219,6 +219,7 @@ ZONED(calToLcc, CalCoords, LocalCalCoordsDT, createLocalCalCoordsDTFromCalCoords
 #define UTC_NEXT (a.futureAdjust == 2 ? 2 : 1)
 #define LOCAL_NEXT (getFutureAdjust(a.tzFields) == 2 ? 2 : 1)
 BINARY(utcMinusUtc, UTCDatetime, UTCDatetime, TAIRelDatetime, diffUTCDatetimes(a, b), value.relInit)
+BINARY(localMinusLocal, LocalDatetime, LocalDatetime, TAIRelDatetime, diffLocalDatetimes(a, b), value.relInit)
 BINARY(utcPlusRel, UTCDatetime, TAIRelDatetime, UTCDatetime, addRelToUTCDatetime(a, b, UTC_NEXT), value.taiInit)
 BINARY(utcMinusRel, UTCDatetime, TAIRelDatetime, UTCDatetime, subtractRelFromUTCDatetime(a, b, UTC_NEXT), value.taiInit)
 BINARY(utcPlusRelCal, UTCDatetime, RelCalCoords, UTCDatetime, addRelCalToUTCDatetime(a, b, UTC_NEXT), value.taiInit)
@@ -235,6 +236,8 @@ BINARY(lccMinusRelCal, LocalCalCoordsDT, RelCalCoords, LocalCalCoordsDT, subtrac
 BINARY(calPlusRelCal, CalCoords, RelCalCoords, CalCoords, addRelCalToCalCoords(a, b), value.ccInit)
 BINARY(calMinusRelCal, CalCoords, RelCalCoords, CalCoords, subtractRelCalFromCalCoords(a, b), value.ccInit)
 BINARY(calMinusCal, CalCoords, CalCoords, RelCalCoords, diffCalCoords(a, b), value.rccInit)
+BINARY(utcCalendarDifference, UTCDatetime, UTCDatetime, RelCalCoords, calendarDifferenceUTCDatetimes(a, b), value.rccInit)
+BINARY(localCalendarDifference, LocalDatetime, LocalDatetime, RelCalCoords, calendarDifferenceLocalDatetimes(a, b), value.rccInit)
 BINARY(calPlusOffset, CalCoords, UTCOffset, CalCoords, offsetCalCoords(a, b), value.ccInit)
 BINARY(offsetPlusOffset, UTCOffset, UTCOffset, UTCOffset, addUTCOffsets(a, b), value.uOffInit)
 BINARY(offsetMinusOffset, UTCOffset, UTCOffset, UTCOffset, subtractUTCOffsets(a, b), value.uOffInit)
@@ -255,12 +258,12 @@ BINARY(uncertainOver, UncertainDouble, UncertainDouble, UncertainDouble, divideU
 	X(mustBeLess) X(mayBeGreaterOrEqual) X(isLessMidpoint) X(isGreaterOrEqualMidpoint) X(canBeLess) X(mustBeGreaterOrEqual)
 static SEXP compare(SEXP x, SEXP y, SEXP name)
 {
-	static const struct { const char * name; int (*utc)(UTCDatetime, UTCDatetime); int (*uncertain)(UncertainDouble, UncertainDouble); } table[] = {
-#define X(f) { #f, f##UTCDatetimes, f##UncertainDoubles },
+	static const struct { const char * name; int (*utc)(UTCDatetime, UTCDatetime); int (*local)(LocalDatetime, LocalDatetime); int (*uncertain)(UncertainDouble, UncertainDouble); } table[] = {
+#define X(f) { #f, f##UTCDatetimes, f##LocalDatetimes, f##UncertainDoubles },
 		COMPARISONS(X)
 #undef X
 	};
-	const int isUTC = inherits(x, "utc_datetime");
+	const int isUTC = inherits(x, "utc_datetime"), isLocal = inherits(x, "local_datetime");
 	R_xlen_t i, n = common(x, y);
 	SEXP result = PROTECT(allocVector(LGLSXP, n));
 	size_t k;
@@ -270,7 +273,9 @@ static SEXP compare(SEXP x, SEXP y, SEXP name)
 	{
 		UTCDatetime a, b;
 		UncertainDouble c, d;
-		if (isUTC) LOGICAL(result)[i] = get(x, i, &a, sizeof(a)) && get(y, i, &b, sizeof(b)) ? table[k].utc(a, b) != 0 : NA_LOGICAL;
+		LocalDatetime e, f;
+		if (isLocal) LOGICAL(result)[i] = get(x, i, &e, sizeof(e)) && get(y, i, &f, sizeof(f)) ? table[k].local(e, f) != 0 : NA_LOGICAL;
+		else if (isUTC) LOGICAL(result)[i] = get(x, i, &a, sizeof(a)) && get(y, i, &b, sizeof(b)) ? table[k].utc(a, b) != 0 : NA_LOGICAL;
 		else LOGICAL(result)[i] = get(x, i, &c, sizeof(c)) && get(y, i, &d, sizeof(d)) ? table[k].uncertain(c, d) != 0 : NA_LOGICAL;
 	}
 	UNPROTECT(1);
@@ -348,6 +353,8 @@ FORMAT(lccZone, LocalCalCoordsDT, ((void)s, a.timezone))
 #define TICKS(t) (double)((t).seconds / e9), (double)((t).seconds % e9), (double)((t).attoseconds % e18 / e9), (double)((t).attoseconds % e9)
 FIELDS(utcFields, UTCDatetime, 16, YEAR(a), a.month, a.dayOfMonth, a.hour, a.minute, a.second, getUTCNanosecond(a), getUTCAttosecond(a),
 	a.precision, a.uncertainty, secondsUncertainty(a.uncertainty, a.precision, 0), a.futureAdjust, TICKS(a.tai))
+FIELDS(utcMidpoints, UTCDatetime, 4, TICKS(midpointOfUTCDatetime(a)))
+FIELDS(localMidpoints, LocalDatetime, 4, TICKS(midpointOfLocalDatetime(a)))
 FIELDS(localFields, LocalDatetime, 20, YEAR(a), a.month, a.dayOfMonth, a.hour, a.minute, a.second, getLDTNanoSecond(a), getLDTAttosecond(a),
 	a.precision, a.uncertainty, secondsUncertainty(a.uncertainty, a.precision, 0), getFutureAdjust(a.tzFields), TICKS(a.tai),
 	a.calendar % e9, getFrame(a.tzFields), getBOrA(a.tzFields), a.sToWMinutes)
@@ -398,7 +405,7 @@ static const R_CallMethodDef entries[] = {
 	ENTRY(lccToCal, 2), ENTRY(utcToCal, 2), ENTRY(calToUtc, 2), ENTRY(calToDate, 2), ENTRY(calToCalendar, 2), ENTRY(dateToCalendar, 2),
 	ENTRY(relNegate, 2), ENTRY(relCalNegate, 2), ENTRY(offsetNegate, 2), ENTRY(uncertainNegate, 2),
 	ENTRY(utcToZone, 3), ENTRY(localToZone, 3), ENTRY(lccToZone, 3), ENTRY(calToLcc, 3),
-	ENTRY(utcMinusUtc, 2), ENTRY(utcPlusRel, 2), ENTRY(utcMinusRel, 2), ENTRY(utcPlusRelCal, 2), ENTRY(utcMinusRelCal, 2),
+	ENTRY(utcMinusUtc, 2), ENTRY(localMinusLocal, 2), ENTRY(utcCalendarDifference, 2), ENTRY(localCalendarDifference, 2), ENTRY(utcPlusRel, 2), ENTRY(utcMinusRel, 2), ENTRY(utcPlusRelCal, 2), ENTRY(utcMinusRelCal, 2),
 	ENTRY(localPlusRel, 2), ENTRY(localMinusRel, 2), ENTRY(localPlusRelCal, 2), ENTRY(localMinusRelCal, 2),
 	ENTRY(lccMinusLcc, 2), ENTRY(lccPlusRel, 2), ENTRY(lccMinusRel, 2), ENTRY(lccPlusRelCal, 2), ENTRY(lccMinusRelCal, 2),
 	ENTRY(calPlusRelCal, 2), ENTRY(calMinusRelCal, 2), ENTRY(calMinusCal, 2), ENTRY(calPlusOffset, 2), ENTRY(offsetPlusOffset, 2),
@@ -407,7 +414,7 @@ static const R_CallMethodDef entries[] = {
 	ENTRY(relOrder, 2), ENTRY(dateOrder, 2), ENTRY(calOrder, 2), ENTRY(lccOrder, 2), ENTRY(utcOrder, 2),
 	ENTRY(utcText, 2), ENTRY(localText, 2), ENTRY(lccText, 2), ENTRY(calText, 2), ENTRY(dateText, 2), ENTRY(relText, 2),
 	ENTRY(relCalText, 2), ENTRY(offsetText, 2), ENTRY(uncertainText, 2), ENTRY(localZone, 2), ENTRY(lccZone, 2),
-	ENTRY(utcFields, 1), ENTRY(localFields, 1), ENTRY(dateFields, 1), ENTRY(calFields, 1), ENTRY(lccFields, 1), ENTRY(relFields, 1),
+	ENTRY(utcFields, 1), ENTRY(utcMidpoints, 1), ENTRY(localMidpoints, 1), ENTRY(localFields, 1), ENTRY(dateFields, 1), ENTRY(calFields, 1), ENTRY(lccFields, 1), ENTRY(relFields, 1),
 	ENTRY(relCalFields, 1), ENTRY(offsetFields, 1), ENTRY(uncertainFields, 1), ENTRY(describe, 2), ENTRY(zones, 1),
 	{ NULL, NULL, 0 }
 };

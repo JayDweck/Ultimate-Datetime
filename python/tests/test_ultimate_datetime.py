@@ -38,10 +38,70 @@ class TestUTCDatetime(unittest.TestCase):
         self.assertEqual(str(UTCDatetime(-4_539_999_999, precision=12, uncertainty=5)),
                          "4,540,000,000 BCE ± 50 megayears UTC")
 
+    def test_whole_units_and_gaps(self):
+        # In Scoresbysund the clocks skip from 23:00 to midnight, so the month that begins at 23:32:25 ends at midnight
+        month = LocalDatetime(4100, 3, 1, zone="America/Scoresbysund", precision=Precision.MONTH)
+        change = RelCalCoords(years=-1, minutes=-27, seconds=-35, precision=Precision.SECOND, uncertainty=1)
+        self.assertEqual((month + change).year, 4099)
+        # Samoa skipped all of 30 December 2011
+        day = LocalDatetime(2011, 12, 28, zone="Pacific/Apia", precision=Precision.DAY)
+        self.assertEqual(str(day + RelCalCoords(days=1, hours=12)), "29-Dec-2011 18h ± 6 hours Pacific/Apia")
+        # UTC jumped over 0.1 second before 1965, so the uncertainty covers the sum and the end of the jump
+        last = UTCDatetime(1964, 12, 31, 23, 59, 59, 999999999, 999999999, precision=Precision.ATTOSECOND)
+        self.assertEqual(str(last + RelCalCoords(precision=Precision.FEMTOSECOND, uncertainty=5)), "01-Jan-1965 00:00:00.0 ± 100 milliseconds UTC")
+        # UTC was set back 0.05 second on 1 August 1961
+        first, b = UTCDatetime(-13826151188, 12, 25, 12), UTCDatetime(1961, 8, 1)
+        self.assertEqual(b + (first - b), first)
+
+    def test_whole_units(self):
+        day = UTCDatetime(2019, 7, 23, precision=Precision.DAY)
+        self.assertEqual([day.can_equal(UTCDatetime(2019, 7, d, h)) for d, h in ((22, 15), (23, 9), (23, 15), (24, 0))],
+                         [False, True, True, False])
+        self.assertLess(day, UTCDatetime(2019, 7, 24, precision=Precision.DAY))
+        self.assertEqual(day, day)
+        self.assertFalse(day.must_equal(day))
+        for change, expected in ((TAIRelDatetime(hours=24), "24-Jul-2019 UTC"), (TAIRelDatetime(hours=1), "23-Jul-2019 13h ± 12 hours UTC"),
+                                 (TAIRelDatetime(hours=1, precision=Precision.MINUTE, uncertainty=30), "23-Jul-2019 13h ± 13 hours UTC"),
+                                 (RelCalCoords(months=1), "23-Aug-2019 UTC")):
+            self.assertEqual(str(day + change), expected)
+        self.assertEqual(str(UTCDatetime(2019, 7, 25, precision=Precision.DAY) - day), "2d ± 1 day TAI")
+        self.assertEqual(str(UTCDatetime(2019, 7, 25, precision=Precision.DAY) - UTCDatetime(2019, 7, 23)), "2d 12h ± 12 hours TAI")
+        explicit = UTCDatetime(2019, 7, 23, precision=Precision.DAY, uncertainty=-12)
+        self.assertTrue(explicit.can_equal(UTCDatetime(2019, 7, 22, 15)))
+        self.assertNotEqual(explicit, day)
+        # A day when the clocks change
+        spring = LocalDatetime(2024, 3, 10, zone="America/New_York", precision=Precision.DAY)
+        self.assertEqual(str(spring + TAIRelDatetime(hours=23)), "11-Mar-2024 11h ± 12 hours America/New_York")
+        self.assertEqual(str(spring + RelCalCoords(days=1)), "11-Mar-2024 America/New_York")
+        self.assertTrue(spring.can_equal(LocalDatetime(2024, 3, 10, 23, 30, zone="America/New_York")))
+        self.assertFalse(spring.can_equal(LocalDatetime(2024, 3, 11, zone="America/New_York")))
+        midnight = UTCDatetime(2024, 3, 11, 4)
+        self.assertEqual((spring.can_equal(midnight), midnight.can_equal(spring), spring < midnight, midnight > spring), (False, False, True, True))
+
+    def test_calendar_difference(self):
+        a = UTCDatetime(2020, 3, 15, precision=Precision.DAY, uncertainty=2)
+        b = UTCDatetime(2019, 1, 10, precision=Precision.DAY, uncertainty=1)
+        self.assertEqual(str(a.calendar_difference(b)), "1 year 2 months 5 days ± 3 days")
+        self.assertEqual(str(b.calendar_difference(a)), "-1 year 2 months 5 days ± 3 days")
+        day = UTCDatetime(2019, 7, 23, precision=Precision.DAY)
+        self.assertEqual(str(UTCDatetime(2019, 7, 25, precision=Precision.DAY).calendar_difference(day)), "2 days ± 1 day")
+        self.assertEqual(str(UTCDatetime(2019, 7, 25).calendar_difference(day)), "1 day 12h ± 12 hours")
+        r = random.Random(4)
+        for _ in range(2000):
+            zone, other = r.choice([NEW_YORK, "Europe/London", "Asia/Tokyo"]), r.choice([NEW_YORK, "Asia/Kolkata"])
+            x, y = (UTCDatetime(r.randint(1800, 2100), r.randint(1, 12), r.randint(1, 28), r.randint(0, 23), r.randint(0, 59)) for _ in range(2))
+            self.assertEqual(y + x.calendar_difference(y), x)
+            self.assertEqual(x.calendar_difference(y), x.cal_coords - y.cal_coords)
+            x, y = x.to_zone(other), y.to_zone(zone)
+            difference = x.calendar_difference(y)
+            self.assertEqual(difference, x.to_zone(zone).cal_coords - y.cal_coords)
+        with self.assertRaises(TypeError):
+            day.calendar_difference(1)
+
     def test_precision(self):
-        self.assertEqual(str(UTCDatetime(2019, 7, 23, precision=Precision.DAY)), "23-Jul-2019 ± 12 hours UTC")
+        self.assertEqual(str(UTCDatetime(2019, 7, 23, precision=Precision.DAY)), "23-Jul-2019 UTC")
         self.assertEqual(str(UTCDatetime(2019, precision=-15)),
-                         "01-Jan-2019 00:00:00.000000000 000000 ± 500 attoseconds UTC")
+                         "01-Jan-2019 00:00:00.000000000 000000 UTC")
         self.assertEqual(UTCDatetime(2019, precision=0, uncertainty=-8).uncertainty_seconds(), 0.8)
 
     def test_errors(self):

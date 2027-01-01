@@ -15,7 +15,7 @@ export TAITicks, TAIRelTicks, UTCDatetime, TAIRelDatetime, UncertainFloat64, Dat
 export UTCOffset, UTCDatetime, CalCoords, RelCalCoords, LocalCalCoordsDT, LocalDatetime
 export asJulian, asGregorian, asCalendar
 export LDOM, NDONM, EOMError
-export showDatetime, translate, adjust, translateToUniversal, timeZoneName
+export showDatetime, translate, adjust, calendarDifference, translateToUniversal, timeZoneName
 # Open the C libraries
 libraryPrefix = Sys.iswindows() ? "" : "lib"
 libraryPath(folder, name) = joinpath(folder, libraryPrefix * name * "." * Libdl.dlext)
@@ -1593,6 +1593,14 @@ function translate(z::LocalDatetime; tz="", f=3)
     return checkLocalDatetime(ccall((:translateLocalDatetime,LocPath), LocalDatetime,
             (LocalDatetime, Cstring, UInt8), z, tz, f))
 end
+# The time between two instants as a period on the calendar, such as 1 year, 2 months and 5 days.  The uncertainties are added.
+#   With local times, both are on the clock and the calendar of the second.
+function calendarDifference(x::UTCDatetime, y::UTCDatetime)
+    return ccall((:calendarDifferenceUTCDatetimes,UDTPath), RelCalCoords, (UTCDatetime, UTCDatetime), x, y)
+end
+function calendarDifference(x::LocalDatetime, y::LocalDatetime)
+    return ccall((:calendarDifferenceLocalDatetimes,LocPath), RelCalCoords, (LocalDatetime, LocalDatetime), x, y)
+end
 # Adjust a LocalDatetime that was saved before leap seconds were added or the time zones were changed
 #   If it was created with fa=1, the local time is preserved.  If fa=2, the instant is preserved.
 function adjust(z::LocalDatetime)
@@ -2343,12 +2351,18 @@ end
     @test DateCoords(2019,11,4,4) == DateCoords(11,28,2019) # The fourth Thursday in November
     @test string(DateCoords(2019,11,5,1)) == "Nullable{DateCoords}()" # There is no fifth Monday
     @test string(CalCoords(2019,11,5,1)) == "Nullable{CalCoords}()"
-    # An uncertainty that is not specified is half a unit
+    # Without an uncertainty, a value with a precision is the whole unit
     day = LocalDatetime(7,4,2019,"Asia/Tokyo",p=3)
-    @test string(day) == "04-Jul-2019 ± 12 hours Asia/Tokyo"
+    @test string(day) == "04-Jul-2019 Asia/Tokyo"
+    july23 = UTCDatetime(y=2019,m=7,d=23,p=3)
+    @test july23 ==″ UTCDatetime(y=2019,m=7,d=23,h=15)
+    @test !(july23 ==″ UTCDatetime(y=2019,m=7,d=22,h=15))
+    @test string(july23 + TAIRelDatetime(h=1)) == "23-Jul-2019 13h ± 12 hours UTC"
+    @test string(july23 + TAIRelDatetime(d=1)) == "24-Jul-2019 UTC"
+    @test string(calendarDifference(UTCDatetime(y=2020,m=3,d=15,p=3,u=2), UTCDatetime(y=2019,m=1,d=10,p=3,u=1))) == "1 year 2 months 5 days ± 3 days"
     @test !(day == day)
     @test day ==‴ day
-    @test string(UTCDatetime(UTCDatetime(y=2019).tai,p=1)) == "01-Jan-2019 00:00 ± 30 seconds UTC"
+    @test string(UTCDatetime(UTCDatetime(y=2019).tai,p=1)) == "01-Jan-2019 00:00 UTC"
     # Results outside the range of dates
     @test string(UTCDatetime(gy=99,y=999999999,m=12,d=31) + TAIRelDatetime(d=1)) == "Nullable{UTCDatetime}()"
     @test string(creation - hour) == "Nullable{UTCDatetime}()"

@@ -25,14 +25,17 @@ static PyObject * newReference(PyObject * object) { Py_INCREF(object); return ob
 	F(DateCoords, createDateCoords, (int8_t, int32_t, uint8_t, uint8_t, uint32_t)) \
 	F(CalCoords, createCalCoords, (int8_t, int32_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint32_t, uint32_t, uint32_t)) \
 	F(uint32_t, getUTCNanosecond, (UTCDatetime)) \
+	F(TAITicks, midpointOfUTCDatetime, (UTCDatetime)) \
 	F(uint32_t, getUTCAttosecond, (UTCDatetime)) \
 	F(uint32_t, getLDTNanoSecond, (LocalDatetime)) \
+	F(TAITicks, midpointOfLocalDatetime, (LocalDatetime)) \
 	F(uint32_t, getLDTAttosecond, (LocalDatetime)) \
 	F(const char *, getLDTTimeZoneName, (LocalDatetime)) \
 	F(const char *, asStringUTCDatetime, (UTCDatetime, char *, uint32_t)) \
 	F(const char *, asStringLocalDatetime, (LocalDatetime, char *)) \
 	F(const char *, asStringTAIRelDatetime, (TAIRelDatetime, char *)) \
 	F(TAIRelDatetime, diffUTCDatetimes, (UTCDatetime, UTCDatetime)) \
+	F(TAIRelDatetime, diffLocalDatetimes, (LocalDatetime, LocalDatetime)) \
 	F(UTCDatetime, addRelToUTCDatetime, (UTCDatetime, TAIRelDatetime, uint8_t)) \
 	F(UTCDatetime, subtractRelFromUTCDatetime, (UTCDatetime, TAIRelDatetime, uint8_t)) \
 	F(UTCDatetime, addRelCalToUTCDatetime, (UTCDatetime, RelCalCoords, uint8_t)) \
@@ -44,6 +47,8 @@ static PyObject * newReference(PyObject * object) { Py_INCREF(object); return ob
 	F(CalCoords, addRelCalToCalCoords, (CalCoords, RelCalCoords)) \
 	F(CalCoords, subtractRelCalFromCalCoords, (CalCoords, RelCalCoords)) \
 	F(RelCalCoords, diffCalCoords, (CalCoords, CalCoords)) \
+	F(RelCalCoords, calendarDifferenceUTCDatetimes, (UTCDatetime, UTCDatetime)) \
+	F(RelCalCoords, calendarDifferenceLocalDatetimes, (LocalDatetime, LocalDatetime)) \
 	F(TAIRelDatetime, addRelDatetimes, (TAIRelDatetime, TAIRelDatetime)) \
 	F(TAIRelDatetime, subtractRelDatetimes, (TAIRelDatetime, TAIRelDatetime)) \
 	F(TAIRelDatetime, negateRelDatetime, (TAIRelDatetime)) \
@@ -440,7 +445,8 @@ static PyObject * add(PyObject * const * args, Py_ssize_t count, PyObject * name
 	default: return NOT_HANDLED;
 	}
 }
-static UTCDatetime utcOf(PyObject * a) { return ((Value *)a)->kind == UTC ? C(a).utc : c_createUTCDatetimeFromLocalDatetime(C(a).local); }
+/* A LocalDatetime must not be converted to UTC to compare it.  E.g., a whole day with 23 hours would become 24 hours. */
+static LocalDatetime localOf(PyObject * a) { return ((Value *)a)->kind == LOCAL ? C(a).local : c_createLocalDatetimeFromUTCDatetime(C(a).utc, "Etc/UTC", 2, 0, 1); }
 static PyObject * subtract(PyObject * const * args, Py_ssize_t count, PyObject * names)
 {
 	TWO_VALUES(a, b)
@@ -453,8 +459,9 @@ static PyObject * subtract(PyObject * const * args, Py_ssize_t count, PyObject *
 	case CAL * 16 + RELCAL: RETURN(classes[CAL], CAL, cal, ccInit, c_subtractRelCalFromCalCoords(C(a).cal, C(b).relCal));
 	case CAL * 16 + CAL: RETURN(classes[RELCAL], RELCAL, relCal, rccInit, c_diffCalCoords(C(a).cal, C(b).cal));
 	case REL * 16 + REL: RETURN(classes[REL], REL, rel, relInit, c_subtractRelDatetimes(C(a).rel, C(b).rel));
-	case UTC * 16 + UTC: case UTC * 16 + LOCAL: case LOCAL * 16 + UTC: case LOCAL * 16 + LOCAL:
-		RETURN(classes[REL], REL, rel, relInit, c_diffUTCDatetimes(utcOf(a), utcOf(b)));
+	case UTC * 16 + UTC: RETURN(classes[REL], REL, rel, relInit, c_diffUTCDatetimes(C(a).utc, C(b).utc));
+	case UTC * 16 + LOCAL: case LOCAL * 16 + UTC: case LOCAL * 16 + LOCAL:
+		RETURN(classes[REL], REL, rel, relInit, c_diffLocalDatetimes(localOf(a), localOf(b)));
 	default: return NOT_HANDLED;
 	}
 }
@@ -551,8 +558,8 @@ static PyObject * hash(PyObject * const * args, Py_ssize_t count, PyObject * nam
 		int answer; \
 		TWO_VALUES(a, b) \
 		if (((Value *)a)->kind > LOCAL || ((Value *)b)->kind > LOCAL) return NOT_HANDLED; \
-		if (((Value *)a)->kind == LOCAL && ((Value *)b)->kind == LOCAL) answer = c_##name##LocalDatetimes(C(a).local, C(b).local); \
-		else answer = c_##name##UTCDatetimes(utcOf(a), utcOf(b)); \
+		if (((Value *)a)->kind == UTC && ((Value *)b)->kind == UTC) answer = c_##name##UTCDatetimes(C(a).utc, C(b).utc); \
+		else answer = c_##name##LocalDatetimes(localOf(a), localOf(b)); \
 		return PyBool_FromLong(answer); \
 	}
 COMPARISONS(F)
@@ -628,10 +635,15 @@ typedef void (*Loop)(char * out, char * const * in, const Py_ssize_t * step, Py_
 	L(adjustUTCDatetime, UTCDatetime, 1, (A(UTCDatetime, 0))) \
 	L(adjustLocalDatetime, LocalDatetime, 1, (A(LocalDatetime, 0))) \
 	L(getUTCNanosecond, uint32_t, 1, (A(UTCDatetime, 0))) \
+	L(midpointOfUTCDatetime, TAITicks, 1, (A(UTCDatetime, 0))) \
 	L(getUTCAttosecond, uint32_t, 1, (A(UTCDatetime, 0))) \
 	L(getLDTNanoSecond, uint32_t, 1, (A(LocalDatetime, 0))) \
+	L(midpointOfLocalDatetime, TAITicks, 1, (A(LocalDatetime, 0))) \
 	L(getLDTAttosecond, uint32_t, 1, (A(LocalDatetime, 0))) \
 	L(diffUTCDatetimes, TAIRelDatetime, 2, (A(UTCDatetime, 0), A(UTCDatetime, 1))) \
+	L(diffLocalDatetimes, TAIRelDatetime, 2, (A(LocalDatetime, 0), A(LocalDatetime, 1))) \
+	L(calendarDifferenceUTCDatetimes, RelCalCoords, 2, (A(UTCDatetime, 0), A(UTCDatetime, 1))) \
+	L(calendarDifferenceLocalDatetimes, RelCalCoords, 2, (A(LocalDatetime, 0), A(LocalDatetime, 1))) \
 	L(addRelToUTCDatetime, UTCDatetime, 3, (A(UTCDatetime, 0), A(TAIRelDatetime, 1), A(uint8_t, 2))) \
 	L(subtractRelFromUTCDatetime, UTCDatetime, 3, (A(UTCDatetime, 0), A(TAIRelDatetime, 1), A(uint8_t, 2))) \
 	L(addRelCalToUTCDatetime, UTCDatetime, 3, (A(UTCDatetime, 0), A(RelCalCoords, 1), A(uint8_t, 2))) \
@@ -663,6 +675,11 @@ LOOPS(L)
 	{ \
 		Py_ssize_t k; \
 		for (k = 0; k < count; k++) ((int *)out)[k] = c_##name##UTCDatetimes(A(UTCDatetime, 0), A(UTCDatetime, 1)); \
+	} \
+	static void loop_local_##name(char * out, char * const * in, const Py_ssize_t * step, Py_ssize_t count) \
+	{ \
+		Py_ssize_t k; \
+		for (k = 0; k < count; k++) ((int *)out)[k] = c_##name##LocalDatetimes(A(LocalDatetime, 0), A(LocalDatetime, 1)); \
 	}
 COMPARISONS(F)
 #undef F
@@ -671,7 +688,7 @@ static const struct { const char * name; Loop loop; int arguments; size_t size; 
 #define L(name, result, arguments, call) { #name, loop_##name, arguments, sizeof(result) },
 	LOOPS(L)
 #undef L
-#define F(name) { #name "UTCDatetimes", loop_##name, 2, sizeof(int) },
+#define F(name) { #name "UTCDatetimes", loop_##name, 2, sizeof(int) }, { #name "LocalDatetimes", loop_local_##name, 2, sizeof(int) },
 	COMPARISONS(F)
 #undef F
 };

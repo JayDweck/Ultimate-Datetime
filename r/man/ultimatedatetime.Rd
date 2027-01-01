@@ -38,6 +38,7 @@
 \alias{may_not_equal}
 \alias{is_equal_midpoint}
 \alias{is_not_equal_midpoint}
+\alias{calendar_difference}
 \alias{can_equal}
 \alias{cannot_equal}
 \alias{is_equal_range}

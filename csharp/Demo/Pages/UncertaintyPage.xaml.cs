@@ -37,7 +37,7 @@ public partial class UncertaintyPage : UserControl
         Example("Touching", 10, 10, Precision.Minute, 5, 5);
         Example("One inside the other", 0, 3, Precision.Minute, 20, 2);
         Example("The same range", 10, 0, Precision.Minute, 5, 5);
-        Example("To the nearest minute", 10, 0, Precision.Minute, 0, 0);
+        Example("The same minute", 10, 0, Precision.Minute, 0, 0);
         Example("Equal and exact", 10, 0, Precision.Exact, 0, 0);
         A.Changed += Update;
         B.Changed += Update;
@@ -99,9 +99,11 @@ public partial class UncertaintyPage : UserControl
     {
         double width = Picture.ActualWidth;
         if (width < 100) return;
-        // Seconds from the midpoint of a, using the exact difference
-        double middleB = (double)(b.Tai - a.Tai) / 1e18, sizeA = a.UncertaintySeconds, sizeB = b.UncertaintySeconds;
-        double low = Math.Min(-sizeA, middleB - sizeB), high = Math.Max(sizeA, middleB + sizeB);
+        // Seconds from a, using the exact difference.  The time of a whole unit, such as a day, is its start, so its middle is later.
+        static bool IsWhole(UTCDatetime time) => time.Uncertainty == 0 && time.Precision <= Precision.Year;
+        double sizeA = a.UncertaintySeconds, sizeB = b.UncertaintySeconds, middleA = IsWhole(a) ? sizeA : 0;
+        double middleB = (double)(b.Tai - a.Tai) / 1e18 + (IsWhole(b) ? sizeB : 0);
+        double low = Math.Min(middleA - sizeA, middleB - sizeB), high = Math.Max(middleA + sizeA, middleB + sizeB);
         if (high <= low) (low, high) = (low - 1, high + 1);
         const double edge = 40;
         double X(double seconds) => edge + (seconds - low) / (high - low) * (width - 2 * edge);
@@ -119,7 +121,7 @@ public partial class UncertaintyPage : UserControl
             Canvas.SetTop(text, top - 2);
             Picture.Children.Add(text);
         }
-        Bar(a, 0, sizeA, 2, "Accent", "AccentSoft");
+        Bar(a, middleA, sizeA, 2, "Accent", "AccentSoft");
         Bar(b, middleB, sizeB, 58, "Second", "SecondSoft");
     }
 }

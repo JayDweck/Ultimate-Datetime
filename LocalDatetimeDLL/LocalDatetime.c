@@ -1492,7 +1492,16 @@ CalCoords offsetCalCoords(CalCoords cc, UTCOffset off)
 		return cc;
 	}
 	lcc.cc = cc;
-	return offsetLocalCalCoords(lcc, off).cc;
+	cc = offsetLocalCalCoords(lcc, off).cc;
+	if (cc.ccInit == 0 && isSkippedCalCoords(cc))
+	{
+		// The offset crossed a change of calendar, and landed on a date that the calendar skipped.  The Julian calendar has no
+		//	skipped dates, so add the offset on that calendar, then convert to the calendar that was given.
+		uint32_t calendar = cc.date.calendar;
+		lcc.cc = convertCalToJulian(lcc.cc);
+		cc = convertCalToCalendar(offsetLocalCalCoords(lcc, off).cc, calendar);
+	}
+	return cc;
 }
 
 int compareLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
@@ -1678,7 +1687,7 @@ LocalCalCoordsDT addRelToLocalCalCoordsDT(LocalCalCoordsDT u1, TAIRelDatetime re
 		return u1;
 	}
 
-	if (isSumBeforeCreation(utc1.tai, re1.relTicks))
+	if (isUTCSumBeforeCreation(utc1.tai, re1.relTicks, isBeforeBackwardJump(utc1)))
 	{
 		u1.lccInit = NegativeTime;
 		return u1;
@@ -1716,7 +1725,7 @@ LocalCalCoordsDT subtractRelFromLocalCalCoordsDT(LocalCalCoordsDT u1, TAIRelDate
 		return u1;
 	}
 
-	if (isSumBeforeCreation(utc1.tai, negateRelTicks(re1.relTicks)))
+	if (isUTCSumBeforeCreation(utc1.tai, negateRelTicks(re1.relTicks), isBeforeBackwardJump(utc1)))
 	{
 		u1.lccInit = NegativeTime;
 		return u1;
@@ -2497,84 +2506,6 @@ int createTimeZonePeriods(void)
 						//  last time zone based on the Arg rules and 1 hour of daylight savings
 						//  time in effect after 3/9/2008 based on the SanLuis rule.
 						//
-						/*  4/2/2018 =========================================================================
-						// We need to allow for the possibility that all or part of the previous year is
-						//	in the previous time zone version and, as such could have a
-						//	different rule.
-						//
-						if (untilYearPrevVers == untilYear - 1)
-						{
-						//  The previous time zone version ends during the year
-						//	 before this period ends.
-						//
-						//  First, determine whether any version of the rule
-						//   associated with the current time zone version
-						//   is  effective during the period of untilYear - 1
-						//   after the until datetime of the previous time zone
-						//   version.
-						//
-						//  Only need to check the last rule version of the
-						//   applicable rule set in untilYear - 1
-						//
-						prevRuleSetIndex = findRuleSetIndex(tzver.daylightSavingsTimeRule, untilYear - 1);
-						if (prevRuleSetIndex != numRuleVersionSets)
-						{
-						//  The rule set is applicable in unitlYear - 1
-						//  We could just check whether the last rule version in the
-						//   set is effective after untilCoords.  However,
-						//   to do this accurately, we need to know the s-w offset
-						//   for the time preceding that rule becoming effective.
-						//  To do this, loop through all of the rules in the rule
-						//   set using the gmtoffset and endSaved values of the previous time zone
-						//   version, until one is found with an effective time
-						//   greater than untilCoords.  At this point, there are
-						//   2 possibilities:
-						//   1. There is no such rule.  In this case, the rule
-						//      set is not effective during the part of the year
-						//      that would have been in the current period.
-						//      Subsequent processing will create a period with
-						//      no applicable rule set for the portion of untilYear - 1
-						//      after untilCoords.  For the purposes of this section,
-						//      set prevRuleSetIndex to numRuleVersionSets.
-						//   2. There is at least 1 such rule.  Leave prevRuleSetIndex as is.
-						//      PrevRuleVersionIndex is the last rule in the set.
-						for (j = 0; j < TZRuleVersionSets[prevRuleSetIndex].numRuleVers; j++)
-						{
-						ruleVersionIndex = TZRuleVersionSets[prevRuleSetIndex].ruleVersionIndices[j];
-						lccNextRuleEffective = createAtLocalCalCoords(
-						TZRuleVersions[ruleVersionIndex],
-						tzver.name, untilYear - 1, lccPrevTZVerUntil.frame,
-						PeriodTimeZones[i].periods[numPeriods - 1].gMTOffset,
-						PeriodTimeZones[i].periods[numPeriods - 1].endSaved);
-						if (isGreaterOrEqualLocalCalCoords(lccNextRuleEffective, lccPrevTZVerUntil))
-						{
-						// This rule becomes effective
-						//  after the previous TZ version until datetime
-						break;
-						}
-						}
-						if (j == TZRuleVersionSets[prevRuleSetIndex].numRuleVers)
-						{
-						// No rule becomes effective after untilCoords
-						prevRuleSetIndex = numRuleVersionSets;
-						}
-						}
-						}
-						else if (untilYearPrevVers == untilYear)
-						{
-						//  The previous time zone ends during the year this period ends
-						//  Findthe last verion of the rule, if any, that becomes
-						//   effective between the untilCoords of the previous version
-						//   and the end of the period.
-						//
-						// ***** This section was not completed prior to changing approach
-						}
-						else
-						{
-						prevRuleSetIndex = findRuleSetIndex(tzver.daylightSavingsTimeRule, untilYear - 1);
-						}
-						===================================================================4/2/2018 */
-						// The following line was added 4/2/2018
 						prevRuleSetIndex = findRuleSetIndex(tzver.daylightSavingsTimeRule, untilYear - 1);
 						// Check whether there was an applicable rule set in the previous year
 						if (prevRuleSetIndex == numRuleVersionSets)
@@ -2779,7 +2710,7 @@ int createTimeZonePeriods(void)
 					else if (lastApplicableYear == untilYearPrevVers)
 					{
 						// Rule is applicable in the year of the last time zone until date
-						// Eliminated the section between the ====, because if a time zone version
+						// There is no need to check the preceding year, because if a time zone version
 						//	begins in year n all that need be considered is whether the rule
 						//	set that is applicable in year n becomes effective before untilCoords.
 						// For example, if the previous time zone version ends on 3/15/61 and
@@ -2787,26 +2718,6 @@ int createTimeZonePeriods(void)
 						//  until 7/1/61 and the second in 11/1/61, it does not seem appropriate
 						//	to say the second rule would have been effective on 11/1/60, and,
 						//  therefore is in effect on 3/15/61. 
-						/*=======================================================================
-						//	Determine whether it was applicable in the preceding year
-						// This cannot be the first time zone version processed for this time zone
-						rsind = findRuleSetIndex(tzver.daylightSavingsTimeRule, lastApplicableYear);
-						if (TZRuleVersionSets[rsind].fromYear != TZRuleVersionSets[rsind].toYear)
-						{
-						// The rule set was applicable before the until year of the last
-						//	time zone, so was effective at untilCoords of the last time zone.
-						// The period begins at lccPrevTZVerUntil + beginJump and processing
-						//	of this time zone version is complete
-						// Set the beginning fields of the period
-						// The amount of time saved is constant throughout the time period,
-						//	so beginSaved = p.endSaved.
-						p = setPeriodBeginFieldsWithPrevPeriod(p, p.endSaved,
-						PeriodTimeZones[i].periods[numPeriods - 1]);
-						//  Finished computing periods for this time zone version
-						break;
-						}
-						else
-						=======================================================================*/
 						// The rule set is applicable for the until year of the last
 						//	time zone version.  Determine whether it was effective at untilCoords.
 						rsind = findRuleSetIndex(tzver.daylightSavingsTimeRule, lastApplicableYear);
@@ -2968,76 +2879,6 @@ int createTimeZonePeriods(void)
 					{
 						// The rule set is applicable for the until year of the last
 						//	time zone version.  
-						/* 4/2/2018 ==================================================
-						//Determine whether it was effective at untilCoords.
-						rsind = findRuleSetIndex(tzver.daylightSavingsTimeRule, fromYear);
-						// Find the effective date of the first rule version in fromYear
-						rvind = TZRuleVersionSets[rsind].ruleVersionIndices[0];
-						lccFirstEffective = createAtLocalCalCoords(
-						TZRuleVersions[rvind], tzver.name, fromYear, 2,
-						PeriodTimeZones[i].periods[numPeriods - 1].gMTOffset,
-						PeriodTimeZones[i].periods[numPeriods - 1].endSaved);
-						if (isLessOrEqualLocalCalCoords(lccFirstEffective,
-						PeriodTimeZones[i].periods[numPeriods - 1].untilCoords))
-						{
-						// The rule set becomes effective before the untilCoords
-						// The period begins at lccPrevTZVerUntil + beginJump and processing
-						//	of this time zone version is complete
-						// Set the beginning fields of the period
-						//
-						// Find the effective rule at lccPrevTZVerUntil
-						stow = sToWNoPeriodTZArray(lccPrevTZVerUntil, tzver, ruleSetIndex,
-						PeriodTimeZones[i].periods[numPeriods - 1].gMTOffset,
-						PeriodTimeZones[i].periods[numPeriods - 1].endSaved);
-						p = setPeriodBeginFieldsWithPrevPeriod(p, stow,
-						PeriodTimeZones[i].periods[numPeriods - 1]);
-						break;
-						}
-						else
-						{
-						// The rule set becomes effective after the untilCoords
-						//  The period begins when the rule becomes effective
-						================================================
-						p.fromCoords = lccFirstEffective; // Already in wall frame
-						// Find the saved offset at fromCoords
-						//   Is either the first or last rule
-						rvind = TZRuleVersionSets[rsind].ruleVersionIndices[0];
-						lccFirstEffective = createAtLocalCalCoords(
-						TZRuleVersions[rvind], tzver.name, fromYear + 1, 2,
-						p.gMTOffset);
-						// The first rule version cannot be less than fromCoords
-						if (isEqualLocalCalCoords(lccFirstEffective, p.fromCoords))
-						{
-						// The first rule version is effective
-						rulever = TZRuleVersions[rvind];
-						}
-						else
-						{
-						// The last rule version is effective
-						nRuleVer = TZRuleVersionSets[rsind].numRuleVers;
-						rvind = TZRuleVersionSets[rsind].ruleVersionIndices[nRuleVer - 1];
-						rulever = TZRuleVersions[rvind];
-						}
-						=================================================
-						rulever = TZRuleVersions[rvind];
-						p.beginSaved = createUTCOffset(0, 0, rulever.hoursSaved, rulever.minutesSaved,
-						0, 0, "s-w");
-						//  There is no effective rule prior to the effective date,
-						//	  so create a zero s-w offset
-						stow = createUTCOffset(0, 0, 0, 0, 0, 0, "s-w");
-						//  The GMTOffsets are the same, since this is within the same
-						//	  time zone version.
-						p.beginJump = addUTCOffsets(
-						subtractUTCOffsets(p.gMTOffset, p.gMTOffset),
-						subtractUTCOffsets(p.beginSaved, stow));
-						//  The following is the untilCoords of the next period in wall frame
-						p.fromCoords = lccFirstEffective;
-						//  Offset by the beginning jump to move to an after basis
-						p.fromCoords = offsetLocalCalCoords(p.fromCoords, p.beginJump);
-						goto nextPeriod;
-						}
-						======================================================= 4/2/2018 */
-						//  The following section added 4/2/2018
 						// The period begins at lccPrevTZVerUntil + beginJump and processing
 						//	of this time zone version is complete
 						// Set the beginning fields of the period
@@ -3109,88 +2950,6 @@ int createTimeZonePeriods(void)
 							// There is an applicable rule set
 							//	This period begins when the first rule becomes effective in
 							//	the fromYear.  
-							// ******* The following section was omitted upon code review.
-							//  The exception described does not exist, as a period is created
-							//  in fromYear - 1 whether the rule becomes effective before
-							//  or after the untilCoords of the last time zone version.
-							//  The only exception is when untilYearPrevVers ==
-							//  fromYear - 1 and the applicable rule set does not become
-							//  effective before the untilCoords.  In that case, there is
-							//  no DSTR in the next period and this period begins on 1/1 of the
-							//  fromYear
-							//if (untilYearPrevVers == fromYear - 1)
-							//{
-							//	// There is an applicable rule set in fromYear - 1, but
-							//	//	as this is the untilYear of the previous time zone version
-							//	//  we need to determine whether the rule set becomes
-							//	//  effective before or after untilCoords
-							//	// Find the effective date of the first rule version in fromYear - 1
-							//	rvind = TZRuleVersionSets[ruleSetIndex].ruleVersionIndices[0];
-							//	lccFirstEffective = createAtLocalCalCoords(
-							//		TZRuleVersions[rvind], tzver.name, fromYear, 2,
-							//		PeriodTimeZones[i].periods[numPeriods - 1].gMTOffset,
-							//		PeriodTimeZones[i].periods[numPeriods - 1].endSaved);
-							//	if (isLessOrEqualLocalCalCoords(lccFirstEffective,
-							//		PeriodTimeZones[i].periods[numPeriods - 1].untilCoords))
-							//	{
-							//		// Rule becomes effective before untilCoords
-							//		// The period begins at lccPrevTZVerUntil + beginJump and processing
-							//		//	of this time zone version is complete
-							//		// Set the beginning fields of the period
-							//		//
-							//		// Find the effective rule at lccPrevTZVerUntil
-							//		stow = sToWNoPeriodTZArray(lccPrevTZVerUntil, tzver, ruleSetIndex,
-							//			PeriodTimeZones[i].periods[numPeriods - 1].gMTOffset,
-							//			PeriodTimeZones[i].periods[numPeriods - 1].endSaved);
-							//		p = setPeriodBeginFieldsWithPrevPeriod(p, stow,
-							//			PeriodTimeZones[i].periods[numPeriods - 1]);
-							//		break;
-							//	}
-							//	else
-							//	{
-							//		// Rule becomes effective after untilCoords
-							//		//  The period begins on 1/1 of the fromYear and
-							//		//	the next period has no effective DSTR
-							//		p.fromCoords = createLocalCalCoords(0, fromYear, 1, 1,
-							//			0, 0, 0, 0, 0, 0, tzver.name, 'w', 'a', 2);
-							//		// Find the saved offset at fromCoords
-							//		//   Is either the first or last rule
-							//		rvind = TZRuleVersionSets[ruleSetIndex].ruleVersionIndices[0];
-							//		lccFirstEffective = createAtLocalCalCoords(
-							//			TZRuleVersions[rvind], tzver.name, fromYear, 2,
-							//			p.gMTOffset, stowZero);
-							//		// The first rule version only can be effective if it has an At time of 1/1 at 0:00:00
-							//		lccBegYear = createLocalCalCoords(0, fromYear, 1, 1,
-							//			0, 0, 0, 0, 0, 0, tzver.name, 'w', 'b', 2);
-							//		if (isEqualLocalCalCoords(lccFirstEffective, lccBegYear))
-							//			// The first rule version cannot be less than fromCoords
-							//		{
-							//			// The first rule version is effective
-							//			rulever = TZRuleVersions[rvind];
-							//		}
-							//		else
-							//		{
-							//			// The last rule version is effective
-							//			nRuleVer = TZRuleVersionSets[ruleSetIndex].numRuleVers;
-							//			rvind = TZRuleVersionSets[ruleSetIndex].ruleVersionIndices[nRuleVer - 1];
-							//			rulever = TZRuleVersions[rvind];
-							//		}
-							//		p.beginSaved = createUTCOffset(0, 0, rulever.hoursSaved, rulever.minutesSaved,
-							//			0, 0, "s-w");
-							//		//  There is no effectivee rule on 12/31 of the previous year,
-							//		//	  so create a zero s-w offset
-							//		stow = createUTCOffset(0, 0, 0, 0, 0, 0, "s-w");
-							//		//  The GMTOffsets are the same, since this is within the same
-							//		//	  time zone version.
-							//		p.beginJump = addUTCOffsets(
-							//			subtractUTCOffsets(p.gMTOffset, p.gMTOffset),
-							//			subtractUTCOffsets(p.beginSaved, stow));
-							//		goto nextPeriod;
-							//	}
-							//}
-							//else
-							//{
-							//**********************************************
 							// There is an applicable rule set in fromYear - 1, which
 							//	is effective in that year.  This period begins when
 							//	the first rule becomes effective in the fromYear.								//
@@ -3217,31 +2976,6 @@ int createTimeZonePeriods(void)
 							nRuleVer = TZRuleVersionSets[nextRuleSetIndex].numRuleVers;
 							rvind = TZRuleVersionSets[nextRuleSetIndex].ruleVersionIndices[nRuleVer - 1];
 							rulever = TZRuleVersions[rvind];
-							/* 4/2/2018 =====================================================
-							//  If fromYear - 1 == untilYearPrevVers and the last rule becomes
-							//   effective before the untilCoords of the previous time zone version
-							//   it is not effective at the end of the year.
-							if (untilYearPrevVers == fromYear - 1)
-							{
-							// Determine the effective date of the rule version, using
-							//  GMTOffset and endSaved of the previous time zone version.
-							lccNextRuleEffective = createAtLocalCalCoords(rulever, tzver.name,
-							fromYear - 1, 2, PeriodTimeZones[i].periods[numPeriods - 1].gMTOffset,
-							PeriodTimeZones[i].periods[numPeriods - 1].endSaved);
-							if (isGreaterOrEqualLocalCalCoords(lccNextRuleEffective, lccPrevTZVerUntil))
-							{
-							stow = createUTCOffset(0, 0, rulever.hoursSaved, rulever.minutesSaved,
-							0, 0, "s-w");
-							}
-							else stow = stowZero;
-							}
-							else
-							{
-							stow = createUTCOffset(0, 0, rulever.hoursSaved, rulever.minutesSaved,
-							0, 0, "s-w");
-							}
-							===================================================================================== 4/2/2018 */
-							//  Following line was added 4/2/2018
 							stow = createUTCOffset(0, 0, rulever.hoursSaved, rulever.minutesSaved,
 								0, 0, "s-w");
 							//  The GMTOffsets are the same, since this is within the same
@@ -4210,7 +3944,6 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 			if (isBeforeCoords(&lccWall, &wallSegments[segInd - 1].untilCoords))
 			{
 				// The lcc is in an ambiguous region created by an overlap with the previous segment
-				//				lccInput.bOrA = 2;
 				lccInput.ambigW = 1;
 				lccInput.beforeFlag = 0;
 			}
@@ -4301,7 +4034,6 @@ static LocalCalCoordsDT computeTZFieldsGregorian(LocalCalCoordsDT lcc)
 			if (isBeforeCoords(&lccWall, &wallSegments[segInd - 1].untilCoords))
 			{
 				// The lcc is in an ambiguous region created by an overlap with the previous segment
-				//				lccInput.bOrA = 2;
 				lccInput.ambigW = 1;
 				//  When translated to wall time, bOrA is After
 				lccInput.beforeFlag = 0;
@@ -4360,7 +4092,6 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 	//
 	//  If the frame of reference is not universal, translate to universal
 	//
-//	*periodIndex = 0;
 	if (lcc.frame != 0)
 	{
 		// 
@@ -4376,7 +4107,6 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 			lccInput.lccInit |= InvalidTimeZone;
 			return lccInput;
 		}
-//		*timezoneIndex = i;
 		// No need to check for invalid timezone as we assume this was done when LocalCalCoords was created
 		//  Locate the period into which this LocalCalCoords falls
 		//     Need to consider 2 cases, based on bOrA value
@@ -4450,21 +4180,6 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 				//  If bOrA is unspecified, check whether lcc falls within an ambiguous period
 				if (lcc.bOrA == 0)
 				{
-					/**** The below should not be necessary
-					//  Need to check for overlaps in the previous period and the next period
-					if (perInd > 0)
-					{
-					// There is a previous period
-					//	Check whether lcc < the previous untilCoords
-					lcc.bOrA = 1;
-					if (isLessLocalCalCoords(lcc, periodCoords(pTZInd, perInd - 1, lcc.frame, 1)))
-					{
-					//  There is an overlap.
-					//	 This is an invalid datetime due to ambiguity
-					lccInput.lccInit |= MissingBOrA;
-					return lccInput;
-					}
-					}******/
 					if (perInd < PeriodTimeZones[pTZInd].numPeriods - 1)
 					{
 						// There is a next period
@@ -4480,8 +4195,6 @@ LocalCalCoordsDT translateToUniversal(LocalCalCoordsDT lcc)
 				}
 			}
 		}
-		//
-//		*periodIndex = perInd;
 		//
 		//  If the frame is standard, apply the gmtOffset and return
 		//
@@ -4673,10 +4386,7 @@ LocalCalCoordsDT translateFromUniversal(LocalCalCoordsDT lcc, const char timezon
 	//	in a specified (generally different) time zone and frame of reference
 	//	Assign the appropriate value for bOrA.
 	//	Calendar is maintained in translation - i.e., not converted to UTC Gregorian
-//	LocalCalCoords fromCoords[maxTimeZonePeriods], lastPeriodUntil, nextPeriodFrom;
 	LocalCalCoordsDT lccInput;
-//	BracketingSegments brackSeg, brackSegU;
-//	UTCOffset gMTOff;
 	uint32_t i;
 	//
 	//  Save the input value of lcc
@@ -4715,14 +4425,6 @@ LocalCalCoordsDT translateFromUniversal(LocalCalCoordsDT lcc, const char timezon
 		lccInput.lccInit |= InvalidTimeFrame;
 		return lccInput;
 	}
-/*	//
-	//  Convert to UTC Gregorian calendar to facilitate PeriodTimeZone lookup
-	//
-	if (lcc.cc.date.calendar != 0)
-	{
-		// Perform the conversion.  The conversion does not change the frame of reference.
-		lcc.cc = convertCalToUTCGregorian(lcc.cc);
-	} */
 	//
 	//  If the required time zone is different from the input time zone, 
 	//	 recompute the time zone dependent fields
@@ -4730,198 +4432,6 @@ LocalCalCoordsDT translateFromUniversal(LocalCalCoordsDT lcc, const char timezon
 	if (lcc.timezoneIndex != lccInput.timezoneIndex) lccInput = computeTZFields(lccInput);
 	//  If the required frame is not universal, translate to the required frame
 	return translateFrame(lccInput, frame);
-/*		//
-		//  Create arrays of fromCoords for the periods of the required time zone in
-		//	 universal frame of reference.  As fromCoords for the n+1 period == untilCoords
-		//	 for the nth period, we don't need both arrays.
-		//
-		for (i = 0; i < PeriodTimeZones[pTZInd].numPeriods; ++i)
-		{
-			fromCoords[i] = PeriodTimeZones[pTZInd].periods[i].fromCoords;
-			// Translate to universal frame of reference
-			fromCoords[i] = offsetLocalCalCoords(fromCoords[i], 
-				negateUTCOffset(PeriodTimeZones[pTZInd].periods[i].beginSaved));
-			fromCoords[i] = offsetLocalCalCoords(fromCoords[i],
-				negateUTCOffset(PeriodTimeZones[pTZInd].periods[i].gMTOffset));
-		}
-		//  Locate the period into which this LocalCalCoords falls
-		//   Find the largest fromCoords where lcc >= fromCoords
-		//   The below works when numPeriods == 1
-		// Perform a half interval search
-		pMin = 0;
-		pMax = PeriodTimeZones[pTZInd].numPeriods - 1;
-		while (pMin <= pMax)
-		{
-			pMid = (pMax + pMin) / 2;
-			if (isGreaterOrEqualLDTLCC(lcc, fromCoords[pMid])) pMin = max(pMid, pMin + 1);
-			else pMax = min(pMid, pMax - 1);
-		}
-		// The search is complete
-		if (pMid > pMax) perInd = pMid - 1;
-		else perInd = pMid;
-		//  No need to check for invalid (i.e., skipped) region because universal times are continuous
-		//
-		//	Check for the edge condition where lcc < fromCoords for the first period
-		//		This should not occur, as lcc is assumed to have been checked for validity
-		//		 and the first period always should start from the beginning of time.
-		//
-		if (perInd == -1)
-		{
-			lccInput.lccInit |= NegativeTime;
-			return lccInput;
-		}
-		lccInput.periodIndex = perInd;
-		//
-		//  If the frame is standard, apply the gmtOffset, set bOrA and return
-		//
-		if (frame == 1)
-		{
-			lccInput = offsetLocalCalCoordsDT(lccInput, PeriodTimeZones[pTZInd].periods[perInd].gMTOffset);
-			lccInput.frame = 1;
-			//  Set bOrA
-			//   Check for ambiguous region.  This can occur for standard times when the gmtOffset changes
-			//	 from one period to the next.  Can occur at either end of the period.
-			//
-			//	 Check the beginning of the period
-			if (perInd > 0)
-			{
-				//  There is a previous period
-				//   Calculate the until coords of the previous period in standard time
-				lastPeriodUntil = fromCoords[perInd];
-				lastPeriodUntil = offsetLocalCalCoords(lastPeriodUntil,
-					PeriodTimeZones[pTZInd].periods[perInd - 1].gMTOffset);
-				//  If lccInput is before lastPeriodUntil, it falls within an ambiguous
-				//	 period.  Set bOrA to A.
-				// The following function supports comparisons with different calendars
-				if (isLessLDTLCC(lccInput, lastPeriodUntil))
-				{
-					// Falls within an ambiguous period.  This time is after the jump.
-					lccInput.bOrA = 2;
-					return lccInput;  // No need to check the end of the time period, as must
-									  //  be near the beginning to be in this ambiguous region.
-				}
-			}
-			//   Check the end of the period
-			if (perInd < PeriodTimeZones[pTZInd].numPeriods - 1)
-			{
-				//  There is a next period
-				//	 Calculate the from coords of the next period in standard time
-				nextPeriodFrom = offsetLocalCalCoords(fromCoords[perInd + 1],
-					PeriodTimeZones[pTZInd].periods[perInd + 1].gMTOffset);
-				//  If lccInput is >= nextPeriodFrom, it falls within an ambiguous
-				//	 period.  Set bOrA to B.
-				if (isGreaterOrEqualLDTLCC(lccInput, nextPeriodFrom))
-				{
-					// Falls within an ambiguous period.  This time is before the jump.
-					lccInput.bOrA = 1;
-					return lccInput;
-				}
-			}
-			//	Does not fall within an ambiguous period
-			lccInput.bOrA = 0;
-			return lccInput;
-		}
-		//
-		//	This is a wall time.
-		//  Create the bracketing period segments for the year of lcc
-		//
-		brackSeg = createBracketingSegments(PeriodTimeZones[pTZInd].periods[perInd],
-			max(lcc.cc.date.year, PeriodTimeZones[pTZInd].periods[perInd].fromCoords.cc.date.year));
-		brackSegU = brackSeg;
-		//  Translate the segments into universal frame of reference
-		gMTOff = PeriodTimeZones[pTZInd].periods[perInd].gMTOffset;
-		for (i = 0; i < brackSegU.numSegments; ++i)
-		{
-			brackSegU.segments[i].fromCoords = offsetLocalCalCoords(brackSegU.segments[i].fromCoords,
-				negateUTCOffset(brackSegU.segments[i].sToW));
-			brackSegU.segments[i].fromCoords = offsetLocalCalCoords(brackSegU.segments[i].fromCoords,
-				negateUTCOffset(gMTOff));
-			brackSegU.segments[i].untilCoords = offsetLocalCalCoords(brackSegU.segments[i].untilCoords,
-				negateUTCOffset(brackSegU.segments[i].sToW));
-			brackSegU.segments[i].untilCoords = offsetLocalCalCoords(brackSegU.segments[i].untilCoords,
-				negateUTCOffset(gMTOff));
-		}
-		//  Locate the segment into which this LocalCalCoords falls
-		//
-		//	Find the first segment where lcc < untilCoords.
-		for (i = 0; i < brackSegU.numSegments; ++i)
-		{
-			if (isLessLDTLCC(lcc, brackSegU.segments[i].untilCoords))
-			{
-				// lcc is within the ith segment
-				//	Translate to wall time
-				lccInput = offsetLocalCalCoordsDT(lccInput, gMTOff);
-				lccInput = offsetLocalCalCoordsDT(lccInput, brackSegU.segments[i].sToW);
-				break;
-			}
-		}
-		//  The last segment should go to the end of universal time, so the following branch
-		//	  should not be hit.
-		if (i == brackSegU.numSegments)
-		{
-			// Time greater than max time
-			lccInput.lccInit |= TimeGtMax;
-			return lccInput;
-		}
-		segInd = i;
-		//  Set bOrA
-		//	Check for ambiguous region
-		//
-		lccInput.frame = 2;
-		//
-		//   Requires special check for beginning of first segment and end of last segment
-		//	  since the overlaps creating the ambiguous regions is with other periods.
-		//
-		if (perInd > 0)
-		{
-			// There is a previous period
-			if (isLessLDTLCC(lccInput, PeriodTimeZones[pTZInd].periods[perInd - 1].untilCoords))
-			{
-				// The lcc is in an ambiguous region created by an overlap with the previous period
-				//	Set bOrA to A
-				lccInput.bOrA = 2;
-				return lccInput;
-			}
-		}
-		if (perInd < PeriodTimeZones[pTZInd].numPeriods - 1)
-		{
-			// There is a next period
-			if (isGreaterOrEqualLDTLCC(lccInput,
-				PeriodTimeZones[pTZInd].periods[perInd + 1].fromCoords))
-			{
-				// The lcc is in an ambiguous region created by an overlap with the next period
-				//	Set bOrA to B
-				lccInput.bOrA = 1;
-				return lccInput;
-			}
-		}
-		//  Check for an overlap at the beginning of the segment.
-		//	  This check needs to be performed in wall frame of reference.
-		if (segInd > 0)
-		{
-			// There is a previous segment
-			if (isLessLDTLCC(lccInput, brackSeg.segments[segInd - 1].untilCoords))
-			{
-				// The lcc is in an ambiguous region created by an overlap with the previous segment
-				lccInput.bOrA = 2;
-				return lccInput;
-			}
-		}
-		// Check for an overlap at the end of the segment
-		if (segInd < brackSeg.numSegments - 1)
-		{
-			// There is a next segment
-			if (isGreaterOrEqualLDTLCC(lccInput, brackSeg.segments[segInd + 1].fromCoords))
-			{
-				// The lcc is in an ambiguous region created by an overlap with the next segment
-				lccInput.bOrA = 1;
-				return lccInput;
-			}
-		}
-		// The lcc is not in an ambiguous region
-		lccInput.bOrA = 0; 
-	} 
-	return lccInput; */
 }
 
 LocalCalCoordsDT translateLocalCalCoordsDT(LocalCalCoordsDT lcc, const char timezone[], uint8_t frame)
@@ -4966,13 +4476,27 @@ static LocalCalCoordsDT createFirstLocalCalCoordsDT(CalCoords cc, LocalCalCoords
 	return first;
 }
 
+static LocalCalCoordsDT findFirstLocalCalCoordsDT(CalCoords cc, LocalCalCoordsDT lcc, int high)
+{
+	// Find the first second that exists after a time that does not, up to a number of seconds after midnight
+	int low = cc.time.hour * 3600 + cc.time.minute * 60 + cc.time.second, mid;
+	LocalCalCoordsDT last = createFirstLocalCalCoordsDT(setSecondOfDay(cc, high), lcc);
+	if (last.lccInit != 0) return last;
+	while (high - low > 1)
+	{
+		mid = (low + high) / 2;
+		if (createFirstLocalCalCoordsDT(setSecondOfDay(cc, mid), lcc).lccInit == 0) high = mid;
+		else low = mid;
+	}
+	return createFirstLocalCalCoordsDT(setSecondOfDay(cc, high), lcc);
+}
+
 static LocalCalCoordsDT adjustLocalCalCoordsDT(LocalCalCoordsDT lcc, int8_t precision)
 {
 	// Adjust a LocalCalCoordsDT to be consistent with a precision, e.g., to midnight for a precision of days.
 	//	The time zone fields are recomputed, as they can be different at the adjusted time.
 	LocalCalCoordsDT adj = { 0 };
 	CalCoords cc = adjustCalCoords(lcc.cc, precision);
-	int low, high, mid;
 
 	if (compareCalCoords(cc, lcc.cc) == -1) return lcc;
 	if (isSkippedCalCoords(cc))
@@ -4993,17 +4517,9 @@ static LocalCalCoordsDT adjustLocalCalCoordsDT(LocalCalCoordsDT lcc, int8_t prec
 	if (adj.lccInit != InvalidDatetime) return adj;
 	// The adjusted time might not exist, e.g., where clocks go forward at midnight.
 	//	Search for the first second that exists, up to the original time or the end of the day.
-	low = cc.time.hour * 3600 + cc.time.minute * 60 + cc.time.second; // Does not exist
-	high = (compareDateCoords(cc.date, lcc.cc.date) == -1 ?
+	adj = findFirstLocalCalCoordsDT(cc, lcc, compareDateCoords(cc.date, lcc.cc.date) == -1 ?
 		lcc.cc.time.hour * 3600 + lcc.cc.time.minute * 60 + min(lcc.cc.time.second, 59) : 86399);
-	if (createFirstLocalCalCoordsDT(setSecondOfDay(cc, high), lcc).lccInit != 0) return lcc;
-	while (high - low > 1)
-	{
-		mid = (low + high) / 2;
-		if (createFirstLocalCalCoordsDT(setSecondOfDay(cc, mid), lcc).lccInit == 0) high = mid;
-		else low = mid;
-	}
-	return createFirstLocalCalCoordsDT(setSecondOfDay(cc, high), lcc);
+	return (adj.lccInit != 0 ? lcc : adj);
 }
 
 static LocalDatetime packLocalDatetime(LocalCalCoordsDT lcc, UTCDatetime utc, int8_t precision, int8_t uncertainty)
@@ -5069,8 +4585,8 @@ LocalDatetime createLocalDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT lcc, int8
 	//
 	utc = createUTCDatetimeFromLocalCalCoordsDT(lcc, 99, 0);
 	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
-	//	 An uncertainty of 0 with a precision means half of a unit, as for a UTCDatetime
-	return packLocalDatetime(lcc, utc, precision, adjustZeroUncertainty(uncertainty, precision, 0));
+	//	 An uncertainty of 0 with a precision means the whole unit, as for a UTCDatetime
+	return packLocalDatetime(lcc, utc, precision, defaultUncertainty(uncertainty, precision));
 }
 
 LocalDatetime createLocalDatetime(int8_t gigayear, int32_t year, uint8_t month, uint8_t dayOfMonth,
@@ -5217,8 +4733,7 @@ LocalDatetime adjustLocalDatetime(LocalDatetime ldt)
 
 	if (ldt.ldtInit != 0) return ldt;
 	if (timezone[0] == '\0') return invalidLocalDatetime(InvalidTimeZone);
-	// Earlier versions could save an uncertainty of 0 with a precision, which means half of a unit
-	ldt.uncertainty = adjustZeroUncertainty(ldt.uncertainty, ldt.precision, 0);
+	ldt.uncertainty = defaultUncertainty(ldt.uncertainty, ldt.precision);
 	// Compute the local time from the ticks
 	adj = createLocalDatetimeFromUTCDatetime(createUTCDatetimeFromLocalDatetime(ldt), timezone, frame,
 		ldt.calendar, futureAdjust);
@@ -5256,99 +4771,269 @@ static UTCDatetime comparableUTCDatetime(LocalDatetime ldt)
 	utc.tai = ldt.tai;
 	utc.second = ((ldt.tzFields & beforeJumpMask) != 0 ? 59 : 0); // Identifies the side of a backward jump
 	utc.precision = ldt.precision;
-	utc.uncertainty = adjustZeroUncertainty(ldt.uncertainty, ldt.precision, 0); // Could be 0 if saved by an earlier version
+	utc.uncertainty = ldt.uncertainty;
 	utc.taiInit = ldt.ldtInit;
 	return utc;
 }
 
+static TAITicks endFromLocalCalCoords(CalCoords cc, LocalCalCoordsDT lcc)
+{
+	// Convert a local time at the end of a unit to ticks.  If the clocks skipped it, use the first time that exists.
+	LocalCalCoordsDT end = createFirstLocalCalCoordsDT(cc, lcc);
+	UTCDatetime utc;
+	if (end.lccInit == InvalidDatetime)
+	{
+		cc.time.nanosecond = cc.time.attosecond = 0;
+		end = findFirstLocalCalCoordsDT(cc, lcc, 86399);
+		// The clocks can skip the rest of the day, e.g., from 23:00 to midnight in Scoresbysund, or the whole day, e.g., in Samoa
+		if (end.lccInit == InvalidDatetime)
+		{
+			cc = nextUnit(setSecondOfDay(cc, 0), 3);
+			end = createFirstLocalCalCoordsDT(cc, lcc);
+			if (end.lccInit == InvalidDatetime) end = findFirstLocalCalCoordsDT(cc, lcc, 86399);
+		}
+	}
+	utc = createUTCDatetimeFromLocalCalCoordsDT(end, 99, 0);
+	return (cc.ccInit != 0 || utc.taiInit != 0 ? EndOfTimePlus : utc.tai);
+}
+
+static int isStartOfLocalUnit(LocalCalCoordsDT lcc, TAITicks tai, int8_t precision)
+{
+	// Determine whether a local time is the start of a unit, allowing for clocks that skip midnight
+	UTCDatetime utc = createUTCDatetimeFromLocalCalCoordsDT(adjustLocalCalCoordsDT(lcc, precision), 99, 0);
+	return lcc.lccInit == 0 && utc.taiInit == 0 && isEqualTicks(utc.tai, tai);
+}
+
+static CalCoords nextLocalUnit(LocalCalCoordsDT lcc, LocalDatetime ldt)
+{
+	// Return the local time at the start of the next day, month or year, or one later if ldt is not at the start
+	CalCoords cc = lcc.cc, first;
+	if (isStartOfLocalUnit(lcc, ldt.tai, ldt.precision))
+	{
+		// If the clocks skipped midnight, the day began later, but the next one begins at midnight
+		first = adjustCalCoords(cc, ldt.precision);
+		if (isSkippedCalCoords(first)) cc = setSecondOfDay(cc, 0);
+		else cc = first;
+		cc.time.nanosecond = cc.time.attosecond = 0;
+	}
+	return nextUnit(cc, ldt.precision);
+}
+
+static TAITicks endOfLocalUnit(LocalDatetime ldt)
+{
+	// Return the first instant after a LocalDatetime that is a whole unit.  A day is from midnight to midnight, so it has 23 or
+	//	25 hours when the clocks change.
+	UTCDatetime utc = createUTCDatetimeFromLocalDatetime(ldt);
+	LocalCalCoordsDT lcc;
+	TAITicks end, next;
+	if (ldt.precision <= 2)
+	{
+		// The clocks can repeat or skip part of an hour, so find the end in universal time
+		end = endOfUnit(utc);
+		if (ldt.precision < 2) return end;
+		// Unless the next hour began early, e.g., on Lord Howe Island, where half an hour is skipped
+		lcc = createLocalCalCoordsDTFromLocalDatetime(ldt);
+		if (lcc.cc.time.minute == 0) return end;
+		next = endFromLocalCalCoords(nextUnit(adjustCalCoords(lcc.cc, 2), 2), lcc);
+		return (isGreaterTicks(next, ldt.tai) && isLessTicks(next, end) &&
+			isEqualTicks(createUTCDatetimeFromLocalCalCoordsDT(adjustLocalCalCoordsDT(lcc, 2), 99, 0).tai, ldt.tai) ? next : end);
+	}
+	lcc = createLocalCalCoordsDTFromLocalDatetime(ldt);
+	return endFromLocalCalCoords(nextLocalUnit(lcc, ldt), lcc);
+}
+
+UncertainTime uncertainTimeOfLocalDatetime(LocalDatetime ldt)
+{
+	return createUncertainTime(comparableUTCDatetime(ldt),
+		ldt.ldtInit == 0 && isWholeUnit(ldt.precision, ldt.uncertainty) ? endOfLocalUnit(ldt) : ldt.tai);
+}
+
+TickRange rangeOfLocalDatetime(LocalDatetime ldt)
+{
+	// Return the earliest and latest times that a LocalDatetime can be
+	return uncertainTimeOfLocalDatetime(ldt).range;
+}
+
+TAITicks midpointOfLocalDatetime(LocalDatetime ldt)
+{
+	return uncertainTimeOfLocalDatetime(ldt).midpoint;
+}
+
+static int bothValidLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return u1.ldtInit == 0 && u2.ldtInit == 0;
+}
+
 // LocalDatetime comparison functions
 //	These compare instants in time, so the time zones, frames and calendars can be different.
-//	See the UTCDatetime functions for the definitions.
+//	The symbols are the operators in Julia.
+
+// ==
 int mustEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return mustEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), MustEqual);
 }
+
+// !=
 int mayNotEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return mayNotEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return !compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), MustEqual);
 }
+
+// =='
 int isEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return isEqualMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), EqualMidpoint);
 }
+
+// !='
 int isNotEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return isNotEqualMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return !compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), EqualMidpoint);
 }
+
+// =="
 int canEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return canEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), CanEqual);
 }
+
+// !="
 int cannotEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return cannotEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return !compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), CanEqual);
 }
+
+// =="'
 int isEqualRangeLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return isEqualRangeUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), EqualRange);
 }
+
+// !="'
 int isNotEqualRangeLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return isNotEqualRangeUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return !compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), EqualRange);
 }
+
+// >
 int mustBeGreaterLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return mustBeGreaterUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), MustBeGreater);
 }
+
+// <="
 int mayBeLessOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return mayBeLessOrEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return bothValidLocalDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), MustBeGreater);
 }
+
+// >'
 int isGreaterMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return isGreaterMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), GreaterMidpoint);
 }
+
+// <='
 int isLessOrEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return isLessOrEqualMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return bothValidLocalDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), GreaterMidpoint);
 }
+
+// >"
 int canBeGreaterLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return canBeGreaterUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), CanBeGreater);
 }
+
+// <=
 int mustBeLessOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return mustBeLessOrEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return bothValidLocalDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), CanBeGreater);
 }
+
+// <
 int mustBeLessLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return mustBeLessUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u2), uncertainTimeOfLocalDatetime(u1), MustBeGreater);
 }
+
+// >="
 int mayBeGreaterOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return mayBeGreaterOrEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return bothValidLocalDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfLocalDatetime(u2), uncertainTimeOfLocalDatetime(u1), MustBeGreater);
 }
+
+// <'
 int isLessMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return isLessMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u2), uncertainTimeOfLocalDatetime(u1), GreaterMidpoint);
 }
+
+// >='
 int isGreaterOrEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return isGreaterOrEqualMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return bothValidLocalDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfLocalDatetime(u2), uncertainTimeOfLocalDatetime(u1), GreaterMidpoint);
 }
+
+// <"
 int canBeLessLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return canBeLessUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u2), uncertainTimeOfLocalDatetime(u1), CanBeGreater);
 }
+
+// >=
 int mustBeGreaterOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return mustBeGreaterOrEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return bothValidLocalDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfLocalDatetime(u2), uncertainTimeOfLocalDatetime(u1), CanBeGreater);
 }
 
 TAIRelDatetime diffLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
 	// Subtract LocalDatetimes and return a TAIRelDatetime
-	return diffUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	if (!bothValidLocalDatetimes(u1, u2)) return deriveTAIRelDatetime(MaxRelTimePlus, 99, 0);
+	return diffUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), u1.precision, u1.uncertainty,
+		u2.precision, u2.uncertainty);
+}
+
+static LocalDatetime createLocalDatetimeFromTicks(TAITicks tai, int beforeJump, LocalDatetime ldt, uint8_t futureAdjust)
+{
+	// Create an exact LocalDatetime in the time zone, frame and calendar of another
+	return createLocalDatetimeFromUTCDatetime(deriveUTCDatetimeNearJump(tai, 99, 0, futureAdjust, beforeJump), getLDTTimeZoneName(ldt),
+		getFrame(ldt.tzFields), ldt.calendar, futureAdjust);
+}
+
+static LocalDatetime withUncertainty(LocalDatetime ldt, double seconds)
+{
+	PrecisionUncertainty pu = precisionFromSecondsUncertainty(seconds, 0);
+	if (ldt.ldtInit != 0) return ldt;
+	if (!isValidUncertainty(pu.uncertainty, pu.precision, 0)) return invalidLocalDatetime(InvalidPrecision); // Too large
+	ldt.precision = pu.precision;
+	ldt.uncertainty = pu.uncertainty;
+	return ldt;
+}
+
+static LocalDatetime addRelTicksToWholeLocalUnit(LocalDatetime u1, TAIRelTicks relTicks, TAIRelDatetime re1, uint8_t futureAdjust)
+{
+	// As for a UTCDatetime, the sum is a whole unit if it is exactly one, and otherwise the midpoint with an uncertainty
+	UncertainTime t = uncertainTimeOfLocalDatetime(u1);
+	LocalDatetime sum;
+	int beforeJump = t.isBeforeJump;
+	TAITicks tai = addRelTicksAcrossJump(u1.tai, relTicks, &beforeJump);
+	if (re1.precision == 99)
+	{
+		sum = createLocalDatetimeFromTicks(tai, beforeJump, u1, futureAdjust);
+		if (sum.ldtInit != 0) return sum;
+		if (isStartOfLocalUnit(createLocalCalCoordsDTFromLocalDatetime(sum), sum.tai, u1.precision))
+		{
+			sum.precision = u1.precision;
+			if (isEqualTicks(endOfLocalUnit(sum), addRelTicksToTicks(endOfLocalUnit(u1), relTicks))) return sum;
+		}
+	}
+	beforeJump = t.isBeforeJump;
+	tai = addRelTicksAcrossJump(t.midpoint, relTicks, &beforeJump);
+	sum = createLocalDatetimeFromTicks(tai, beforeJump, u1, futureAdjust);
+	return withUncertainty(sum, halfLengthInSeconds(t) + secondsMoved(tai, sum.tai) + secondsUncertainty(re1.uncertainty, re1.precision, 1));
 }
 
 static LocalDatetime createLocalDatetimeFromSum(LocalDatetime u1, TAIRelTicks relTicks, TAIRelDatetime re1, uint8_t futureAdjust)
@@ -5358,7 +5043,8 @@ static LocalDatetime createLocalDatetimeFromSum(LocalDatetime u1, TAIRelTicks re
 	//	  since a period of time, such as 1 day, does not always end at the same local time it began.
 	int beforeJump = ((u1.tzFields & beforeJumpMask) != 0);
 	TAITicks tai = addRelTicksAcrossJump(u1.tai, relTicks, &beforeJump);
-	if (isSumBeforeCreation(u1.tai, relTicks)) return invalidLocalDatetime(NegativeTime);
+	if (isUTCSumBeforeCreation(u1.tai, relTicks, (u1.tzFields & beforeJumpMask) != 0)) return invalidLocalDatetime(NegativeTime);
+	if (isWholeUnit(u1.precision, u1.uncertainty)) return addRelTicksToWholeLocalUnit(u1, relTicks, re1, futureAdjust);
 	UTCDatetime utc = deriveUTCDatetimeNearJump(tai, 99, 0, futureAdjust, beforeJump);
 	PrecisionUncertainty pu = addPrecisionUncertainty(u1.precision, u1.uncertainty, 0,
 		re1.precision, re1.uncertainty, 1);
@@ -5411,6 +5097,29 @@ LocalCalCoordsDT subtractRelCalFromLocalCalCoordsDT(LocalCalCoordsDT lcc, RelCal
 	return addRelCalToLocalCalCoordsDT(lcc, negateRelCalCoords(rcc), futureAdjust);
 }
 
+RelCalCoords calendarDifferenceLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	// Subtract LocalDatetimes on the calendar, as for calendarDifferenceUTCDatetimes.  The times are those on the same clock
+	//	and calendar, which are the ones of the second.  E.g., noon on 2 days is 1 day apart, even if the clocks changed.
+	UncertainTime t1 = uncertainTimeOfLocalDatetime(u1), t2 = uncertainTimeOfLocalDatetime(u2);
+	int isWhole1 = isWholeUnit(u1.precision, u1.uncertainty), isWhole2 = isWholeUnit(u2.precision, u2.uncertainty),
+		isMidpoint = (!isWhole1 || !isWhole2 || u1.precision != u2.precision);
+	double uncertainty1, uncertainty2;
+	LocalCalCoordsDT lcc1, lcc2;
+	RelCalCoords rcc = { 0 };
+	rcc.rccInit = RelTimeGtMax;
+	rcc.precision = 99;
+	if (u1.ldtInit != 0 || u2.ldtInit != 0) return rcc;
+	uncertainty1 = (isWhole1 ? halfLengthInSeconds(t1) : secondsUncertainty(u1.uncertainty, u1.precision, 0));
+	uncertainty2 = (isWhole2 ? halfLengthInSeconds(t2) : secondsUncertainty(u2.uncertainty, u2.precision, 0));
+	lcc1 = createLocalCalCoordsDTFromLocalDatetime(createLocalDatetimeFromTicks(isWhole1 && isMidpoint ? t1.midpoint : u1.tai,
+		t1.isBeforeJump, u2, 1));
+	lcc2 = createLocalCalCoordsDTFromLocalDatetime(createLocalDatetimeFromTicks(isWhole2 && isMidpoint ? t2.midpoint : u2.tai,
+		t2.isBeforeJump, u2, 1));
+	if (lcc1.lccInit != 0 || lcc2.lccInit != 0) return rcc;
+	return diffUncertainCalCoords(lcc1.cc, lcc2.cc, uncertainty1, uncertainty2);
+}
+
 LocalDatetime addRelCalToLocalDatetime(LocalDatetime ldt, RelCalCoords rcc, uint8_t futureAdjust)
 {
 	// Add a RelCalCoords to a LocalDatetime
@@ -5423,6 +5132,18 @@ LocalDatetime addRelCalToLocalDatetime(LocalDatetime ldt, RelCalCoords rcc, uint
 	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
 	utc = createUTCDatetimeFromLocalCalCoordsDT(lcc, 99, 0);
 	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
+	if (isWholeUnit(ldt.precision, ldt.uncertainty))
+	{
+		// As for a UTCDatetime
+		UncertainTime t;
+		LocalDatetime sum;
+		sum = packLocalDatetime(lcc, utc, ldt.precision, 0);
+		if (rcc.precision == 99 && isStartOfLocalUnit(lcc, utc.tai, ldt.precision)) return sum;
+		// It is one unit long.  Adding the period to the end of the unit could give another length, as months are different.
+		t = uncertainTimeOfLocalDatetime(sum);
+		sum = createLocalDatetimeFromTicks(t.midpoint, 0, ldt, futureAdjust);
+		return withUncertainty(sum, halfLengthInSeconds(t) + secondsMoved(t.midpoint, sum.tai) + secondsUncertainty(rcc.uncertainty, rcc.precision, 0));
+	}
 	pu = addPrecisionUncertainty(ldt.precision, ldt.uncertainty, 0, rcc.precision, rcc.uncertainty, 2);
 	if (!isValidUncertainty(pu.uncertainty, pu.precision, 0)) return invalidLocalDatetime(InvalidPrecision);
 	return packLocalDatetime(lcc, utc, pu.precision, pu.uncertainty);
@@ -5842,170 +5563,6 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 				sToWPrev = stow;
 				begRuleIndex = 0;
 			}
-			//// Check for an invalid region at the start of the year
-			////	An invalid region can be created by a positive jump after a transition late in the
-			////	 day on 12/31 or by a transition at the instant the year begins with a positive jump.
-			////	(Theoretically, the transition for the first rule of the year could occur before the start
-			////	  of the year if the transition is specified as a universal or standard time transition.  The
-			////	  current IANA database does not have any such transitions, so we won't treat them.  If
-			////	  there were to be such transitions, code outside of this function would need to change.)
-			////
-			////  Find the datetime of the last transition of the previous year.
-			////	  First, determine the s-w offset associated with the next to last rule version.  (We know there
-			////	  are at least two rule versions.)  
-			//ruleVer = TZRuleVersions[period.ruleVersions[period.nRuleVersions - 2]];
-			//sToWPrev = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved, 0, 0, "s-w");
-			////   Find the effective date of the last rule version.
-			//ruleVer = TZRuleVersions[period.ruleVersions[period.nRuleVersions-1]];
-			//ruleEffective = createAtLocalCalCoords(ruleVer, timezone,
-			//	year - 1, 2, period.gMTOffset, sToWPrev);
-			////   We will not check for the pathological case where the previous year contains fromCoords and
-			////	  fromCoords is after the last transition and the last transition is at the end of the day on 12/31.
-			////   Find the stow offset associated with the last rule version.
-			//stow = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved, 0, 0, "s-w");
-			////	 Find the jump associated with the transition to the last rule version.
-			//begJump = addUTCOffsets(
-			//	subtractUTCOffsets(period.gMTOffset, period.gMTOffset),
-			//	subtractUTCOffsets(stow, sToWPrev));
-			////   Apply begJump to the effective date of the last rule version
-			//nextFrom = offsetLocalCalCoords(ruleEffective, begJump);
-			////   Determine whether nextFrom is in the current year
-			//if (nextFrom.cc.date.year == year)
-			//{
-			//	// The jump moves the datetime into the current year, creating an invalid region at the
-			//	//	start of the year.
-			//	// Handle this by setting fromCoords for the first segment accordingly.
-			//	perSeg.fromCoords = nextFrom;
-			//	perSeg.sToW = stow;
-			//	begRuleIndex = 2;
-			//	sToWPrev = stow;
-			//}
-			//else
-			//{
-			//	// Check whether the first transition occurs at the instant the year starts and there
-			//	//	is a positive jump.
-			//	// Find the datetime of the first transition of the year
-			//	//   First, find the s-w offset at the end of the previous year, which will
-			//	//		always be the offset of the last rule version.
-			//	ruleVer = TZRuleVersions[period.ruleVersions[period.nRuleVersions - 1]];
-			//	sToWYearEnd = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved, 0, 0, "s-w");
-			//	//   Find the effective date of the first rule version.
-			//	ruleVer = TZRuleVersions[period.ruleVersions[0]];
-			//	ruleEffective = createAtLocalCalCoords(ruleVer, timezone,
-			//		year, 2, period.gMTOffset, sToWYearEnd);
-			//	//   Determine whether the rule becomes effective at the instant the year begins
-			//	if (isEqualLocalCalCoords(ruleEffective, begYearBefore))
-			//	{
-			//		// The transition to the first rule occurs at the instant the year begins
-			//		//   Find the stow offset associated with the first rule version.
-			//		stow = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved, 0, 0, "s-w");
-			//		//	 Find the jump associated with the transition to the first rule version.
-			//		begJump = addUTCOffsets(
-			//			subtractUTCOffsets(period.gMTOffset, period.gMTOffset),
-			//			subtractUTCOffsets(stow, sToWYearEnd));
-			//		//   Apply begJump to the effective date of the first rule
-			//		nextFrom = offsetLocalCalCoords(ruleEffective, begJump);
-			//		//	 Determine whether there is an invalid region
-			//		if (isGreaterLocalCalCoords(nextFrom, begYearAfter))
-			//		{
-			//			// There is an invalid region.  Set fromCoords accordingly.
-			//			perSeg.fromCoords = nextFrom;
-			//			perSeg.sToW = stow;
-			//			begRuleIndex = 2;
-			//			sToWPrev = stow;
-			//		}
-			//		else
-			//		{
-			//			// There is not an invalid region.  Begin the segment at the beginning of the year.
-			//			perSeg.fromCoords = begYearAfter;
-			//			perSeg.sToW = stow;
-			//			begRuleIndex = 2;
-			//			sToWPrev = stow;
-			//		}
-			//	}
-			//	else
-			//	{
-			//		// There is no invalid region at the start of the year.  Still need to check for
-			//		//	an overlapping segment.
-			//		//	An overlapping segment occurs when the transition is just after the year begins and
-			//		//	there is a negative jump.  There is not an overlapping segment if the transition occurs at
-			//		//	the instant the year begins.
-			//		//
-			//		//   First, find the s-w offset at the end of the previous year, which will
-			//		//		always be the offset of the last rule version.
-			//		ruleVer = TZRuleVersions[period.ruleVersions[period.nRuleVersions - 1]];
-			//		sToWYearEnd = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved, 0, 0, "s-w");
-			//		//   Find the effective date of the first rule version.
-			//		ruleVer = TZRuleVersions[period.ruleVersions[0]];
-			//		ruleEffective = createAtLocalCalCoords(ruleVer, timezone,
-			//			year, 2, period.gMTOffset, sToWYearEnd);
-			//		//   Find the stow offset associated with the first rule version.
-			//		stow = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved, 0, 0, "s-w");
-			//		//	 Find the jump associated with the transition to the first rule version.
-			//		begJump = addUTCOffsets(
-			//			subtractUTCOffsets(period.gMTOffset, period.gMTOffset),
-			//			subtractUTCOffsets(stow, sToWYearEnd));
-			//		//   Apply begJump to the effective date of the first rule
-			//		nextFrom = offsetLocalCalCoords(ruleEffective, begJump);
-			//		//   Determine whether nextFrom is in the previous year
-			//		if (nextFrom.cc.date.year != year)
-			//		{
-			//			//  There is an overlap at the start of the year.  Insert a
-			//			//	  short segment to handle this overlap.
-			//			//  Ignore the pathological case where period.untilCoords is before the first
-			//			//	  rule version becomes effective in the case where the jump crosses to the previous year.
-			//			//
-			//			perSeg.fromCoords = nextFrom;
-			//			perSeg.untilCoords = ruleEffective;
-			//			perSeg.sToW = sToWYearEnd;
-			//			brackSeg.segments[numSeg - 1] = perSeg;
-			//			//  Create another segment starting at begYear, which will end either when the second
-			//			//	  rule version becomes effective or when untilCoords is reached
-			//			numSeg++;
-			//			perSeg.fromCoords = begYearAfter;
-			//			perSeg.sToW = stow;
-			//			begRuleIndex = 2;
-			//			sToWPrev = stow;
-			//		}
-			//		else if (isEqualLocalCalCoords(nextFrom, begYearAfter))
-			//		{
-			//			// This is an edge condition, where the first rule version becomes effective (after the jump)
-			//			//	 the instant the year begins.
-			//			//  The first segment starts at the beginning of the year and ends either when
-			//			//	 the second rule version becomes effective or untilCoords is reached
-			//			perSeg.fromCoords = begYearAfter;
-			//			perSeg.sToW = stow;
-			//			begRuleIndex = 2;
-			//			sToWPrev = stow;
-			//		}
-			//		else
-			//		{
-			//			// The first segment starts at the beginning of the year and ends either when
-			//			//	the first rule version becomes effective or untilCoords is reached
-			//			perSeg.fromCoords = begYearAfter;
-			//			perSeg.sToW = sToWYearEnd;
-			//			if (isGreaterOrEqualLocalCalCoords(ruleEffective, period.untilCoords))
-			//			{
-			//				perSeg.untilCoords = period.untilCoords;
-			//				brackSeg.numSegments = numSeg;
-			//				brackSeg.segments[numSeg - 1] = perSeg;
-			//				return brackSeg;
-			//			}
-			//			else
-			//			{
-			//				perSeg.untilCoords = ruleEffective;
-			//				brackSeg.segments[numSeg - 1] = perSeg;
-			//				//  Create another segment starting after the jump after the first rule version becomes effective,
-			//				//    which will end either when the second rule version becomes effective or when untilCoords is reahed
-			//				numSeg++;
-			//				perSeg.fromCoords = nextFrom;
-			//				perSeg.sToW = stow;
-			//				begRuleIndex = 2;
-			//				sToWPrev = stow;
-			//			}
-			//		}
-			//	}
-			//}
 		}
 		//
 		//	Create the remaining segments for the year
@@ -6047,20 +5604,6 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 				subtractUTCOffsets(stow, sToWPrev));
 			//   Apply begJump to the effective date of this rule version
 			nextFrom = offsetLocalCalCoords(ruleEffective, begJump);
-			////	Check for an invalid region at the end of the year.
-			////  If the last rule becomes effective on 12/31 of the year towards the
-			////		end of the day, and there is a forward jump past 1/1 0:00, there is an invalid
-			////		region at the end of the year.  This is handled by not creating another segment.
-			////
-			////		If this is the case, nextFrom will be in the next year
-			////
-			//if (nextFrom.cc.date.year != year)
-			//{
-			//	brackSeg.numSegments = numSeg;
-			//	return brackSeg;
-			//}
-			//else
-			//{
 			numSeg++;
 			perSeg.fromCoords = nextFrom;
 			perSeg.sToW = stow;
@@ -6162,45 +5705,6 @@ BracketingSegments createBracketingSegments(TZPeriod period, uint32_t year)
 				return brackSeg;
 			}
 		}
-	//	if (isLessOrEqualLocalCalCoords(period.untilCoords, begNextYearBefore))
-	//	{
-	//		// This segment ends at untilCoords.  Processing of the year is complete.
-	//		//   No need to consider overlapping segment at the end of the year, as this
-	//		//   has already been resolved by the function determining the proper period
-	//		//   (e.g., createLocalDatetimeFromLocalCalCoords) prior to calling this function.
-	//		perSeg.untilCoords = period.untilCoords;
-	//		brackSeg.numSegments = numSeg;
-	//		brackSeg.segments[numSeg - 1] = perSeg;
-	//		return brackSeg;
-	//	}
-	//	// The segment ends at the end of the year
-	//	perSeg.untilCoords = begNextYearBefore;
-	//	brackSeg.segments[numSeg - 1] = perSeg;
-	//	// Check whether the first segment of the next year overlaps into this year
-	//	//   Find the effective date of the first rule version in the next year.
-	//	ruleVer = TZRuleVersions[period.ruleVersions[0]];
-	//	ruleEffective = createAtLocalCalCoords(ruleVer, timezone,
-	//		year + 1, 2, period.gMTOffset, perSeg.sToW);
-	//	//   Find the stow offset associated with the first rule version.
-	//	stow = createUTCOffset(0, 0, ruleVer.hoursSaved, ruleVer.minutesSaved, 0, 0, "s-w");
-	//	//	 Find the jump associated with the transition to the first rule version.
-	//	begJump = addUTCOffsets(
-	//		subtractUTCOffsets(period.gMTOffset, period.gMTOffset),
-	//		subtractUTCOffsets(stow, perSeg.sToW));
-	//	//   Apply begJump to the effective date of the first rule
-	//	nextFrom = offsetLocalCalCoords(ruleEffective, begJump);
-	//	//   Determine whether nextFrom is in the current year
-	//	if (nextFrom.cc.date.year == year)
-	//	{
-	//		// Create an overlapping segment
-	//		numSeg++;
-	//		perSeg.fromCoords = nextFrom;
-	//		perSeg.sToW = stow;
-	//		perSeg.untilCoords = ruleEffective;
-	//		brackSeg.segments[numSeg - 1] = perSeg;
-	//	}
-	//	brackSeg.numSegments = numSeg;
-	//	return brackSeg;
 	}
 }
 
@@ -6266,10 +5770,9 @@ LocalCalCoordsDT julianUntilCoords(uint32_t calendar, uint32_t timezoneIndex, ui
 	DateCoords dateLJ = { 0 }, dateLJP1 = { 0 };
 	uint8_t daysInMonth = 31;
 	//
-	//  Check that the calendar is within a valid range.  This function should not be invoked with
-	//	 an extended calendar.
+	//  Check that the calendar is within a valid range.
 	//
-	if (calendar >= e9)
+	if (!isValidCalendar(calendar))
 	{
 		// Invalid calendar
 		lccdt.lccInit |= InvalidCalendar;
@@ -6377,10 +5880,9 @@ LocalCalCoordsDT gregorianFromCoords(uint32_t calendar, uint32_t timezoneIndex, 
 	DateCoords date;
 	uint8_t daysInMonth = 31;
 	//
-	//  Check that the calendar is within a valid range.  This function should not be invoked with
-	//	 an extended calendar.
+	//  Check that the calendar is within a valid range.
 	//
-	if (calendar >= e9)
+	if (!isValidCalendar(calendar))
 	{
 		// Invalid calendar
 		lccdt.lccInit |= InvalidCalendar;

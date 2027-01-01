@@ -44,10 +44,21 @@ internal static class Program
         Check(UTCDatetime.FromTai(t.Tai) == t && t.Precision == Precision.Exact);
         foreach (long year in new[] { -13826151187, -4540000000, -1000000000, -43, 0, 1, 1000000000, 99999999999 }) Check(new UTCDatetime(year).Year == year);
         Text(new UTCDatetime(-4_539_999_999, precision: (Precision)12, uncertainty: 5), "4,540,000,000 BCE ± 50 megayears UTC");
-        Text(new UTCDatetime(2019, 7, 23, precision: Precision.Day), "23-Jul-2019 ± 12 hours UTC");
+        Text(new UTCDatetime(2019, 7, 23, precision: Precision.Day), "23-Jul-2019 UTC");
+        var wholeDay = new UTCDatetime(2019, 7, 23, precision: Precision.Day);
+        Check(!wholeDay.CanEqual(new UTCDatetime(2019, 7, 22, 15)) && wholeDay.CanEqual(new UTCDatetime(2019, 7, 23, 15)) && !wholeDay.MustEqual(wholeDay));
+        Text(wholeDay + new TAIRelDatetime(hours: 1), "23-Jul-2019 13h ± 12 hours UTC");
+        Text(wholeDay + new TAIRelDatetime(hours: 24), "24-Jul-2019 UTC");
+        Text(new UTCDatetime(2020, 3, 15, precision: Precision.Day, uncertainty: 2).CalendarDifference(
+            new UTCDatetime(2019, 1, 10, precision: Precision.Day, uncertainty: 1)), "1 year 2 months 5 days ± 3 days");
+        Text(new LocalDatetime("America/New_York", 2024, 3, 10, 12).CalendarDifference(new UTCDatetime(2024, 3, 9, 17)), "23h");
+        // A day with 23 hours
+        var spring = new LocalDatetime("America/New_York", 2024, 3, 10, precision: Precision.Day);
+        var midnight = new UTCDatetime(2024, 3, 11, 4);
+        Check(!spring.CanEqual(midnight) && !midnight.CanEqual(spring) && spring < midnight && midnight > spring);
         Check(new UTCDatetime(2019, precision: Precision.Second, uncertainty: -8).UncertaintySeconds == 0.8);
-        Text(UTCDatetime.FromDayFraction(2019, 7, 23, 0.75, Precision.Second), "23-Jul-2019 18:00:00 ± 500 milliseconds UTC");
-        Text(UTCDatetime.FromSecondFraction(2019, 7, 23, 10, 0, 15.25, (Precision)(-2)), "23-Jul-2019 10:00:15.25 ± 5 milliseconds UTC");
+        Text(UTCDatetime.FromDayFraction(2019, 7, 23, 0.75, Precision.Second), "23-Jul-2019 18:00:00 UTC");
+        Text(UTCDatetime.FromSecondFraction(2019, 7, 23, 10, 0, 15.25, (Precision)(-2)), "23-Jul-2019 10:00:15.25 UTC");
         Check(new UTCDatetime(2017) - new UTCDatetime(2016, 12, 31) == new TAIRelDatetime(days: 1, seconds: 1));
         Check(new UTCDatetime(2016, 12, 31, 23, 59, 59) + new TAIRelDatetime(seconds: 1) == new UTCDatetime(2016, 12, 31, 23, 59, 60));
         Check(new UTCDatetime(2019, 1, 31) + new RelCalCoords(months: 1) == new UTCDatetime(2019, 2, 28));

@@ -1,19 +1,35 @@
 Dates and times from the Big Bang to the year 100 billion, to a resolution of one attosecond, with precision, uncertainty, leap seconds, time zones and historical calendars.
 
-## New in 1.1.0
+## New in 2.0.0
 
-**You can now store these dates and times in PostgreSQL.** The new extension, for PostgreSQL 16 or later, has types for:
+**A date without an uncertainty is now the whole day.** 23 July 2019, to the day, is from midnight to midnight. Before, it was 23 July ± 12 hours, which is from noon to noon:
 
-- **Exact times**, in 16 bytes, with leap seconds and attoseconds, for time series.
-- **Times with an uncertainty**, in UTC or in a time zone, such as `2019-07-23 10:00 America/New_York +/- 5 minutes`.
-- **Numbers with an uncertainty**, such as `9.81 +/- 0.05`, with arithmetic, sums and averages.
-- **Exact lengths of time, and periods.**
+| Could it be 23 July? | 1.1.0 | 2.0.0 |
+|---|---|---|
+| 22 July 15:00 | Yes | No |
+| 23 July 09:00 | Yes | Yes |
+| 23 July 15:00 | No | Yes |
 
-They can be sorted, indexed, and grouped by hour, day or any interval. Searches can find every time that *could* be in a period. For Windows, there is a download that is ready to install. [Chapter 17 of the manual](https://github.com/JayDweck/Ultimate-Datetime/blob/master/MANUAL.md#17-postgresql) explains it.
+The same is true for every unit up to a year, in UTC and in time zones, in every language and in PostgreSQL. A day in a time zone has 23 or 25 hours when the clocks change, and a month has its own length. [The manual](https://github.com/JayDweck/Ultimate-Datetime/blob/master/MANUAL.md#whole-units) explains it.
 
-The libraries for C, C++, C#, Julia, Python and R are the same as in 1.0.2.
+**The time between two dates on the calendar,** such as 1 year, 2 months and 3 days, with its uncertainty. It is `calendar_difference` in Python and R, `calendarDifference` in C++ and Julia, `CalendarDifference` in C#, and `calendarDifferenceUTCDatetimes` or `calendarDifferenceLocalDatetimes` in C.
 
-If you use an earlier version, please also read what [1.0.2](https://github.com/JayDweck/Ultimate-Datetime/releases/tag/v1.0.2) and [1.0.1](https://github.com/JayDweck/Ultimate-Datetime/releases/tag/v1.0.1) corrected.
+**A [developer guide](https://github.com/JayDweck/Ultimate-Datetime/blob/master/DEVELOPER_GUIDE.md)** describes how the library works, and its algorithms.
+
+### If you use an earlier version
+
+- **Some comparisons have other answers,** as in the table. For the old meaning, give the uncertainty: a precision of a day with an uncertainty of -12 is still 12 hours each way.
+- **Saved values keep their old meaning.** A day that was saved by an earlier version is still ± 12 hours.
+- **PostgreSQL:** the types and their sizes are the same, so your tables do not change. Install the new library, then connect again. Write `'2019-07-23 to the day'` for a whole day.
+- **The calendar codes with 1 or 2 billion added are gone.** Use the code itself.
+
+### Corrected
+
+- Adding an offset to a `CalCoords` could be wrong when it crossed the days that a change of calendar skipped.
+- Going back from the first 0.05 second of August 1961 to the Big Bang gave an error.
+- The manual's example for TimescaleDB did not work.
+
+Please also read what [1.0.2](https://github.com/JayDweck/Ultimate-Datetime/releases/tag/v1.0.2) and [1.0.1](https://github.com/JayDweck/Ultimate-Datetime/releases/tag/v1.0.1) corrected, if yours is older.
 
 ## Downloads
 

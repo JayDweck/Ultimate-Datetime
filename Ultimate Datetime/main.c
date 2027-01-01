@@ -415,7 +415,7 @@ static void regressionChecks(FILE *ofp)
 	reportCheck(ofp, (convertToJulian(d).dateInit & InvalidMonth) != 0 && (convertToUTCGregorian(d).dateInit & InvalidMonth) != 0, "Converting a date that is not valid keeps its error");
 	d.month = 7;
 	d.calendar = 1000000001;
-	reportCheck(ofp, convertToJulian(d).dateInit != 0 && convertToUTCGregorian(d).dateInit != 0, "The Julian calendar cannot be extended");
+	reportCheck(ofp, convertToJulian(d).dateInit != 0 && convertToUTCGregorian(d).dateInit != 0, "Converting a date with a calendar that is not valid is an error");
 
 	// An exact number does not limit the precision of a sum
 	{
@@ -439,7 +439,7 @@ static void regressionChecks(FILE *ofp)
 	}
 
 	// Faults that need unusual arguments
-	reportCheck(ofp, numLeapDays(0, 1700, 1017000228) == 1 && lastJulianDate(1017000228).dayOfMonth == 29 && lastJulianDate(1019230228).month == 3, "A calendar that is extended by a day from the end of February");
+	reportCheck(ofp, lastJulianDate(1017000228).dateInit == InvalidCalendar && firstGregorianDate(2017000228).dateInit == InvalidCalendar && numDaysToSkip(1000000000) == 0, "A calendar code with 1 or 2 billion added is not valid");
 	reportCheck(ofp, monthDayToDayOfYear(13, 1, 0) == 0 && monthDayToDayOfYear(255, 255, 1) == 0 && monthDayToDayOfYear(12, 31, 1) == 366, "The day of the year of a date that does not exist");
 	reportCheck(ofp, createDateCoordsFromDayOfYear(100, 0, 1, 0).dateInit == 0 && createDateCoordsFromDayOfYear(100, 0, 180, 0).dateInit != 0, "A day of the year after the end of time");
 	{
@@ -449,6 +449,59 @@ static void regressionChecks(FILE *ofp)
 		correct += (strcmp(reportUTCConstructionError(0, text, 800, 0), "") == 0);
 		correct += (strcmp(reportUTCOffsetConstructionError(0, text, 800, 0), "") == 0);
 		reportCheck(ofp, correct == 3, "There is no text for an error code of 0");
+	}
+
+	// Add an offset to a date and time just before or after a change of calendar
+	{
+		UTCOffset later = createUTCOffset(0, 0, 3, 0, 0, 0, "u-s"), earlier = createUTCOffset(1, 0, 3, 0, 0, 0, "u-s");
+		CalCoords evening = createCalCoords(0, 1752, 9, 2, 23, 0, 0, 0, 0, 17520902), night = offsetCalCoords(evening, later);
+		reportCheck(ofp, night.ccInit == 0 && night.date.dayOfMonth == 14 && night.time.hour == 2 && night.date.calendar == 17520902 &&
+			isEqualCalCoords(convertCalToUTCGregorian(night), offsetCalCoords(convertCalToUTCGregorian(evening), later)),
+			"Add an offset to the last Julian date of a calendar");
+		reportCheck(ofp, isEqualCalCoords(offsetCalCoords(night, earlier), evening), "Subtract an offset from the first Gregorian date of a calendar");
+	}
+
+	// A precision without an uncertainty is a whole unit.  E.g., July 23rd is from midnight to midnight.
+	{
+		UTCDatetime day = createUTCDatetime(0, 2019, 7, 23, 0, 0, 0, 0, 0, 3, 0, 0, 1), sum;
+		LocalDatetime spring = createLocalDatetime(0, 2024, 3, 10, 0, 0, 0, 0, 0, 3, 0, 0, "America/New_York", 2, 0, 1);
+		TickRange range = rangeOfUTCDatetime(day), springRange = rangeOfLocalDatetime(spring);
+		TAIRelDatetime hour = createTAIRelDatetime(0, 0, 1, 0, 0, 0, 0, 0, 99, 0), dayLength = createTAIRelDatetime(0, 1, 0, 0, 0, 0, 0, 0, 99, 0);
+		char stringResult[130];
+		#define AT(d, h) createUTCDatetime(0, 2019, 7, d, h, 0, 0, 0, 0, 99, 0, 0, 1)
+		reportCheck(ofp, !canEqualUTCDatetimes(day, AT(22, 15)) && canEqualUTCDatetimes(day, AT(23, 9)) && canEqualUTCDatetimes(day, AT(23, 15)) &&
+			!canEqualUTCDatetimes(day, AT(24, 0)), "July 23rd can equal any time on that day, and no other");
+		reportCheck(ofp, mustBeLessUTCDatetimes(day, createUTCDatetime(0, 2019, 7, 24, 0, 0, 0, 0, 0, 3, 0, 0, 1)) &&
+			isEqualRangeUTCDatetimes(day, day) && !mustEqualUTCDatetimes(day, day), "A whole day must be before the next one, and is not exact");
+		reportCheck(ofp, doubleSeconds(diffTicks(range.maximum, range.minimum)) == 86400. && day.uncertainty == 0, "The length of a whole day");
+		reportCheck(ofp, doubleSeconds(diffTicks(springRange.maximum, springRange.minimum)) == 82800., "A day when the clocks go forward has 23 hours");
+		sum = addRelToUTCDatetime(day, dayLength, 1);
+		reportCheck(ofp, sum.dayOfMonth == 24 && sum.precision == 3 && sum.uncertainty == 0, "A whole day + 24 hours is the next day");
+		sum = addRelToUTCDatetime(day, hour, 1);
+		reportCheck(ofp, sum.dayOfMonth == 23 && sum.hour == 13 && sum.precision == 2 && sum.uncertainty == 12, "A whole day + 1 hour is 13:00 +/- 12 hours");
+		sum = addRelCalToUTCDatetime(day, createRelCalCoords(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 99, 0, 0), 1);
+		reportCheck(ofp, sum.month == 8 && sum.dayOfMonth == 23 && sum.precision == 3 && sum.uncertainty == 0, "A whole day + 1 month is a whole day");
+		// The sum is 1 day long, although adding 10 months and 19 days to September 30th and October 1st gives dates 2 days apart
+		sum = addRelCalToUTCDatetime(createUTCDatetime(0, 2019, 9, 30, 0, 0, 0, 0, 0, 3, 0, 0, 1), createRelCalCoords(0, 0, 10, 19, 0, 0, 0, 0, 0, 0, 2, 1, 0), 1);
+		reportCheck(ofp, sum.month == 8 && sum.dayOfMonth == 18 && sum.hour == 12 && sum.precision == 2 && sum.uncertainty == 13, "A whole day + 10 months and 19 days");
+		sum = addRelCalToUTCDatetime(day, createRelCalCoords(20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 9, 0), 1);
+		reportCheck(ofp, sum.taiInit == 0 && addRelCalToUTCDatetime(createUTCDatetime(0, 2019, 1, 1, 0, 0, 0, 0, 0, 15, 9, 0, 1),
+			createRelCalCoords(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 9, 0), 1).taiInit != 0, "An uncertainty that is too large is an error");
+		reportCheck(ofp, strcmp(asStringTAIRelDatetime(diffUTCDatetimes(createUTCDatetime(0, 2019, 7, 25, 0, 0, 0, 0, 0, 3, 0, 0, 1), day),
+			stringResult), "2d +/- 1 day TAI") == 0, "The difference of two whole days");
+		asStringRelCalCoords(calendarDifferenceUTCDatetimes(createUTCDatetime(0, 2020, 3, 15, 0, 0, 0, 0, 0, 3, 2, 0, 1),
+			createUTCDatetime(0, 2019, 1, 10, 0, 0, 0, 0, 0, 3, 1, 0, 1)), stringResult);
+		reportCheck(ofp, strcmp(stringResult, "1 year 2 months 5 days +/- 3 days") == 0, "The calendar difference of uncertain times");
+		asStringRelCalCoords(calendarDifferenceUTCDatetimes(createUTCDatetime(0, 2020, 3, 15, 0, 0, 0, 0, 0, 3, 0, 0, 1), day), stringResult);
+		reportCheck(ofp, strcmp(stringResult, "7 months 21 days +/- 1 day") == 0, "The calendar difference of whole days");
+		asStringRelCalCoords(calendarDifferenceLocalDatetimes(createLocalDatetime(0, 2024, 3, 10, 12, 0, 0, 0, 0, 99, 0, 0, "America/New_York", 2, 0, 1),
+			createLocalDatetime(0, 2024, 3, 9, 12, 0, 0, 0, 0, 99, 0, 0, "America/New_York", 2, 0, 1)), stringResult);
+		reportCheck(ofp, strcmp(stringResult, "1 day") == 0, "The calendar difference when the clocks change");
+		sum = createUTCDatetime(0, 2019, 7, 23, 0, 0, 0, 0, 0, 3, -12, 0, 1);
+		reportCheck(ofp, sum.uncertainty == -12 && canEqualUTCDatetimes(sum, AT(22, 15)) && !canEqualUTCDatetimes(sum, AT(23, 15)),
+			"July 23rd +/- 12 hours is from noon to noon");
+		reportCheck(ofp, createUTCDatetime(0, 2015, 1, 1, 0, 0, 0, 0, 0, 6, 0, 0, 1).uncertainty == -5, "A decade is approximate");
+		#undef AT
 	}
 
 	// Multiply 32 bit integers
@@ -625,283 +678,6 @@ int main(void)
 		printf("Can't open output file %s!\n", outputFilename);
 		return (1);
 	}
-	//double val, truncval;
-	//val = 123456789.1234567;
-	//truncval = trunc(val / 0.0001 + 0.5) * 0.0001;
-	//printf("%17.7f", truncval);
-	//getchar();
-	// Test largest exact value
-	//double vm = doublePrecision - 1.;
-	//double vm2 = doublePrecision;
-	//double vm3 = doublePrecision + 1.;
-	//double vm4 = doublePrecision + 2;
-	//double vm5 = 1. + minFracUncertainty;
-	//printf("Maximum exact value - 1: %17.15e\n", vm);
-	//printf("Maximum exact value    : %17.15e\n", vm2);
-	//printf("Maximum exact value + 1: %17.15e\n", vm3);
-	//printf("Maximum exact value + 2: %17.15e\n", vm4);
-	//printf("1 + Min Frac Uncertainty: %17.15e\n", vm5);
-
-	//// Test number of significant decimal digits
-	//double x13, x14, x15, x16, x17;
-	//double i = 2.999, j = 1., k = 1.;
-	//for (j = 0.; j <= 9.; j++)
-	//{
-	//	x13 = i + j*0.0001 + k*1.e-12;
-	//	x14 = i + j*0.0001 + k*1.e-13;
-	//	x15 = i + j*0.0001 + k*1.e-14;
-	//	x16 = i + j*0.0001 + k*1.e-15;
-	//	x17 = i + j*0.0001 + k*1.e-16;
-		//printf("Output 17 digits after the decimal point.\n");
-		//printf("                       1.12345678901234567\n");
-		//printf("13 significant digits: %19.17e\n", x13);
-		//printf("14 significant digits: %19.17e\n", x14);
-		//printf("15 significant digits: %19.17e\n", x15);
-		//printf("16 significant digits: %19.17e\n", x16);
-		//printf("17 significant digits: %19.17e\n", x17);
-		//printf("Output 16 digits after the decimal point.\n");
-		//printf("                       1.12345678901234567\n");
-		//printf("13 significant digits: %18.16e\n", x13);
-		//printf("14 significant digits: %18.16e\n", x14);
-		//printf("15 significant digits: %18.16e\n", x15);
-		//printf("16 significant digits: %18.16e\n", x16);
-		//printf("17 significant digits: %18.16e\n", x17);
-		//printf("Output 15 digits after the decimal point.\n");
-		//printf("                       1.12345678901234567\n");
-		//printf("13 significant digits: %17.15e\n", x13);
-		//printf("14 significant digits: %17.15e\n", x14);
-		//printf("15 significant digits: %17.15e\n", x15);
-		//printf("16 significant digits: %17.15e\n", x16);
-		//printf("17 significant digits: %17.15e\n", x17);
-		//printf("Output 14 digits after the decimal point.\n");
-		//printf("                       1.12345678901234567\n");
-		//printf("13 significant digits: %16.14e\n", x13);
-		//printf("14 significant digits: %16.14e\n", x14);
-		//printf("15 significant digits: %16.14e\n", x15);
-		//printf("16 significant digits: %16.14e\n", x16);
-		//printf("17 significant digits: %16.14e\n", x17);
-	//}
-	// Test the output of values close to the reciprocal of the maximum precision
-	//	to develop a test for 17 vs 16 digits
-	//printf("%17.0f\n", 9999999999999998.e-3/1.e-3);
-	//printf("%17.0f\n", 9999999999999999.e-3 / 1.e-3);
-	//printf("%17.0f\n", 10000000000000000.e-3 / 1.e-3);
-	//getchar();
-
-	// Test the accuracy and precision of the power and log10 functions on integral powers of10
-//	double values[201];
-//	values[0] = 1.e-100;
-//	values[1] = 1.e-99;
-//	values[2] = 1.e-98;
-//	values[3] = 1.e-97;
-//	values[4] = 1.e-96;
-//	values[5] = 1.e-95;
-//	values[6] = 1.e-94;
-//	values[7] = 1.e-93;
-//	values[8] = 1.e-92;
-//	values[9] = 1.e-91;
-//	values[10] = 1.e-90;
-//	values[11] = 1.e-89;
-//	values[12] = 1.e-88;
-//	values[13] = 1.e-87;
-//	values[14] = 1.e-86;
-//	values[15] = 1.e-85;
-//	values[16] = 1.e-84;
-//	values[17] = 1.e-83;
-//	values[18] = 1.e-82;
-//	values[19] = 1.e-81;
-//	values[20] = 1.e-80;
-//	values[21] = 1.e-79;
-//	values[22] = 1.e-78;
-//	values[23] = 1.e-77;
-//	values[24] = 1.e-76;
-//	values[25] = 1.e-75;
-//	values[26] = 1.e-74;
-//	values[27] = 1.e-73;
-//	values[28] = 1.e-72;
-//	values[29] = 1.e-71;
-//	values[30] = 1.e-70;
-//	values[31] = 1.e-69;
-//	values[32] = 1.e-68;
-//	values[33] = 1.e-67;
-//	values[34] = 1.e-66;
-//	values[35] = 1.e-65;
-//	values[36] = 1.e-64;
-//	values[37] = 1.e-63;
-//	values[38] = 1.e-62;
-//	values[39] = 1.e-61;
-//	values[40] = 1.e-60;
-//	values[41] = 1.e-59;
-//	values[42] = 1.e-58;
-//	values[43] = 1.e-57;
-//	values[44] = 1.e-56;
-//	values[45] = 1.e-55;
-//	values[46] = 1.e-54;
-//	values[47] = 1.e-53;
-//	values[48] = 1.e-52;
-//	values[49] = 1.e-51;
-//	values[50] = 1.e-50;
-//	values[51] = 1.e-49;
-//	values[52] = 1.e-48;
-//	values[53] = 1.e-47;
-//	values[54] = 1.e-46;
-//	values[55] = 1.e-45;
-//	values[56] = 1.e-44;
-//	values[57] = 1.e-43;
-//	values[58] = 1.e-42;
-//	values[59] = 1.e-41;
-//	values[60] = 1.e-40;
-//	values[61] = 1.e-39;
-//	values[62] = 1.e-38;
-//	values[63] = 1.e-37;
-//	values[64] = 1.e-36;
-//	values[65] = 1.e-35;
-//	values[66] = 1.e-34;
-//	values[67] = 1.e-33;
-//	values[68] = 1.e-32;
-//	values[69] = 1.e-31;
-//	values[70] = 1.e-30;
-//	values[71] = 1.e-29;
-//	values[72] = 1.e-28;
-//	values[73] = 1.e-27;
-//	values[74] = 1.e-26;
-//	values[75] = 1.e-25;
-//	values[76] = 1.e-24;
-//	values[77] = 1.e-23;
-//	values[78] = 1.e-22;
-//	values[79] = 1.e-21;
-//	values[80] = 1.e-20;
-//	values[81] = 1.e-19;
-//	values[82] = 1.e-18;
-//	values[83] = 1.e-17;
-//	values[84] = 1.e-16;
-//	values[85] = 1.e-15;
-//	values[86] = 1.e-14;
-//	values[87] = 1.e-13;
-//	values[88] = 1.e-12;
-//	values[89] = 1.e-11;
-//	values[90] = 1.e-10;
-//	values[91] = 1.e-9;
-//	values[92] = 1.e-8;
-//	values[93] = 1.e-7;
-//	values[94] = 1.e-6;
-//	values[95] = 1.e-5;
-//	values[96] = 1.e-4;
-//	values[97] = 1.e-3;
-//	values[98] = 1.e-2;
-//	values[99] = 1.e-1;
-//	values[100] = 1.;
-//	values[101] = 1.e1;
-//	values[102] = 1.e2;
-//	values[103] = 1.e3;
-//	values[104] = 1.e4;
-//	values[105] = 1.e5;
-//	values[106] = 1.e6;
-//	values[107] = 1.e7;
-//	values[108] = 1.e8;
-//	values[109] = 1.e9;
-//	values[110] = 1.e10;
-//	values[111] = 1.e11;
-//	values[112] = 1.e12;
-//	values[113] = 1.e13;
-//	values[114] = 1.e14;
-//	values[115] = 1.e15;
-//	values[116] = 1.e16;
-//	values[117] = 1.e17;
-//	values[118] = 1.e18;
-//	values[119] = 1.e19;
-//	values[120] = 1.e20;
-//	values[121] = 1.e21;
-//	values[122] = 1.e22;
-//	values[123] = 1.e23;
-//	values[124] = 1.e24;
-//	values[125] = 1.e25;
-//	values[126] = 1.e26;
-//	values[127] = 1.e27;
-//	values[128] = 1.e28;
-//	values[129] = 1.e29;
-//	values[130] = 1.e30;
-//	values[131] = 1.e31;
-//	values[132] = 1.e32;
-//	values[133] = 1.e33;
-//	values[134] = 1.e34;
-//	values[135] = 1.e35;
-//	values[136] = 1.e36;
-//	values[137] = 1.e37;
-//	values[138] = 1.e38;
-//	values[139] = 1.e39;
-//	values[140] = 1.e40;
-//	values[141] = 1.e41;
-//	values[142] = 1.e42;
-//	values[143] = 1.e43;
-//	values[144] = 1.e44;
-//	values[145] = 1.e45;
-//	values[146] = 1.e46;
-//	values[147] = 1.e47;
-//	values[148] = 1.e48;
-//	values[149] = 1.e49;
-//	values[150] = 1.e50;
-//	values[151] = 1.e51;
-//	values[152] = 1.e52;
-//	values[153] = 1.e53;
-//	values[154] = 1.e54;
-//	values[155] = 1.e55;
-//	values[156] = 1.e56;
-//	values[157] = 1.e57;
-//	values[158] = 1.e58;
-//	values[159] = 1.e59;
-//	values[160] = 1.e60;
-//	values[161] = 1.e61;
-//	values[162] = 1.e62;
-//	values[163] = 1.e63;
-//	values[164] = 1.e64;
-//	values[165] = 1.e65;
-//	values[166] = 1.e66;
-//	values[167] = 1.e67;
-//	values[168] = 1.e68;
-//	values[169] = 1.e69;
-//	values[170] = 1.e70;
-//	values[171] = 1.e71;
-//	values[172] = 1.e72;
-//	values[173] = 1.e73;
-//	values[174] = 1.e74;
-//	values[175] = 1.e75;
-//	values[176] = 1.e76;
-//	values[177] = 1.e77;
-//	values[178] = 1.e78;
-//	values[179] = 1.e79;
-//	values[180] = 1.e80;
-//	values[181] = 1.e81;
-//	values[182] = 1.e82;
-//	values[183] = 1.e83;
-//	values[184] = 1.e84;
-//	values[185] = 1.e85;
-//	values[186] = 1.e86;
-//	values[187] = 1.e87;
-//	values[188] = 1.e88;
-//	values[189] = 1.e89;
-//	values[190] = 1.e90;
-//	values[191] = 1.e91;
-//	values[192] = 1.e92;
-//	values[193] = 1.e93;
-//	values[194] = 1.e94;
-//	values[195] = 1.e95;
-//	values[196] = 1.e96;
-//	values[197] = 1.e97;
-//	values[198] = 1.e98;
-//	values[199] = 1.e99;
-//	values[200] = 1.e100;
-//	double calcvalue;
-//	int ndig, digerror;
-//	for (int indx = 0; indx <= 200; indx++)
-//	{
-//		calcvalue = pow(10., log10(values[indx]));
-////		ndig = (int)floor(log10(calcvalue));
-//		ndig = (int)floor(log10(values[indx]));
-//		digerror = (indx - 100 - ndig);
-//		fprintf(ofp, "%18.16e  %18.16e %d %d \n", values[indx], calcvalue, ndig, digerror);
-//	}
-
 
 	/* Read the input file and run the appropriate test.  The following is the largest example - 
 			take the difference between two date times and return a result as a formatted relative tick string

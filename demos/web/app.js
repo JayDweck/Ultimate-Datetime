@@ -104,7 +104,7 @@ function editor(changed, hasZone = true) {
     const [name, value] = PRECISIONS[precision.selectedIndex];
     uncertainty.disabled = value === 99; // An exact time has no uncertainty
     hint.hidden = value === 99 || !/^\s*0+\s*$/.test(uncertainty.value);
-    hint.textContent = `0 means to the nearest ${name.toLowerCase()}: half a unit either way.  For no uncertainty, choose the precision Exact.`;
+    hint.textContent = (value <= 5 ? `0 means the whole ${name.toLowerCase()}.` : "0 means half a unit either way.") + "  For no uncertainty, choose the precision Exact.";
   }
   function update() {
     explain();
@@ -318,7 +318,8 @@ async function uncertaintyPage() {
   page.append(h("div", { class: "two" }, h("div", { class: "card" }, h("h3", { style: "color:var(--accent)" }, "a, in UTC"), a.element),
     h("div", { class: "card" }, h("h3", { style: "color:var(--second)" }, "b, in UTC"), b.element)),
     h("div", { style: "margin-top:12px" }, examples(["Overlapping", overlapping], ["Separate", example(10, 20, 1, 5, 5)], ["Touching", example(10, 10, 1, 5, 5)],
-      ["One inside the other", example(0, 3, 1, 20, 2)], ["The same range", example(10, 0, 1, 5, 5)], ["To the nearest minute", example(10, 0, 1, 0, 0)],
+      ["One inside the other", example(0, 3, 1, 20, 2)], ["The same range", example(10, 0, 1, 5, 5)], ["The same minute", example(10, 0, 1, 0, 0)],
+      ["A whole day, and 15:00", () => { a.set([2019, 7, 23, 0, 0, 0, 3, 0]); b.set([2019, 7, 23, 15, 0, 0, 99, 0]); return redraw(); }],
       ["Equal and exact", example(10, 0, 99, 0, 0)])),
     h("div", { class: "card" }, ranges), tests);
   let shown;
@@ -327,10 +328,13 @@ async function uncertaintyPage() {
     ranges.replaceChildren();
     tests.replaceChildren();
     if (answer.error) return ranges.append(h("div", { class: "wrong" }, answer.error));
-    let low = Math.min(-answer.a.size, answer.difference - answer.b.size), high = Math.max(answer.a.size, answer.difference + answer.b.size);
+    // The time of a whole unit, such as a day, is its start, so its middle is later.  The difference is between the times.
+    const isWhole = time => { const fields = time.get().split(","); return Number(fields[6]) <= 5 && Number(fields[7]) === 0; };
+    const middleA = isWhole(a) ? answer.a.size : 0, middleB = answer.difference + (isWhole(b) ? answer.b.size : 0);
+    let low = Math.min(middleA - answer.a.size, middleB - answer.b.size), high = Math.max(middleA + answer.a.size, middleB + answer.b.size);
     if (high <= low) [low, high] = [low - 1, high + 1];
     const width = ranges.clientWidth, x = seconds => 40 + (seconds - low) / (high - low) * (width - 80);
-    for (const [time, middle, top, color] of [[answer.a, 0, 0, "accent"], [answer.b, answer.difference, 50, "second"]]) {
+    for (const [time, middle, top, color] of [[answer.a, middleA, 0, "accent"], [answer.b, middleB, 50, "second"]]) {
       const left = x(middle - time.size), size = Math.max(4, x(middle + time.size) - left);
       const name = h("div", { class: "name", style: `top:${top}px;color:var(--${color})` }, time.text);
       ranges.append(h("div", { class: "bar", style: `left:${time.size ? left : left - 2}px;top:${top + 21}px;width:${size}px;background:var(--${color}-soft);border-color:var(--${color})` }),

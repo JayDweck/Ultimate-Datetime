@@ -1,29 +1,4 @@
 #include "UltimateDatetime.h"
-//#include <Windows.h> // Necessary to implement DllMain
-
-//BOOL APIENTRY DllMain(
-//HANDLE hModule,	// Handle to DLL module
-//	DWORD ul_reason_for_call,
-//	LPVOID lpReserved ) // Reserved
-//{
-//	switch ( ul_reason_for_call )
-//	{
-//		case DLL_PROCESS_ATTACH:
-//		// A process is loading the DLL.
-//			initLeapSeconds();
-//		break;
-//		case DLL_THREAD_ATTACH:
-//		// A process is creating a new thread.
-//		break;
-//		case DLL_THREAD_DETACH:
-//		// A thread exits normally.
-//		break;
-//		case DLL_PROCESS_DETACH:
-//		// A process unloads the DLL.
-//		break;
-//	}
-//	return TRUE;
-//}
 
 // Get number of Tick bits
 int getTickBits()
@@ -511,7 +486,7 @@ static int positionFromJump(TAITicks t1, int beforeJump, int region)
 	return (seconds == jumpSeconds && nanoseconds < backwardJumpSize[region - 1] ? 2 : 3);
 }
 
-static TAITicks comparableTicks(UTCDatetime u1, UTCDatetime u2)
+static TAITicks comparableTicks(UncertainTime u1, UncertainTime u2)
 {
 	// Return the ticks of u2, adjusted for any backward jumps, to compare with or subtract from the ticks of u1
 	//	If one is in the ambiguous region and the other is on the opposite side of the jump, the jump is ignored.
@@ -520,11 +495,11 @@ static TAITicks comparableTicks(UTCDatetime u1, UTCDatetime u2)
 	//	  times before and after the jump is the exact number of TAI seconds.
 	int region, position1, position2;
 	TAITicks t2 = u2.tai; // Keep u2 unchanged, since its position is required for both jumps
-	if (u1.taiInit != 0 || u2.taiInit != 0 || (!isEarlyUTC(u1.tai) && !isEarlyUTC(u2.tai))) return t2;
+	if (u1.init != 0 || u2.init != 0 || (!isEarlyUTC(u1.tai) && !isEarlyUTC(u2.tai))) return t2;
 	for (region = 1; region <= numBackwardJumps; region++)
 	{
-		position1 = positionFromJump(u1.tai, isBeforeBackwardJump(u1), region);
-		position2 = positionFromJump(u2.tai, isBeforeBackwardJump(u2), region);
+		position1 = positionFromJump(u1.tai, u1.isBeforeJump, region);
+		position2 = positionFromJump(u2.tai, u2.isBeforeJump, region);
 		if ((position1 == 2 && position2 <= 1) || (position1 == 3 && position2 == 1))
 			t2 = subtractRelTicksFromTicks(t2, jumpTicks(region));
 		else if ((position2 == 2 && position1 <= 1) || (position2 == 3 && position1 == 1))
@@ -563,7 +538,8 @@ TAITicks addRelTicksAcrossJump(TAITicks t1, TAIRelTicks r1, int * beforeJump)
 		}
 		else if (!*beforeJump && position <= 1)
 		{
-			t2 = addRelTicksToTicks(t2, jumpTicks(region1));
+			// Add the jump first, as the sum without it could be before the Big Bang
+			t2 = addRelTicksToTicks(addRelTicksToTicks(t1, jumpTicks(region1)), r1);
 			*beforeJump = 1;
 		}
 	}
@@ -2185,10 +2161,9 @@ char * sprintfUncertaintyUTCDatetime(int8_t uncertainty, int8_t precision)
 	int actUncertainty;
 	int iprec;
 
-	// Check whether uncertainty can be calculated
-	if (precision == 99 || (precision != maxPrecision && uncertainty == 0))
+	// An exact time, or a whole unit, has no uncertainty to show
+	if (precision == 99 || uncertainty == 0)
 	{
-		// Precision not specified
 		return blank;
 	}
 	// Negative uncertainty indicates units of the next higher precision
@@ -2210,19 +2185,11 @@ char * sprintfUncertaintyUTCDatetime(int8_t uncertainty, int8_t precision)
 		iprec = precision;
 		actUncertainty = uncertainty;
 	}
-	else if (precision == maxPrecision && uncertainty <= 0)
+	else if (precision == maxPrecision && uncertainty < 0)
 	{
-		if (uncertainty < 0)
-		{
-			// fraction of an attosecond is a special case
-			sprintf_s(buffer, lenBuffer, " +/- 0.%d attosecond", -uncertainty);
-			return buffer;
-		}
-		else
-		{
-			sprintf_s(buffer, lenBuffer, " +/- 0.5 attosecond");
-			return buffer;
-		}
+		// fraction of an attosecond is a special case
+		sprintf_s(buffer, lenBuffer, " +/- 0.%d attosecond", -uncertainty);
+		return buffer;
 	}
 	else
 	{
@@ -2607,12 +2574,6 @@ const char * asStringDatetime(int8_t inGigayear, int32_t inYear, uint8_t inMonth
 		}
 		//  When the last Julian date is specified, the period between the earliest transition
 		//		and the last Julian date, inclusive, has the Julian suffix.
-		//	The below also properly handles the cases where the calendar has been
-		//		extended to handle translations from wall to universal time.
-		//	    In the case where an extra Julian day is added, the lastJulianDate
-		//		function handles the situation.  When an extra Gregorian day is
-		//	    added, the date is still beyond the last Julian date, so the value
-		//	    will be Gregorian.
 		else if (isGreaterDateCoords_NC(y2, EarliestTransitionDate) &&
 			isLessOrEqualDateCoords_NC(y2, lastJulianDate(calendar))) calString = julian;
 		//	In all other cases, the convention is Gregorian
@@ -4343,16 +4304,6 @@ UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecon
 			the last known leap second was 31 Dec 2016.  Thus, the last block of 400 years
 			to have discontinuities is from 2000 - 2399.  Treat the period after that
 			separately.  */
-			// Check for the invalid period
-			//if (utc.year == 1582 && utc.month == 10 && utc.dayOfMonth > 4 && utc.dayOfMonth < 15
-			//		&& utc.calendar != 1)
-			//{
-			//	// Invalid date - calendar skips from Oct 4 to Oct 15, 1582.  Set to zero.
-			//	u2.tai = createTicks(0, 0, 0, 0);
-			//	u2.taiInit = 1; // Indicate tai has been initialized to avoid needless recalcs
-			//	return u2;
-			//}
-
 			//  Handle the end of 1582
 			if (utc.year == 1582)
 			{
@@ -5202,7 +5153,7 @@ UTCDatetime adjustUTCDatetimeElements(int8_t gigayear, int32_t year, uint8_t mon
 	utc.minute = minute;
 	utc.second = second;
 	utc.precision = precision;
-	utc.uncertainty = adjustZeroUncertainty(uncertainty, precision, 0);
+	utc.uncertainty = defaultUncertainty(uncertainty, precision);
 	utc.futureAdjust = futureAdjust;
 
 	// This function will only be called when taiInit == 0
@@ -5508,6 +5459,7 @@ int8_t adjustZeroUncertainty(int8_t uncertainty, int8_t precision, int8_t isRelD
 	// Adjusts a zero uncertainty to the minimum allowed value when the precision is specified
 	if (precision == 99) return 0;
 	if (precision != 99 && uncertainty != 0) return uncertainty;
+	if (precision < maxPrecision || precision > (isRelDatetime ? minRelPrecision : minUTCPrecision)) return 0; // Not valid
 	//
 	// Precision is specified and uncertainty is 0
 	//  Set to the minimum allowed value
@@ -5516,6 +5468,20 @@ int8_t adjustZeroUncertainty(int8_t uncertainty, int8_t precision, int8_t isRelD
 	//
 	return (isRelDatetime ? -(maxUnceraintyTAIRelDatetime[precision + poff - 1] + 1) / 2 :
 		-(maxUnceraintyUTCDatetime[precision + poff - 1] + 1) / 2);
+}
+
+int isWholeUnit(int8_t precision, int8_t uncertainty)
+{
+	// Determine whether a UTCDatetime or LocalDatetime is a whole unit, such as a day.  E.g., July 23rd, with a precision of
+	//	days and no uncertainty, is all of that day.  10 years or more are approximate, e.g., about 2020.
+	return uncertainty == 0 && precision <= 5;
+}
+
+int8_t defaultUncertainty(int8_t uncertainty, int8_t precision)
+{
+	// The uncertainty to store in a UTCDatetime or LocalDatetime.  0 is a whole unit, or is exact without a precision.
+	//	For 10 years or more, 0 becomes half of a unit.
+	return (isWholeUnit(precision, uncertainty) ? 0 : adjustZeroUncertainty(uncertainty, precision, 0));
 }
 
 double secondsUncertainty(int8_t uncertainty, int8_t precision, int8_t isRelDatetime)
@@ -6579,148 +6545,270 @@ TickRange uncertaintyRange(TAITicks tai, int8_t precision, int8_t uncertainty)
 	return range;
 }
 
-//	== 
+CalCoords nextUnit(CalCoords cc, int8_t precision)
+{
+	// Return the start of the next second, minute, hour, day, month, year or fraction of a second, on the same calendar.
+	//	If cc is not at the start of a unit, return the time that is one unit later.
+	CalCoords first;
+	int64_t step, fraction;
+	if (precision < 0)
+	{
+		step = 1;
+		for (int i = maxPrecision; i < precision; i++) step *= 10;
+		fraction = (int64_t)cc.time.nanosecond * e9 + cc.time.attosecond + step;
+		cc.time.nanosecond = (uint32_t)(fraction % e18 / e9);
+		cc.time.attosecond = (uint32_t)(fraction % e9);
+		if (fraction < e18) return cc;
+		precision = 0;
+	}
+	if (precision == 0)
+	{
+		DateCoords date = convertToUTCGregorian(cc.date);
+		if (cc.time.second < 59 || (cc.time.second == 59 && cc.time.hour == 23 && cc.time.minute == 59 &&
+			isLeapSecondDay(date.gigayear, date.year, date.month, date.dayOfMonth)))
+		{
+			cc.time.second++;
+			return cc;
+		}
+		cc.time.second = 0;
+		precision = 1;
+	}
+	if (precision >= 4)
+	{
+		// A month or year can begin with days that the calendar skipped.  The next one begins on the 1st.
+		first = adjustCalCoords(cc, precision);
+		if (first.date.gigayear == 0 && isSkipped(first.date.year, first.date.month, first.date.dayOfMonth, first.date.calendar) &&
+			cc.time.hour == 0 && cc.time.minute == 0 && cc.time.second == 0 && cc.time.nanosecond == 0 && cc.time.attosecond == 0 &&
+			isEqualDateCoords_NC(cc.date, firstGregorianDate(cc.date.calendar))) cc = first;
+	}
+	return addRelCalToCalCoords(cc, createRelCalCoords(0, precision == 5, precision == 4, precision == 3, precision == 2, precision == 1,
+		0, 0, 0, 0, 99, 0, LDOM));
+}
+
+static CalCoords calCoordsOfUTCDatetime(UTCDatetime utc)
+{
+	return createCalCoords(utc.gigayear, utc.year, utc.month, utc.dayOfMonth, utc.hour, utc.minute, utc.second,
+		getUTCNanosecond(utc), getUTCAttosecond(utc), 0);
+}
+
+static TAITicks endFromCalCoords(CalCoords cc, TAITicks start, int8_t precision)
+{
+	// Convert the end of a unit to ticks
+	UTCDatetime end = createUTCDatetimeFromCalCoords(cc, 99, 0, 1);
+	if (cc.ccInit != 0 || end.taiInit != 0) return EndOfTimePlus; // The last unit
+	// UTC was set back at the end of this unit, so its end appears to be before its start
+	if (!isGreaterTicks(end.tai, start)) return addRelTicksToTicks(start,
+		createTAIRelDatetimeFromSecondFrac(precSecondsUTCDatetime[poff + precision], 99, 0).relTicks);
+	return end.tai;
+}
+
+TAITicks endOfUnit(UTCDatetime utc)
+{
+	// Return the first instant after a UTCDatetime that is a whole unit
+	return endFromCalCoords(nextUnit(calCoordsOfUTCDatetime(utc), utc.precision), utc.tai, utc.precision);
+}
+
+static TAITicks middle(TAITicks t1, TAITicks t2)
+{
+	// Return the instant between two others, of which t1 is the first
+	TAIRelTicks length = diffTicks(t2, t1);
+	uint64_t seconds = (uint64_t)getGigaseconds(length) * e9 + getSeconds(length);
+	uint64_t fraction = ((uint64_t)getNanoseconds(length) * e9 + getAttoseconds(length)) / 2 + (seconds % 2) * (e18 / 2);
+	seconds /= 2;
+	return addRelTicksToTicks(t1, createRelTicks((uint32_t)(seconds / e9), (uint32_t)(seconds % e9), (uint32_t)(fraction / e9),
+		(uint32_t)(fraction % e9), 0));
+}
+
+UncertainTime createUncertainTime(UTCDatetime utc, TAITicks unitEnd)
+{
+	// Create an UncertainTime.  unitEnd is the first instant after the unit, and is only used for a whole unit.
+	UncertainTime t;
+	t.tai = t.midpoint = t.range.minimum = t.range.maximum = utc.tai;
+	t.isBeforeJump = (uint8_t)isBeforeBackwardJump(utc);
+	t.isExact = (utc.precision == 99);
+	t.init = utc.taiInit;
+	if (t.init != 0 || t.isExact) return t;
+	if (isWholeUnit(utc.precision, utc.uncertainty))
+	{
+		// The unit ends just before the next one begins, so that the two cannot be equal
+		t.midpoint = middle(utc.tai, unitEnd);
+		t.range.maximum = subtractRelTicksFromTicks(unitEnd, createRelTicks(0, 0, 0, 1, 0));
+	}
+	else t.range = uncertaintyRange(utc.tai, utc.precision, utc.uncertainty);
+	return t;
+}
+
+UncertainTime uncertainTimeOfUTCDatetime(UTCDatetime utc)
+{
+	// Create what the comparisons need to know about a UTCDatetime
+	return createUncertainTime(utc, utc.taiInit == 0 && isWholeUnit(utc.precision, utc.uncertainty) ? endOfUnit(utc) : utc.tai);
+}
+
+TickRange rangeOfUTCDatetime(UTCDatetime utc)
+{
+	// Return the earliest and latest times that a UTCDatetime can be
+	return uncertainTimeOfUTCDatetime(utc).range;
+}
+
+TAITicks midpointOfUTCDatetime(UTCDatetime utc)
+{
+	// Return the middle of the range, which is not utc.tai for a whole unit.  Use it to sort, except near the times when UTC
+	//	was set back.
+	return uncertainTimeOfUTCDatetime(utc).midpoint;
+}
+
+double halfLengthInSeconds(UncertainTime t)
+{
+	// Half of the length of a whole unit
+	return fabs(doubleSeconds(diffTicks(t.midpoint, t.range.minimum)));
+}
+
+int compareUncertainTimes(UncertainTime t1, UncertainTime t2, TimeComparison comparison)
+{
+	// Compare times.  The other comparisons are these with the arguments in the opposite order, or are their negations.
+	TAITicks tai2;
+	if (t1.init != 0 || t2.init != 0) return 0;
+	// Adjust for the times when UTC was set back
+	tai2 = comparableTicks(t1, t2);
+	if (!isEqualTicks(tai2, t2.tai))
+	{
+		TAIRelTicks change = diffTicks(tai2, t2.tai);
+		t2.midpoint = addRelTicksToTicks(t2.midpoint, change);
+		t2.range.minimum = addRelTicksToTicks(t2.range.minimum, change);
+		t2.range.maximum = addRelTicksToTicks(t2.range.maximum, change);
+	}
+	switch (comparison)
+	{
+	case MustEqual: return t1.isExact && t2.isExact && isEqualTicks(t1.midpoint, t2.midpoint);
+	case EqualMidpoint: return isEqualTicks(t1.midpoint, t2.midpoint);
+	case CanEqual: return !isLessTicks(t1.range.maximum, t2.range.minimum) && !isLessTicks(t2.range.maximum, t1.range.minimum);
+	case EqualRange: return isEqualTicks(t1.range.minimum, t2.range.minimum) && isEqualTicks(t1.range.maximum, t2.range.maximum);
+	case MustBeGreater: return isGreaterTicks(t1.range.minimum, t2.range.maximum);
+	case GreaterMidpoint: return isGreaterTicks(t1.midpoint, t2.midpoint);
+	case CanBeGreater: return isGreaterTicks(t1.range.maximum, t2.range.minimum);
+	}
+	return 0;
+}
+
+// The symbols are the operators in Julia
+// ==
 int mustEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	//Tick value, precision and uncertainty must be equal
-	return bothValidUTCDatetimes(u1, u2) && isEqualTicks(u1.tai, comparableTicks(u1, u2)) && u1.precision == u2.precision &&
-		u1.uncertainty == 0. && u2.uncertainty == 0.;
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), MustEqual);
 }
 
 // !=
 int mayNotEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of mustEqualUTCDatetimes
-	return !mustEqualUTCDatetimes(u1, u2);
+	return !compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), MustEqual);
 }
 
 // =='
 int isEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return bothValidUTCDatetimes(u1, u2) && isEqualTicks(u1.tai, comparableTicks(u1, u2));
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), EqualMidpoint);
 }
 
 // !='
 int isNotEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of isEqualMidpointUTCDatetimes
-	return !isEqualMidpointUTCDatetimes(u1, u2);
+	return !compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), EqualMidpoint);
 }
 
 // =="
 int canEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of cannotEqualUTCDatetimes, which is only meaningful for valid values
-	return bothValidUTCDatetimes(u1, u2) && !cannotEqualUTCDatetimes(u1, u2);
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), CanEqual);
 }
 
 // !="
 int cannotEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Check for non-overlapping ranges
-	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
-	return !bothValidUTCDatetimes(u1, u2) ||
-		isLessTicks(r1.maximum, r2.minimum) || isLessTicks(r2.maximum, r1.minimum);
+	return !compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), CanEqual);
 }
 
 // =="'
 int isEqualRangeUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Define equal ranges as equality of minimum and maximum values.
-	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
-	return bothValidUTCDatetimes(u1, u2) && isEqualTicks(r1.maximum, r2.maximum) &&
-		isEqualTicks(r1.minimum, r2.minimum);
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), EqualRange);
 }
 
 // !="'
 int isNotEqualRangeUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of isEqualRangeUTCDatetimes
-	return !isEqualRangeUTCDatetimes(u1, u2);
+	return !compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), EqualRange);
 }
 
 // >
 int mustBeGreaterUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Define must be greater as minimum value of u1 > maximum value of u2
-	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
-	return bothValidUTCDatetimes(u1, u2) && isGreaterTicks(r1.minimum, r2.maximum);
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), MustBeGreater);
 }
 
 // <="
 int mayBeLessOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of mustBeGreaterUTCDatetimes
-	return bothValidUTCDatetimes(u1, u2) && !mustBeGreaterUTCDatetimes(u1, u2);
+	return bothValidUTCDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), MustBeGreater);
 }
 
 // >'
 int isGreaterMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return bothValidUTCDatetimes(u1, u2) && isGreaterTicks(u1.tai, comparableTicks(u1, u2));
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), GreaterMidpoint);
 }
 
 // <='
 int isLessOrEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return bothValidUTCDatetimes(u1, u2) && isLessOrEqualTicks(u1.tai, comparableTicks(u1, u2));
+	return bothValidUTCDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), GreaterMidpoint);
 }
 
 // >"
 int canBeGreaterUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Define can be greater as maximum value of u1 > minimum value of u2
-	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
-	return bothValidUTCDatetimes(u1, u2) && isGreaterTicks(r1.maximum, r2.minimum);
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), CanBeGreater);
 }
 
 // <=
 int mustBeLessOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of canBeGreaterUTCDatetimes
-	return bothValidUTCDatetimes(u1, u2) && !canBeGreaterUTCDatetimes(u1, u2);
+	return bothValidUTCDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), CanBeGreater);
 }
 
 // <
 int mustBeLessUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Define must be less as maximum value of u1 < minimum value of u2
-	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
-	return bothValidUTCDatetimes(u1, u2) && isLessTicks(r1.maximum, r2.minimum);
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u2), uncertainTimeOfUTCDatetime(u1), MustBeGreater);
 }
 
 // >="
 int mayBeGreaterOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of mustBeLessUTCDatetimes
-	return bothValidUTCDatetimes(u1, u2) && !mustBeLessUTCDatetimes(u1, u2);
+	return bothValidUTCDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfUTCDatetime(u2), uncertainTimeOfUTCDatetime(u1), MustBeGreater);
 }
 
 // <'
 int isLessMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return bothValidUTCDatetimes(u1, u2) && isLessTicks(u1.tai, comparableTicks(u1, u2));
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u2), uncertainTimeOfUTCDatetime(u1), GreaterMidpoint);
 }
 
 // >='
 int isGreaterOrEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return bothValidUTCDatetimes(u1, u2) && isGreaterOrEqualTicks(u1.tai, comparableTicks(u1, u2));
+	return bothValidUTCDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfUTCDatetime(u2), uncertainTimeOfUTCDatetime(u1), GreaterMidpoint);
 }
 
 // <"
 int canBeLessUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Define can be less as minimum value of u1 < maximum value of u2
-	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
-	return bothValidUTCDatetimes(u1, u2) && isLessTicks(r1.minimum, r2.maximum);
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u2), uncertainTimeOfUTCDatetime(u1), CanBeGreater);
 }
 
 // >=
 int mustBeGreaterOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of canBeLessUTCDatetimes
-	return bothValidUTCDatetimes(u1, u2) && !canBeLessUTCDatetimes(u1, u2);
+	return bothValidUTCDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfUTCDatetime(u2), uncertainTimeOfUTCDatetime(u1), CanBeGreater);
 }
 
 // UTCDatetime utility functions
@@ -7455,13 +7543,26 @@ TAIRelDatetime diffUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 	// The tick values are not meaningful if either input is invalid, so return an error
 	if (!bothValidUTCDatetimes(u1, u2)) return deriveTAIRelDatetime(MaxRelTimePlus, 99, 0);
 
-	// Subtract the ticks 
-	//	Adjust for a backward jump, if either is close to it
-	TAIRelTicks r1 = diffTicks(u1.tai, comparableTicks(u1, u2));
+	return diffUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), u1.precision, u1.uncertainty,
+		u2.precision, u2.uncertainty);
+}
 
-	// Calculate the precision and uncertainty
-	PrecisionUncertainty pu1 = addPrecisionUncertainty(u1.precision, u1.uncertainty, 0, u2.precision,
-		u2.uncertainty, 0);
+TAIRelDatetime diffUncertainTimes(UncertainTime t1, UncertainTime t2, int8_t precision1, int8_t uncertainty1,
+	int8_t precision2, int8_t uncertainty2)
+{
+	// Subtract the midpoints of valid times, adjusting for a backward jump if either is close to it
+	int isWhole1 = isWholeUnit(precision1, uncertainty1), isWhole2 = isWholeUnit(precision2, uncertainty2);
+	TAIRelTicks r1;
+	PrecisionUncertainty pu1;
+	TAITicks tai2 = comparableTicks(t1, t2);
+	if (!isEqualTicks(tai2, t2.tai)) t2.midpoint = addRelTicksToTicks(t2.midpoint, diffTicks(tai2, t2.tai));
+	r1 = diffTicks(t1.midpoint, t2.midpoint);
+
+	// The uncertainty of a whole unit is half of its length
+	if (isWhole1 || isWhole2) pu1 = precisionFromSecondsUncertainty(
+		(isWhole1 ? halfLengthInSeconds(t1) : secondsUncertainty(uncertainty1, precision1, 0)) +
+		(isWhole2 ? halfLengthInSeconds(t2) : secondsUncertainty(uncertainty2, precision2, 0)), 1);
+	else pu1 = addPrecisionUncertainty(precision1, uncertainty1, 0, precision2, uncertainty2, 0);
 
 	// Derive the TAIRelDatetime from the reltick value
 	return deriveTAIRelDatetime(r1, pu1.precision, pu1.uncertainty);
@@ -7509,6 +7610,71 @@ int isSumBeforeCreation(TAITicks t1, TAIRelTicks r1)
 	return isNegativeRelTicks(r1) && isLessRelTicks(diffTicks(t1, Creation), negateRelTicks(r1));
 }
 
+int isUTCSumBeforeCreation(TAITicks t1, TAIRelTicks r1, int beforeJump)
+{
+	// As isSumBeforeCreation, for the ticks of a UTC time.  If UTC was just set back, the sum is on the other side of the
+	//	jump, as in addRelTicksAcrossJump.
+	int region;
+	if (!isNegativeRelTicks(r1)) return 0;
+	for (region = numBackwardJumps; region > 0 && isEarlyUTC(t1); region--)
+	{
+		if (positionFromJump(t1, beforeJump, region) != 2) continue;
+		t1 = addRelTicksToTicks(t1, jumpTicks(region));
+		break;
+	}
+	return isSumBeforeCreation(t1, r1);
+}
+
+double secondsMoved(TAITicks t1, TAITicks t2)
+{
+	// Return the seconds between the ticks of a sum and those of the UTC time it became.  They are only different if UTC jumped
+	//	forward over the sum, by 0.1 second or less.  The uncertainty must then also include the sum.
+	return fabs(doubleSeconds(diffTicks(t1, t2)));
+}
+
+static UTCDatetime withUncertainty(UTCDatetime utc, double seconds)
+{
+	// Set the uncertainty of a sum, without rounding the sum
+	PrecisionUncertainty pu = precisionFromSecondsUncertainty(seconds, 0);
+	utc.precision = pu.precision;
+	utc.uncertainty = pu.uncertainty;
+	if (!isValidUncertainty(pu.uncertainty, pu.precision, 0)) utc.taiInit |= InvalidPrecision; // Too large
+	return utc;
+}
+
+static int isStartOfUnit(UTCDatetime utc, int8_t precision)
+{
+	CalCoords cc = calCoordsOfUTCDatetime(utc);
+	return utc.taiInit == 0 && isEqualCalCoords(adjustCalCoords(cc, precision), cc);
+}
+
+static UTCDatetime addRelTicksToWholeUnit(UTCDatetime u1, TAIRelTicks r1, TAIRelDatetime re1, uint8_t futureAdjust)
+{
+	// Add relative ticks to a whole unit, such as a day.  If the result is exactly one unit, it is also a whole unit.  E.g.,
+	//	July 23rd + 24 hours is July 24th.  Otherwise, it is the midpoint with an uncertainty.  E.g., July 23rd + 1 hour is
+	//	from 01:00 to 01:00 the next day, or 13:00 +/- 12 hours.
+	UncertainTime t = uncertainTimeOfUTCDatetime(u1);
+	TAITicks unitEnd = endOfUnit(u1), sum;
+	UTCDatetime utc;
+	int beforeJump = t.isBeforeJump;
+	if (re1.precision == 99)
+	{
+		sum = addRelTicksAcrossJump(u1.tai, r1, &beforeJump);
+		utc = deriveUTCDatetimeNearJump(sum, 99, 0, futureAdjust, beforeJump);
+		if (utc.taiInit != 0) return utc;
+		if (isStartOfUnit(utc, u1.precision))
+		{
+			utc.precision = u1.precision;
+			if (isEqualTicks(endOfUnit(utc), addRelTicksToTicks(unitEnd, r1))) return utc;
+		}
+	}
+	beforeJump = t.isBeforeJump;
+	sum = addRelTicksAcrossJump(t.midpoint, r1, &beforeJump);
+	utc = deriveUTCDatetimeNearJump(sum, 99, 0, futureAdjust, beforeJump);
+	if (utc.taiInit != 0) return utc;
+	return withUncertainty(utc, halfLengthInSeconds(t) + secondsMoved(sum, utc.tai) + secondsUncertainty(re1.uncertainty, re1.precision, 1));
+}
+
 UTCDatetime addRelToUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust)
 {
 	// Add a TAI relative datetime to a UTC datetime and return a UTC datetime.
@@ -7523,11 +7689,13 @@ UTCDatetime addRelToUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8_t futu
 		return u1;
 	}
 
-	if (isSumBeforeCreation(u1.tai, re1.relTicks))
+	if (isUTCSumBeforeCreation(u1.tai, re1.relTicks, isBeforeBackwardJump(u1)))
 	{
 		u1.taiInit = NegativeTime;
 		return u1;
 	}
+
+	if (isWholeUnit(u1.precision, u1.uncertainty)) return addRelTicksToWholeUnit(u1, re1.relTicks, re1, futureAdjust);
 
 	// Add the tick values
 	int beforeJump = isBeforeBackwardJump(u1);
@@ -7557,11 +7725,13 @@ UTCDatetime subtractRelFromUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8
 		return u1;
 	}
 
-	if (isSumBeforeCreation(u1.tai, negateRelTicks(re1.relTicks)))
+	if (isUTCSumBeforeCreation(u1.tai, negateRelTicks(re1.relTicks), isBeforeBackwardJump(u1)))
 	{
 		u1.taiInit = NegativeTime;
 		return u1;
 	}
+
+	if (isWholeUnit(u1.precision, u1.uncertainty)) return addRelTicksToWholeUnit(u1, negateRelTicks(re1.relTicks), re1, futureAdjust);
 
 	// Add the tick values
 	int beforeJump = isBeforeBackwardJump(u1);
@@ -7807,12 +7977,6 @@ TAIRelDatetime doubleMultRelDatetime(UncertainDouble rr, TAIRelDatetime re1)
 			//	precision of the 2 factors
 			// However, there is no need to compute the precision, as it will be derived
 			//	from the uncertainty
-			//***
-			//fracprec1 = rr.precision / fabs(rr.value);
-			//fracprec2 = 1.e9 * precSecondsTAIRelDatetime[re1.precision + poff] / gigasecs;
-			//fracprec = (fracprec1 > fracprec2 ? fracprec1 : fracprec2);
-			//prec = fracprec * gigaprod; // Absolute precision in gigaseconds
-			//***
 			//
 			// The fractional uncertainty is the sum of the 2 fractional uncertainties
 			//	Bound the uncertainty of the TAIRelDatetime, since the multiplication
@@ -7994,9 +8158,7 @@ UTCDatetime deriveUTCDatetimeNearJump(TAITicks t1, int8_t precision, int8_t unce
 	int isLeapSec;
 
 	static const int32_t bbYear = -826151188; // Big Bang year + 13e9
-//	int32_t oct4 = monthDayToDayOfYear(10, 4, 0);
 	static const uint32_t secondsIn4JulianYears = 126230400; // 1461 * secondsPerDay; 
-//	static const uint32_t lengthOfCreation = 561600; // 6 * secondsPerDay + secondsPerDay / 2;
 
 	// Julian year initializations - 4 year cycle with one leap year every 4 years
 	//   There are 2 different year lengths, but every 4 year cycle is the same length
@@ -8034,7 +8196,7 @@ UTCDatetime deriveUTCDatetimeNearJump(TAITicks t1, int8_t precision, int8_t unce
 	}
 	utc.futureAdjust = futureAdjust;
 	utc.precision = precision;
-	utc.uncertainty = (utc.taiInit == 0 ? adjustZeroUncertainty(uncertainty, precision, 0) : uncertainty);
+	utc.uncertainty = (utc.taiInit == 0 ? defaultUncertainty(uncertainty, precision) : uncertainty);
 
 	utc.tai = t1;
 	// Return if any parameters are invalid
@@ -8736,166 +8898,6 @@ UTCDatetime deriveUTCDatetimeNearJump(TAITicks t1, int8_t precision, int8_t unce
 	return utc;
 }
 
-//uint8_t dayOfTheWeek(int8_t gigayear, int32_t year, uint8_t month, uint8_t dayOfMonth, uint32_t calendar)
-//{
-//	// Calculate the day of the week, where 0 = Sunday, for a local or UTC date.
-//	//	Return an initializaiton bit field incremented by 8 if the date is invalid.
-//	/* Use an algorithm based only on these elements.  An alternative, which is to create a
-//		UTCDatetime, then calculate the number of days since the Big Bang would be
-//		complicated when applied to local datetimes as, for example, part of Thursday UTC is
-//		Wednesday EST. */
-//
-//	// Perfomr error checking.  Need to allow dates from Dec 24 13,826,151,189 BCE through
-//	//	1 Jan 100,000,000,000 to allow for local dates
-//
-//	/* The potential errors involve the first 6 bits of the flag.
-//		Since the valid return values are 0 - 6, by adding 8 to init,
-//		and returning init, we can identify the errors. */
-//
-//	int borrow, dayOfWeekJan1, nLeapYears, yearsIntoCycle;
-//	uint32_t remYears, fullGigaYears;
-//	DateCoords date1, date2;
-//
-//	// Estalish reference points
-//	int dayOfWeekCreation = 4; // 25 Dec 13,826,151,189 BCE is a Thursday
-//	int dayOfWeekPrehistoric = 4; // 1 Jan 13,826,151,188 BCE is a Thursday
-//	int dayOfWeekGregorian = 5; // 15 Oct 1582 is a Friday 
-//	int dayOfWeek1583 = 6; // 1 Jan 1583 is a Saturday 
-//	int dayOfWeek1600 = 6; // 1 Jan 1600 is a Saturday 
-//
-//	// Check datetime elements
-//	uint16_t init = checkDatetimeElements(gigayear, year, month, dayOfMonth, 0, 0,
-//						   0, 0, 0, 99, 0, calendar, 0);
-//
-//	// Expand the valid date range by one day on either side to support local dates
-//	if (gigayear == 100 && year == 0 && month == 1 && dayOfMonth == 1) 
-//					init &= ~TimeGtMax; // 1 Jan 100,000,000,000 is a valid local date
-//	if (gigayear == -13 && year == bbYear && month == 12 && dayOfMonth == 24)
-//					init &= ~NegativeTime; // 24 Dec 13,826,151,189 BCE is a valid local date
-//
-//	// If any of the above tests have failed, return
-//	if (init != 0)
-//	{
-//		return 8 + (uint8_t)init;
-//	}
-//	// Convert to a UTC Gregorian date, if necessary
-//	if (calendar != 0)
-//	{
-//		// Create a DateCoords with the year, month and dayOfMonth
-//		date1.gigayear = gigayear;
-//		date1.year = year;
-//		date1.month = month;
-//		date1.dayOfMonth = dayOfMonth;
-//		date1.calendar = calendar;
-//		date1.dateInit = 0;
-//		// Convert to a UTC Gregorian
-//		date2 = convertToUTCGregorian(date1);
-//		gigayear = date2.gigayear;
-//		year = date2.year;
-//		month = date2.month;
-//		dayOfMonth = date2.dayOfMonth;
-//	}
-//	//  Detemine the period
-//	if (gigayear == -13 && year == bbYear)
-//	{
-//		// Within the Creation period
-//		//	The 25th is a Thursday
-//		return (dayOfMonth - 25 + dayOfWeekCreation) % 7;
-//	}
-//	if  ((gigayear < 0) || 
-//		(gigayear == 0 && year < 1582) || // Before 1582
-//		(gigayear == 0 && year == 1582 && monthDayToDayOfYear(month, dayOfMonth, 0) <= monthDayToDayOfYear(10, 4, 0)) || // Before change to Gregorian calendar
-//		(gigayear == 0 && year < 1923 && calendar == 1) ) // Latest usage of Julian calendar
-//	{
-//		/*  In the determination of day of the week, we observe there are 14 types of years:
-//			Non-leap years beginning on Sunday, Monday,...Saturday, respecitvely and
-//			leap years beginning on Sunday, Monday,...Saturday, respectively.  During the
-//			Julian period, leap years appear in a regular, 4 year cycle.  As such, the
-//			types of year from a day of the week, perspective repeat in a 28 year cycle.
-//			E.g., If 1 Jan in year x is a Thursday, then 1 Jan in year 28 + x is also a
-//			Thursday.*/
-//		fullGigaYears = gigayear + 13;
-//		borrow = 0;
-//		if (year <= bbYear) // Period starts 1 Jan -13,826,151,187.
-//		{						//   To be a full billion years, must be
-//				fullGigaYears --;	// at least within -12,826,151,187.
-//				borrow = e9;
-//		}
-//		//				    # of 10 year periods < 1.3e9
-//		remYears = 10 * (((e9/10) * fullGigaYears) % 28); // < 280 years
-//		remYears = (remYears + year + borrow - bbYear - 1) % 28; // < 28 years
-//		/* The first year in a 28 year cycle begins on a Thursday.  The fourth
-//			year in the cycle is the first leap year. 
-//			
-//			If 1 Jan in the first year (year 0) of the cycle is the ith day of the week,
-//			 1 Jan in year n is i + [n + (number of leap years through year n - 1)] % 7.
-//			 Number of leap years through year n - 1 is (n - 1) / 4   */
-//
-//		dayOfWeekJan1 =  (dayOfWeekPrehistoric + remYears + (remYears / 4)) % 7;
-//		return (monthDayToDayOfYear(month, dayOfMonth, numLeapDays(gigayear, year, calendar)) - 1 + dayOfWeekJan1) % 7;
-//	}
-//	if (gigayear == 0 && year == 1582)
-//	{
-//		// At the end of 1582
-//		return (dayOfWeekGregorian + monthDayToDayOfYear(month, dayOfMonth,0) - monthDayToDayOfYear(10,15,0)) % 7;
-//	}
-//	if (gigayear == 0 && year > 1582 && year < 1600)
-//	{
-//		// At the end of the 16th century - 2nd year is a leap year
-//		remYears = year - 1583;
-//		dayOfWeekJan1 =  (dayOfWeek1583 + remYears + ( (remYears + 2) / 4)) % 7;
-//		return (monthDayToDayOfYear(month, dayOfMonth, numLeapDays(gigayear, year, calendar)) - 1 + dayOfWeekJan1) % 7;
-//	}
-//	if (gigayear > 0 || (gigayear == 0 && year >= 1600)) 
-//	{
-//		// The years in this period have 400 year cycles, so the day of the week of 1 Jan
-//		//	has a 2800 year cycle.
-//		fullGigaYears = gigayear;
-//		borrow = 0;
-//		if (fullGigaYears > 0 && year < 1600) // Period starts 1 Jan 1600.
-//		{						//   To be a full billion years, must be
-//				fullGigaYears --;	// at least after 1,000,001,600.
-//				borrow = e9;
-//		}
-//		//				    # of 100 year periods < 1.3e8
-//		remYears = 100 * (((e9/100) * fullGigaYears) % 28); // < 2800 years
-//		remYears = (remYears + year + borrow - 1600) % 2800; // < 2800 years
-//		yearsIntoCycle = remYears;
-//		/* The first year in a 2800 year cycle begins on the same day as 1 Jan 1600.
-//			The first year in the cycle is the first leap year on centuries that
-//			are multiples of 400.  In other centuries, the fifth year in the cycle is
-//			the first leap year.
-//			
-//			If 1 Jan in the first year (year 0) of the cycle is the ith day of the week,
-//			 1 Jan in year n is i + [n + (number of leap years through year n - 1)] % 7.
-//
-//			 In order to compute the number of leap years through a given year, observe:
-//			 - There are 97 leap years in every 400 year period
-//			 - Centuries beginning with years that are not a multiple of 400 have 24 leap years
-//			 - Centuries beginning with years that are multiples of 400 have 25 leap years */
-//		
-//		nLeapYears = (remYears / 400) * 97;
-//		remYears = remYears % 400;
-//
-//		nLeapYears += (remYears / 100) * 24;
-//		if (remYears >= 100) nLeapYears++;
-//
-//		remYears = remYears % 100;
-//		nLeapYears += (remYears + 3) / 4; // First year in the cycle is a leap year
-//
-//		/* If the century preceding the date is not a multiple of 400,
-//			the first four year period does not have a leap year.
-//			Be sure not to subtract a leap year unless one was added
-//			in the previous calculation. */
-//		if ( ((year / 100) % 4 != 0 ) && (remYears >= 1) ) nLeapYears--;
-//
-//		dayOfWeekJan1 =  (dayOfWeek1600 + yearsIntoCycle + nLeapYears) % 7;
-//		return (monthDayToDayOfYear(month, dayOfMonth, numLeapDays(gigayear, year, calendar)) - 1 + dayOfWeekJan1) % 7;
-//	}
-//	// Can't get here
-//	return 0;
-//}
-
 uint8_t dayOfTheWeek(DateCoords date)
 {
 	// Calculate the day of the week, where 0 = Sunday, for a local or UTC date.
@@ -9016,25 +9018,9 @@ uint8_t dayOfMonthFromWeekdayRule(int8_t gigayear, int32_t year, uint8_t month, 
 				which is from 10/4/1582 Julian to 10/15/1582 Gregorian
 		1 - Julian calendar
 		2 - Swedish calendar
-		>1 && < e9 - Julian calendar transitioning to Gregorian calendar on the date specified by the value
-				of calendar.
-			 The transition date is the last Julian date and is encoded in the form yyyymmdd.
-			 For example, for a transition on 3/16/1642, would have a calendar value of
-			 16420316.
-		e9 - Gregorian calendar after a translation from wall to universal time results
-			 in an invalid day - i.e., 10/14/1582
-		2*e9 - Gregorian calendar after a translation from wall to universal time results
-			 in an invalid day - i.e., 10/5/1582
-		2 + e9 - Swedish calendar after a translation from wall to univeral time results
-			 in an invalid day - i.e., 2/28/1753
-		2 + 2*e9 - Swedish calendar after a translation from wall to univeral time results
-			 in an invalid day - i.e., 2/18/1753
-		> 2 + e9 && < 2*e9 - Julian calendar transitioning to Gregorian calendar on the date 
-			specified by the value of calendar, where a translation from wall to universal
-			time resulted in the invalid day that is the before the first Gregorian date
-		> 2 + 2*e9 - Julian calendar transitioning to Gregorian calendar on the date
-			specified by the value of calendar, where a translation from wall to universal
-			time resulted in the invalid day that is the day after the last Julian date
+		Any other value - Julian calendar transitioning to Gregorian calendar on the date specified by the value
+			 of calendar.  The transition date is the last Julian date and is encoded in the form yyyymmdd.
+			 For example, a transition on 3/16/1642 would have a calendar value of 16420316.
 			*/
 
 	/*  Rule is defined as follows:
@@ -9707,17 +9693,7 @@ DateCoords lastJulianDate(uint32_t calendar)
 	//  Does not require a call to isLeapYear, so can be called from isLeapYear
 
 	/*
-	The transition from the Julian to Gregorian calendar is
-	assumed to occur at midnight in local wall time.  As such,
-	when a valid wall time is translated to standard time or
-	universal time, the day may be incremented or decremented
-	to a day that would be invalid in wall time.
-
-	When such a translation occurs (in offsetCalCoords), the
-	calendar is adjusted, by adding 1e9, in the case of an
-	increment and 2e9, in the case of a decrement.  These
-	adjustments either move the last Julian date forward
-	a day or the first Gregorian date back a day.
+	The transition from the Julian to Gregorian calendar is assumed to occur at midnight in local wall time.
 
 	For calendar == 0, the last Julian date is 10/4/1582.
 	For calendar == 1, there is no first Gregorian date, so no last Julian date
@@ -9729,8 +9705,6 @@ DateCoords lastJulianDate(uint32_t calendar)
 	*/
 
 	DateCoords date1;
-	uint8_t daysInMonth;
-	uint32_t modcal;
 
 	// Extract last Julian date if necessary
 
@@ -9756,17 +9730,6 @@ DateCoords lastJulianDate(uint32_t calendar)
 		date1.dateInit = 0;
 		return date1;
 	}
-	else if (calendar == e9)
-	{
-		// Return 1 day past the earliest last Julian date
-		date1.gigayear = 0;
-		date1.year = 1582;
-		date1.month = 10;
-		date1.dayOfMonth = 5;
-		date1.calendar = calendar;
-		date1.dateInit = 0;
-		return date1;
-	}
 	else if (calendar == 2)
 	{
 		// Return last Julian date for Sweden
@@ -9778,19 +9741,8 @@ DateCoords lastJulianDate(uint32_t calendar)
 		date1.dateInit = 0;
 		return date1;
 	}
-	else if (calendar == e9 + 2)
-	{
-		// Return 1 day past the last Julian date for Sweden 
-		date1.gigayear = 0;
-		date1.year = 1753;
-		date1.month = 2;
-		date1.dayOfMonth = 18;
-		date1.calendar = calendar;
-		date1.dateInit = 0;
-		return date1;
-	}
 	//	Check for value within range
-	if ((calendar % e9 < MinCalendar) || (calendar % e9 > MaxCalendar)) // 28-Feb-4100 is the latest transition date
+	if ((calendar < MinCalendar) || (calendar > MaxCalendar)) // 28-Feb-4100 is the latest transition date
 	{
 		// Value out of range
 		date1.gigayear = 0;
@@ -9798,44 +9750,18 @@ DateCoords lastJulianDate(uint32_t calendar)
 		date1.month = 0;
 		date1.dayOfMonth = 0;
 		date1.calendar = calendar;
-		date1.dateInit |= InvalidCalendar;
+		date1.dateInit = InvalidCalendar;
 		return date1;
 	}
 	else
 	{
 		// Extraction is necessary
-		modcal = calendar % e9;
 		date1.gigayear = 0;
-		date1.year = modcal / 10000;
-		date1.month = (modcal - 10000 * date1.year) / 100;
-		date1.dayOfMonth = modcal - 10000 * date1.year - 100 * date1.month;
+		date1.year = calendar / 10000;
+		date1.month = (calendar - 10000 * date1.year) / 100;
+		date1.dayOfMonth = calendar - 10000 * date1.year - 100 * date1.month;
 		date1.calendar = calendar;
 		date1.dateInit = 0;
-		// Go forward 1 day if calendar > e9, but < 2*e9
-		if (calendar > e9 && calendar < 2*e9)
-		{
-			// Move forward 1 day using a full calendar
-			daysInMonth = 31;
-			// April, June, September and November only have 30 days
-			if (date1.month == 4 || date1.month == 6 || date1.month == 9 || date1.month == 11) daysInMonth = 30;
-			// February 
-			//	The date is on the Julian calendar.  numLeapDays calls this function for other calendars.
-			if (date1.month == 2) daysInMonth = 28 + numLeapDays(date1.gigayear, date1.year, 1);
-			//
-			date1.dayOfMonth += 1;
-			if (date1.dayOfMonth > daysInMonth)
-			{
-				date1.month++;
-				date1.dayOfMonth = 1;
-				//
-				if (date1.month > 12)
-				{
-					date1.year++;
-					date1.month = 1;
-					// No need to check year carry to gigayear
-				}
-			}
-		}
 
 		// date1 is the last Julian date.
 		return date1;
@@ -9847,18 +9773,7 @@ uint8_t numDaysToSkip(uint32_t calendar)
 	// Find the number of days to skip in the transition from Julian to Gregorian calendar
 
 	/*
-	The transition from the Julian to Gregorian calendar is
-	assumed to occur at midnight in local wall time.  As such,
-	when a valid wall time is translated to standard time or
-	universal time, the day may be incremented or decremented
-	to a day that would be invalid in wall time.
-
-	When such a translation occurs (in offsetCalCoords), the
-	calendar is adjusted, by adding 1e9, in the case of an
-	increment and 2e9, in the case of a decrement.  These
-	adjustments either move the last Julian date forward
-	a day or the first Gregorian date back a day, either
-	of which reduces the number of days skipped by 1.
+	The transition from the Julian to Gregorian calendar is assumed to occur at midnight in local wall time.
 
 	For calendar == 1, there are no skipped days, as there is no transition
 	For calendar == 0, there are 10 skipped days, from 10/5/1582 through 10/14/1582
@@ -9884,7 +9799,6 @@ uint8_t numDaysToSkip(uint32_t calendar)
 
 	*/
 
-//	static const DateCoords skip10 = { 0, 1582, 10, 4, 0, 0 };
 	static const DateCoords skip11 = { 0, 1700, 03, 01, 0, 0 };
 
 	DateCoords date1;
@@ -9903,31 +9817,21 @@ uint8_t numDaysToSkip(uint32_t calendar)
 		// Return 10
 		return 10;
 	}
-	else if (calendar == e9 || calendar == 2*e9)
-	{
-		// Calendar adjusted due to translation from wall time
-		return 9;
-	}
 	else if (calendar == 2)
 	{
 		// Return 11
 		return 11;
 	}
-	else if (calendar == 2 + e9 || calendar == 2 + 2*e9)
-	{
-		// Calendar adjusted due to translation from wall time
-		return 10;
-	}
 	//	Check for value within range
-	else if ((calendar % e9 < MinCalendar) || (calendar % e9 > MaxCalendar)) // 2/28/4100 is latest allowed transition date
+	else if ((calendar < MinCalendar) || (calendar > MaxCalendar)) // 2/28/4100 is latest allowed transition date
 	{
 		// Value out of range
 		return 0;
 	}
 	else
 	{
-		// Extraction is necessary.  Use the unmodified calendar.
-		date1 = lastJulianDate(calendar % e9);
+		// Extraction is necessary
+		date1 = lastJulianDate(calendar);
 
 		// date1 is the last Julian date.
 		//   If the last Julian date is before 3/1/1700, skip 10 days
@@ -9943,8 +9847,6 @@ uint8_t numDaysToSkip(uint32_t calendar)
 			//	skipped day
 			nDaysToSkip += 3 * (nCenturies / 4) + nCenturies % 4;
 		}
-		// Decrease by 1, if necessary
-		if (calendar > e9) nDaysToSkip--;
 	}
 	return nDaysToSkip;
 }
@@ -10459,15 +10361,7 @@ static int isInvalidDate(DateCoords * date)
 {
 	// Determine whether a date that is marked as invalid really is.  A program can set the fields of a DateCoords
 	//	without setting dateInit, so its value can be anything.  Set it to the correct value.
-	if (date->calendar >= e9)
-	{
-		// An extended calendar: see lastJulianDate.  The Julian calendar cannot be extended.
-		if (date->calendar < 3000000000u && date->calendar % e9 != 1 && isValidCalendar(date->calendar % e9) &&
-			date->month >= 1 && date->month <= 12 && date->dayOfMonth >= 1 && date->dayOfMonth <= 31) return 0;
-		date->dateInit |= InvalidCalendar;
-		return 1;
-	}
-	if (date->dateInit == 0) return 0;
+	if (date->dateInit == 0 && isValidCalendar(date->calendar)) return 0;
 	date->dateInit = checkDateCoordsElements(date->gigayear, date->year, date->month, date->dayOfMonth, date->calendar);
 	return date->dateInit != 0;
 }
@@ -10484,14 +10378,6 @@ DateCoords convertToUTCGregorian(DateCoords dateCal)
 
 	// Special function for Julian dates
 	if (dateCal.calendar == 1) return julianToUTCGregorian(dateCal);
-
-	// If the date has been extended due to a translation from wall time to
-	//	universal time, convert to Julian, then Gregorian
-	//
-	if (dateCal.calendar >= e9)
-	{
-		return julianToUTCGregorian(convertToJulian(dateCal));
-	}
 
 	// Up to the earliest transition date and after the lastest transition date
 	//	all calendars are the same
@@ -10580,26 +10466,6 @@ DateCoords convertToJulian(DateCoords dateCalIn)
 	// If dateCalIn is not a valid date, return it with its error
 	DateCoords dateJulian, dateCal = dateCalIn;
 	if (isInvalidDate(&dateCal)) return dateCal;
-
-	// If the calendar was extended due to a translation from wall time to
-	//	universal time, convert to non-extended calendar
-	//
-	if (dateCal.calendar >= e9 && dateCal.calendar < 2 * e9)
-	{
-		// Calendar has been extended into the day before the first Gregorian date
-		//	Adjust to the last Julian date on the non-extended calendar
-		dateCal.calendar = dateCal.calendar % e9;
-		dateCal = lastJulianDate(dateCal.calendar);
-		dateCal.calendar = 1;
-		return dateCal;
-	}
-	else if (dateCal.calendar >= 2 * e9)
-	{
-		// Calendar has been extended into the day after the last Julian date
-		//	This is the correct Julian date.
-		dateCal.calendar = 1;
-		return dateCal;
-	}
 
 	// Check if conversion is necessary
 	if (dateCal.calendar == 1) return dateCal;
@@ -10705,8 +10571,6 @@ DateCoords convertFromUTCGregorian(DateCoords dateUTCGreg, uint32_t calendar)
 
 	// Assume dateUTCGreg is a valid UTC Gregorian date, i.e., has passed checkDateCoordsElements.
 	//	Check that dateGreg.calendar is correct and that the conversion is to a valid calendar.
-	//	Calendars >= e9 are not allowed, since we cannot convert to these calendars.  Dates on those
-	//	calendars only result from the application of offsets to CalCoords.
 	//
 	if (dateUTCGreg.calendar != 0 || !isValidCalendar(calendar))
 	{
@@ -10962,17 +10826,7 @@ DateCoords firstGregorianDate(uint32_t calendar)
 	// Find first Gregorian date by adding days to the last Julian date
 
 	/* 
-		The transition from the Julian to Gregorian calendar is
-		assumed to occur at midnight in local wall time.  As such,
-		when a valid wall time is translated to standard time or
-		universal time, the day may be incremented or decremented
-		to a day that would be invalid in wall time.
-
-		When such a translation occurs (in offsetCalCoords), the
-		calendar is adjusted, by adding 1e9, in the case of an
-		increment and 2e9, in the case of a decrement.  These
-		adjustments either move the last Julian date forward
-		a day or the first Gregorian date back a day.
+		The transition from the Julian to Gregorian calendar is assumed to occur at midnight in local wall time.
 
 		For calendar == 1, there is no first Gregorian date
 		For calendar == 0, the first Gregorian date is 10/15/1582.
@@ -11022,17 +10876,6 @@ DateCoords firstGregorianDate(uint32_t calendar)
 		date1.dateInit = 0;
 		return date1;
 	}
-	else if (calendar == 2*e9)
-	{
-		// Return one day before the earliest Gregorian date
-		date1.gigayear = 0;
-		date1.year = 1582;
-		date1.month = 10;
-		date1.dayOfMonth = 14;
-		date1.calendar = 0;
-		date1.dateInit = 0;
-		return date1;
-	}
 	else if (calendar == 2)
 	{
 		// Return first Gregorian date on the Swedish calendar
@@ -11044,19 +10887,8 @@ DateCoords firstGregorianDate(uint32_t calendar)
 		date1.dateInit = 0;
 		return date1;
 	}
-	else if (calendar == 2 + 2*e9)
-	{
-		// Return one day before the first Gregorian date on the Swedish calendar
-		date1.gigayear = 0;
-		date1.year = 1753;
-		date1.month = 2;
-		date1.dayOfMonth = 29;
-		date1.calendar = 0;
-		date1.dateInit = 0;
-		return date1;
-	}
 	//	Check for value within range
-	if ((calendar % e9 < MinCalendar) || (calendar % e9 > MaxCalendar)) // 28-Feb-4100 is latest transition date
+	if ((calendar < MinCalendar) || (calendar > MaxCalendar)) // 28-Feb-4100 is latest transition date
 	{
 		// Value out of range
 		date1.gigayear = 0;
@@ -11064,7 +10896,7 @@ DateCoords firstGregorianDate(uint32_t calendar)
 		date1.month = 0;
 		date1.dayOfMonth = 0;
 		date1.calendar = 0;
-		date1.dateInit |= InvalidCalendar;
+		date1.dateInit = InvalidCalendar;
 		return date1;
 	}
 	else
@@ -11074,7 +10906,6 @@ DateCoords firstGregorianDate(uint32_t calendar)
 
 		// date1 is the last Julian date.
 		//	Determine the number of days to skip then calculate the first Gregorian date
-		//	numDaysToSkip handles the decrease associated with calendar > e9
 
 		nDaysToSkip = numDaysToSkip(calendar);
 
@@ -11203,7 +11034,7 @@ static CalCoords addMonthsToCalCoords(CalCoords cc, int64_t months)
 	// Add months without changing the day of the month.  The date might not exist, e.g., February 31st.
 	int64_t month, year;
 	uint8_t dayOfMonth = cc.date.dayOfMonth;
-	uint32_t calendar = cc.date.calendar % e9;
+	uint32_t calendar = cc.date.calendar;
 	if (cc.ccInit != 0 || months == 0) return cc;
 	month = ((int64_t)cc.date.gigayear * e9 + cc.date.year) * 12 + cc.date.month - 1 + months;
 	year = floorDivide(month, 12);
@@ -11267,7 +11098,7 @@ static CalCoords addDaysTimeToCalCoords(CalCoords cc, RelCalCoords rcc, int isNe
 		if (rcc.days == 0) return cc;
 		// Only days, so keep the time, including a leap second
 		cc.date = dateFromDayNumber(dayNumber(cc.date) + (isNegative ? -(int64_t)rcc.days : (int64_t)rcc.days),
-			cc.date.calendar % e9);
+			cc.date.calendar);
 		cc.ccInit |= cc.date.dateInit;
 		return cc;
 	}
@@ -11277,7 +11108,7 @@ static CalCoords addDaysTimeToCalCoords(CalCoords cc, RelCalCoords rcc, int isNe
 	cs = addCalSeconds(calSeconds(cc), isNegative ? negateCalSeconds(rel) : rel);
 	day = floorDivide(cs.seconds, secondsPerDay);
 	second = (int)(cs.seconds - day * secondsPerDay);
-	cc.date = dateFromDayNumber(day, cc.date.calendar % e9);
+	cc.date = dateFromDayNumber(day, cc.date.calendar);
 	cc.time = createTimeCoords((uint8_t)(second / 3600), (uint8_t)(second / 60 % 60), (uint8_t)(second % 60),
 		cs.nanoseconds, cs.attoseconds);
 	cc.ccInit |= cc.date.dateInit | cc.time.timeInit;
@@ -11330,7 +11161,7 @@ RelCalCoords diffCalCoords(CalCoords cc1, CalCoords cc2)
 		rcc.precision = 99;
 		return rcc;
 	}
-	last.date = dateFromDayNumber(dayNumber(cc1.date), cc2.date.calendar % e9);
+	last.date = dateFromDayNumber(dayNumber(cc1.date), cc2.date.calendar);
 	cs = addCalSeconds(calSeconds(last), negateCalSeconds(calSeconds(first)));
 	isNegative = (cs.seconds < 0);
 	if (isNegative)
@@ -11355,6 +11186,45 @@ RelCalCoords diffCalCoords(CalCoords cc1, CalCoords cc2)
 		(uint8_t)isNegative, 99, 0, LDOM);
 }
 
+RelCalCoords diffUncertainCalCoords(CalCoords cc1, CalCoords cc2, double uncertainty1, double uncertainty2)
+{
+	// Subtract CalCoords with uncertainties in seconds, which are 0 if they are exact
+	RelCalCoords rcc = diffCalCoords(cc1, cc2);
+	PrecisionUncertainty pu;
+	if (rcc.rccInit != 0 || uncertainty1 + uncertainty2 == 0.) return rcc;
+	pu = precisionFromSecondsUncertainty(uncertainty1 + uncertainty2, 0);
+	rcc.precision = pu.precision;
+	rcc.uncertainty = pu.uncertainty;
+	if (!isValidUncertainty(pu.uncertainty, pu.precision, 0)) rcc.rccInit |= InvalidRelPrecision;
+	return rcc;
+}
+
+RelCalCoords calendarDifferenceUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
+{
+	// Subtract UTCDatetimes on the calendar, as diffCalCoords does, but with their uncertainties.  E.g., March 15th, 2020
+	//	+/- 2 days - January 10th, 2019 +/- 1 day is 1 year 2 months 5 days +/- 3 days.
+	//	Two whole units of the same size, such as days, are subtracted from start to start.  If only one is a whole unit, or
+	//	they have different sizes, their midpoints are subtracted.
+	UncertainTime t1 = uncertainTimeOfUTCDatetime(u1), t2 = uncertainTimeOfUTCDatetime(u2);
+	int isWhole1 = isWholeUnit(u1.precision, u1.uncertainty), isWhole2 = isWholeUnit(u2.precision, u2.uncertainty);
+	double uncertainty1, uncertainty2;
+	if (u1.taiInit != 0 || u2.taiInit != 0)
+	{
+		RelCalCoords rcc = { 0 };
+		rcc.rccInit = RelTimeGtMax;
+		rcc.precision = 99;
+		return rcc;
+	}
+	uncertainty1 = (isWhole1 ? halfLengthInSeconds(t1) : secondsUncertainty(u1.uncertainty, u1.precision, 0));
+	uncertainty2 = (isWhole2 ? halfLengthInSeconds(t2) : secondsUncertainty(u2.uncertainty, u2.precision, 0));
+	if (!isWhole1 || !isWhole2 || u1.precision != u2.precision)
+	{
+		if (isWhole1) u1 = deriveUTCDatetime(t1.midpoint, 99, 0, 1);
+		if (isWhole2) u2 = deriveUTCDatetime(t2.midpoint, 99, 0, 1);
+	}
+	return diffUncertainCalCoords(calCoordsOfUTCDatetime(u1), calCoordsOfUTCDatetime(u2), uncertainty1, uncertainty2);
+}
+
 UTCDatetime addRelCalToUTCDatetime(UTCDatetime utc, RelCalCoords rcc, uint8_t futureAdjust)
 {
 	// Add a RelCalCoords to a UTCDatetime
@@ -11368,6 +11238,21 @@ UTCDatetime addRelCalToUTCDatetime(UTCDatetime utc, RelCalCoords rcc, uint8_t fu
 	{
 		utc.taiInit = cc.ccInit;
 		return utc;
+	}
+	if (isWholeUnit(utc.precision, utc.uncertainty))
+	{
+		// As for addRelTicksToWholeUnit.  E.g., July 23rd + 1 month is August 23rd, and 2019 + 1 month is from February 2019
+		//	through January 2020, or August 2nd +/- 6 months.
+		UncertainTime t;
+		UTCDatetime first = createUTCDatetimeFromCalCoords(cc, 99, 0, futureAdjust), sum;
+		if (first.taiInit != 0) return first;
+		first.precision = utc.precision;
+		if (rcc.precision == 99 && isStartOfUnit(first, utc.precision)) return first;
+		// It is one unit long.  Adding the period to the end of the unit could give another length, as months are different.
+		t = uncertainTimeOfUTCDatetime(first);
+		sum = deriveUTCDatetime(t.midpoint, 99, 0, futureAdjust);
+		if (sum.taiInit != 0) return sum;
+		return withUncertainty(sum, halfLengthInSeconds(t) + secondsMoved(t.midpoint, sum.tai) + secondsUncertainty(rcc.uncertainty, rcc.precision, 0));
 	}
 	pu = addPrecisionUncertainty(utc.precision, utc.uncertainty, 0, rcc.precision, rcc.uncertainty, 2);
 	return createUTCDatetimeFromCalCoords(cc, pu.precision, pu.uncertainty, futureAdjust);

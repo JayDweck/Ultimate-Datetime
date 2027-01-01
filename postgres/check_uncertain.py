@@ -158,7 +158,8 @@ while len(rows) < number:
     checks.append((exact, [uncertain.uncertainty_seconds() if hasattr(uncertain, "uncertainty_seconds") else None], [x.value, x.precision * x.uncertainty] + numbers))
 
 def stored_before(t, offset=None, keep_instant=False):
-    """The binary form of a time that was stored by a library that did not know the last leap second, at the end of 2016"""
+    """The binary form of a time that was stored by a library that did not know the leap second at the end of 2016.  Use times from 2017 to
+    2026, which do not change if another is added."""
     count = t.tai - (E18 if t.tai >= UTCDatetime(2017, 1, 1).tai else 0)
     data = struct.pack(">qqbbBB", count // E18, count % E18, 99, 0, 2 if keep_instant else 0, 26)
     if offset is not None:
@@ -176,17 +177,17 @@ def check_adjust():
     """Load values as if they were stored before a leap second, and before New York's rules changed"""
     zone = "America/New_York"
     zone_numbers[zone] = zone_number(zone)
-    summer, winter = LocalDatetime(2030, 7, 23, 10, zone=zone), LocalDatetime(2016, 12, 1, 10, zone=zone)
+    summer, winter = LocalDatetime(2019, 7, 23, 10, zone=zone), LocalDatetime(2016, 12, 1, 10, zone=zone)
     # The table's columns, whether each needs to be adjusted, and the text before and after
     values = [
         (stored_before(UTCDatetime(2019, 7, 23, 10)), stored_before(summer, -14400 * 100), "t", "t",
-         "2019-07-23 10:00:00Z", "2019-07-23 10:00:00Z", "2030-07-23 10:00:00-04:00 " + zone, "2030-07-23 10:00:00-04:00 " + zone, "1", "1"),
+         "2019-07-23 10:00:00Z", "2019-07-23 10:00:00Z", "2019-07-23 10:00:00-04:00 " + zone, "2019-07-23 10:00:00-04:00 " + zone, "1", "1"),
         (stored_before(UTCDatetime(2016, 7, 1)), stored_before(winter, -18000 * 100), "f", "f",
          "2016-07-01 00:00:00Z", "2016-07-01 00:00:00Z", "2016-12-01 10:00:00-05:00 " + zone, "2016-12-01 10:00:00-05:00 " + zone, "0", "0"),
         (stored_before(UTCDatetime(2017, 1, 1)), stored_before(summer, -14400 * 100, True), "t", "t",
-         "2017-01-01 00:00:00Z", "2017-01-01 00:00:00Z", "2030-07-23 09:59:59-04:00 %s (keep instant)" % zone, "2030-07-23 09:59:59-04:00 %s (keep instant)" % zone, "1", "0"),
-        (stored_before(UTCDatetime(2016, 12, 31, 23, 59, 59)), stored_before(LocalDatetime(2030, 7, 23, 9, zone=zone), -18000 * 100), "f", "t",
-         "2016-12-31 23:59:59Z", "2016-12-31 23:59:59Z", "2030-07-23 08:00:00-05:00 " + zone, "2030-07-23 08:00:00-04:00 " + zone, "0", "-3599")]
+         "2017-01-01 00:00:00Z", "2017-01-01 00:00:00Z", "2019-07-23 09:59:59-04:00 %s (keep instant)" % zone, "2019-07-23 09:59:59-04:00 %s (keep instant)" % zone, "1", "0"),
+        (stored_before(UTCDatetime(2016, 12, 31, 23, 59, 59)), stored_before(LocalDatetime(2019, 7, 23, 9, zone=zone), -18000 * 100), "f", "t",
+         "2016-12-31 23:59:59Z", "2016-12-31 23:59:59Z", "2019-07-23 08:00:00-05:00 " + zone, "2019-07-23 08:00:00-04:00 " + zone, "0", "-3599")]
     data = b"PGCOPY\n\xff\r\n\0" + struct.pack(">ii", 0, 0)
     for value in values:
         data += struct.pack(">h", 2) + b"".join(struct.pack(">i", len(part)) + part for part in value[:2])

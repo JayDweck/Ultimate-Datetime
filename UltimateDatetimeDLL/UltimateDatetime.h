@@ -440,6 +440,19 @@ typedef struct
 	TAITicks maximum;
 } TickRange;
 
+typedef struct
+{
+	// What the comparisons need to know about a UTCDatetime or a LocalDatetime
+	TickRange range; // From the earliest to the latest time that it can be
+	TAITicks midpoint;
+	TAITicks tai; // As in the UTCDatetime
+	uint8_t isBeforeJump; // Just before one of the times when UTC was set back
+	uint8_t isExact;
+	uint16_t init; // Its error code
+} UncertainTime;
+
+typedef enum { MustEqual, EqualMidpoint, CanEqual, EqualRange, MustBeGreater, GreaterMidpoint, CanBeGreater } TimeComparison;
+
 typedef struct {
 	/* The coordinates of a date*/
 	int8_t gigayear; // Gigayear of the date - maximum value is 100, minimum is -13
@@ -449,15 +462,7 @@ typedef struct {
 	uint32_t calendar; /* 0 indicates Gregorian calendar with earliest last Julian date
 					   1 indicates Julian calendar
 					   2 indicates Swedish calendar
-					   > 10000000 indicates encoded last Julian date yyyymmdd
-					   e9 added to the above values indicates first Gregorian date
-					   is 1 day earlier to deal with translations from wall time
-					   to standard or universal time that take place on the first
-					   Gregorian date and result in a time on the previous day
-					   2 *e9 added to the above values indicates last Julian date
-					   is 1 day later to deal with translations from wall time
-					   to standard or universal time that take place on the last
-					   Julian date and result in a time on the next day */
+					   > 10000000 indicates encoded last Julian date yyyymmdd */
 	uint16_t dateInit; /* Bit field indicating status of initialization and error codes
 					   0000h indicates initialized without error.
 					   Other values indicate specification errors as per ccInit */
@@ -1117,6 +1122,18 @@ DLLExport UncertainDouble createUncertainDouble(double ivalue, double iprecision
 // UTCDatetime comparison functions
 // The range of ticks of a datetime with a precision and uncertainty
 DLLExport TickRange uncertaintyRange(TAITicks tai, int8_t precision, int8_t uncertainty);
+DLLExport int isWholeUnit(int8_t precision, int8_t uncertainty);
+DLLExport int8_t defaultUncertainty(int8_t uncertainty, int8_t precision);
+DLLExport CalCoords nextUnit(CalCoords cc, int8_t precision);
+DLLExport TAITicks endOfUnit(UTCDatetime utc);
+DLLExport UncertainTime createUncertainTime(UTCDatetime utc, TAITicks unitEnd);
+DLLExport UncertainTime uncertainTimeOfUTCDatetime(UTCDatetime utc);
+DLLExport TickRange rangeOfUTCDatetime(UTCDatetime utc);
+DLLExport TAITicks midpointOfUTCDatetime(UTCDatetime utc);
+DLLExport int compareUncertainTimes(UncertainTime t1, UncertainTime t2, TimeComparison comparison);
+DLLExport TAIRelDatetime diffUncertainTimes(UncertainTime t1, UncertainTime t2, int8_t precision1, int8_t uncertainty1,
+	int8_t precision2, int8_t uncertainty2);
+DLLExport double halfLengthInSeconds(UncertainTime t);
 
 DLLExport int mustEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
 DLLExport int mayNotEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
@@ -1259,6 +1276,8 @@ DLLExport UTCDatetime adjustUTCDatetime(UTCDatetime utc);
 
 // Determine whether adding relative ticks gives a time before the Big Bang
 DLLExport int isSumBeforeCreation(TAITicks t1, TAIRelTicks r1);
+DLLExport int isUTCSumBeforeCreation(TAITicks t1, TAIRelTicks r1, int beforeJump);
+DLLExport double secondsMoved(TAITicks t1, TAITicks t2);
 // Subtract UTCDatetimes
 DLLExport TAIRelDatetime diffUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
 
@@ -1471,6 +1490,8 @@ DLLExport CalCoords subtractRelCalFromCalCoords(CalCoords cc, RelCalCoords rcc);
 
 // Subtract CalCoords, such that cc2 + result = cc1
 DLLExport RelCalCoords diffCalCoords(CalCoords cc1, CalCoords cc2);
+DLLExport RelCalCoords diffUncertainCalCoords(CalCoords cc1, CalCoords cc2, double uncertainty1, double uncertainty2);
+DLLExport RelCalCoords calendarDifferenceUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
 
 // Change the sign of a RelCalCoords
 DLLExport RelCalCoords negateRelCalCoords(RelCalCoords rcc);

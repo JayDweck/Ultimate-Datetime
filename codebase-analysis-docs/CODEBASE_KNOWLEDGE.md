@@ -1,5 +1,7 @@
 # Ultimate Datetime: Codebase Knowledge
 
+To learn how the code works, start with [DEVELOPER_GUIDE.md](../DEVELOPER_GUIDE.md). This is the history of its defects, fixes and measurements.
+
 Written 2026-12-29 from the Git repository `Ultimate-Datetime`, branch `master`, commit `21fbeaa` (29 Nov 2019). Paths and line numbers refer to that commit. This replaces the earlier analysis of the September 2018 zip.
 
 **Status, 2026-12-30:** every defect in section 5 marked fixed, and the time zone and Julia speed work, is in `master` on GitHub (pull requests #2 and #3). The descriptions below record commit `21fbeaa` as it was.
@@ -69,7 +71,7 @@ The backup copies `UltimateDT - Saved.jl`, `JuliaCon 2019 Demonstration - Saved.
 - **Ticks.** `TAITicks` holds seconds and attoseconds from an epoch 5.05 x 10^12 days before the Julian Day epoch, so trailing digits match Julian Day numbers. `#define Ticks64` in the header selects 64-bit fields.
 - **Relative ticks.** Same layout, with negatives encoded by adding 10^18 to the attoseconds. Never compare the raw fields.
 - **Years.** Year 0 is 1 BCE. Billions are held separately in `gigayear`.
-- **Calendar code.** 0 = standard Gregorian, 1 = Julian, 2 = Swedish, `yyyymmdd` = last Julian date for a country. Adding 1e9 or 2e9 marks a one-day allowance used in zone translation.
+- **Calendar code.** 0 = standard Gregorian, 1 = Julian, 2 = Swedish, `yyyymmdd` = last Julian date for a country.
 - **Precision and uncertainty.** `precision` is a scale (0 = second, 3 = day, 5 = year, -n = 10^-n s, 99 = unspecified) and `uncertainty` multiplies it. A negative uncertainty counts units one step finer.
 - **Comparisons.** Plain operators mean "must be"; `′` compares midpoints; `″` means "can be"; `‴` compares ranges. So `==` is false for two identical values that have a precision, because they might differ.
 - **futureAdjust.** What to keep if leap seconds are added later: 1 = calendar time, 2 = tick count. Mandatory after 31 Dec 2016; 0 returns `0x0800`.
@@ -311,14 +313,7 @@ From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seco
 
 `TZ Database/tzdata-2026f-rearguard.zi` holds IANA release 2026f: 440 zones and 158 links. It is in "rearguard" form, because the generator does not support negative daylight saving or `%z` abbreviations. It includes the older history that IANA leaves out by default, which also keeps zones such as `Europe/Amsterdam` separate.
 
-To update it:
-1. Unpack a new `tzdata` release from iana.org and, in that folder, run:
-
-       awk -v DATAFORM=rearguard -v PACKRATDATA=backzone -v PACKRATLIST=zone.tab -f ziguard.awk africa antarctica asia australasia europe northamerica southamerica etcetera factory backward backzone > tzdata-NEW-rearguard.zi
-
-2. Put the result in `TZ Database/` and change `TZFile` in `TZFileReader.jl`.
-3. Run `julia TZFileReader.jl SOME_FOLDER` to review the headers, or without a folder to replace them in `LocalDatetimeDLL`.
-4. Rebuild and run the checks below. The library checks its own zone tables when it loads, and calls `abort()` if they are inconsistent.
+To update it, follow [the steps in the developer guide](../DEVELOPER_GUIDE.md#update-the-time-zones). The library checks its own zone tables when it loads, and calls `abort()` if they are inconsistent.
 
 `maxTimeZonePeriods` is now 127, the most that `LocalDatetime` can pack. Gaza uses the most periods, over 100, because its rules are predicted to 2086.
 
@@ -465,6 +460,7 @@ All follow the design of the Python package.
 - **`uncertain_double`** has the value as 8 bytes, the uncertainty as 4 and the exponent of the precision as 2. The precision is always a power of 10. `createUncertainDouble` does not always return the same value for its own result, so `packNumber` repeats it until it does.
 - **SQL functions in the script** must use `RETURN`, or be in C. The operators in the text of a function in quotes are not found by `ANALYZE` and index builds from PostgreSQL 17, which use a safe search path. `tai_range_subdiff` had this fault before it was released.
 - `<` is the order for indexes, by midpoint and then uncertainty. It is not "must be less", as in the other languages. Around the backward jumps of 1961 and 1968, it is the order of the UTC times.
+- `check_whole_units.py` compares whole units, such as `2019-07-23 to the day`, with the Python package.
 - `check_random.py` and `check_uncertain.py` compare it with the Python package. 300,000 random exact times and 120,000 random values of the other types agreed. In about 1 of 40,000 sums, a number has one digit less, because an uncertainty that was not given, about 1e-16, was rounded.
 - The input and output functions are declared IMMUTABLE, although a new leap second or time zone rule changes some results. The manual says to run `adjust` and REINDEX.
 - The Windows download is made by `packaging/make_downloads.py postgres` and tested by `test_postgres.py`.

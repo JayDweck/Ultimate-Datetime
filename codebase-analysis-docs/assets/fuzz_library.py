@@ -19,7 +19,7 @@ PROJECT = Path(__file__).resolve().parent.parent.parent
 HEADERS = ("UltimateDatetimeDLL/UltimateDatetime.h", "LocalDatetimeDLL/LocalDatetime.h")
 
 # Used inside the library, or with conditions that the library itself always meets
-INTERNAL = set("""outputTimeZonePeriods findRuleIndex findRuleSetIndex lastApplicableYearBeforeUntil setPeriodFieldsNoDSTR
+INTERNAL = set("""isUTCSumBeforeCreation secondsMoved outputTimeZonePeriods findRuleIndex findRuleSetIndex lastApplicableYearBeforeUntil setPeriodFieldsNoDSTR
 setPeriodBeginFieldsWithPrevPeriod setPeriodBeginFieldsWithoutPrevPeriod getUntilYear createAtLocalCalCoords pBegNoPeriodTZArray
 createBracketingSegments computeTZFields asStringDatetime readableNumberString rightTrim underscoreToBlank adjustRelTicks unAdjustRelTicks
 dayOfYearToMonthDay monthDayToDayOfYear skipGregorianDays sprintfComma sprintfDoubleComma sprintfUncertaintyUTCDatetime
@@ -27,6 +27,8 @@ sprintfUncertaintyTAIRelDatetime sprintfYear sprintfDays adjustUTCDatetimeElemen
 subSecondPrecision addPrecisionUncertainty adjustZeroUncertainty power uInt32Mult cumLeapSecondsUnadj
 cumLeapSecondsAdj calcTicks julianUntilCoords gregorianFromCoords julianToUTCGregorian uTCGregorianToJulian convertFromUTCGregorian
 getTickBits getMaxTZNameLength adjustCalCoords addRelTicksAcrossJump
+nextUnit endOfUnit createUncertainTime uncertainTimeOfUTCDatetime uncertainTimeOfLocalDatetime compareUncertainTimes diffUncertainTimes
+halfLengthInSeconds
 deriveUTCDatetimeNearJump numLeapDays numDaysToSkip lastJulianDate firstGregorianDate""".split())
 
 # These stop the program, on purpose, if the time zones or frames are different
@@ -264,22 +266,35 @@ static void checkLocal(LocalDatetime t)
 	else if (again.year != t.year || again.month != t.month || again.dayOfMonth != t.dayOfMonth || again.hour != t.hour || again.minute != t.minute || again.second != t.second || !sameTicks(again.tai, t.tai))
 		wrong("a local time changes when it is converted to UTC and back");
 }
+static void showSum(double want, double sum, RelCalCoords r, const char * result, TAITicks ticks)
+{
+	char text[200];
+	if (problems > 200) return;
+	printf("  period %s, precision %d uncertainty %d end of month %d, result %s\n  TAI %llu %018llu, uncertainty %.17g, not %.17g\n", asStringRelCalCoords(r, text), r.precision,
+		r.uncertainty, r.endOfMonth, result, (unsigned long long)ticks.seconds, (unsigned long long)ticks.attoseconds, sum, want);
+}
 static void checkAddCalendar(UTCDatetime u, LocalDatetime t, RelCalCoords r)
 {
+	char text[200];
 	/* The uncertainty of a sum is the sum of the uncertainties, rounded to 1 digit */
-	double most = 1.6, least = 0.6, length = secondsUncertainty(r.uncertainty, r.precision, 0), want, sum;
+	/* A time in the 0.1 second that UTC jumped over, until 1972, becomes the end of the jump, and is less certain by up to that */
+	double jump = 0, most = 1.6, least = 0.6, length = secondsUncertainty(r.uncertainty, r.precision, 0), want, sum;
 	UTCDatetime a = addRelCalToUTCDatetime(u, r, 1);
 	LocalDatetime b = addRelCalToLocalDatetime(t, r, 1);
 	if (r.precision == 99) return;
 	if (a.taiInit == 0)
 	{
 		want = length + secondsUncertainty(u.uncertainty, u.precision, 0); sum = secondsUncertainty(a.uncertainty, a.precision, 0);
-		if (want > 1e-17 && (sum < least * want || sum > most * want)) wrong("a time plus a calendar length has another uncertainty");
+		if (want > 1e-17 && (sum < least * want || sum > most * want + (a.gigayear == 0 && a.year >= 1961 && a.year <= 1972 ? 0.25 : 0))) { wrong("a time plus a calendar length has another uncertainty"); showSum(want, sum, r, asStringUTCDatetime(a, text, 0), a.tai); }
 	}
-	if (b.ldtInit == 0)
+	/* The first hour of a local time can be shorter, and so can a month or year when a calendar changed */
+	if (b.ldtInit == 0 && !(t.gigayear == -13 && t.year == bbYear) && !(t.calendar != 0 && t.precision >= 4 && t.uncertainty == 0))
 	{
 		want = length + secondsUncertainty(t.uncertainty, t.precision, 0); sum = secondsUncertainty(b.uncertainty, b.precision, 0);
-		if (want > 1e-17 && (sum < least * want || sum > most * want)) wrong("a local time plus a calendar length has another uncertainty");
+		if (b.gigayear == 0 && b.year >= 1960 && b.year <= 1972) jump = 0.25;
+		/* These days were repeated in Alaska, Samoa and Kwajalein, so they had 48 hours */
+		if (b.gigayear == 0 && (b.year == 1867 || b.year == 1892 || b.year == 1969) && t.precision == 3) jump = 86400;
+		if (want > 1e-17 && (sum < least * want || sum > most * want + jump)) { wrong("a local time plus a calendar length has another uncertainty"); showSum(want, sum, r, asStringLocalDatetime(b, text), b.tai); }
 	}
 }
 static void checkRel(TAIRelDatetime r)

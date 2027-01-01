@@ -59,7 +59,7 @@ public partial class TimeEditor : UserControl
         Uncertainty.IsEnabled = !exact; // An exact time has no uncertainty
         bool zero = !exact && int.TryParse(Uncertainty.Text.Trim(), out int value) && value == 0;
         Hint.Visibility = zero ? Visibility.Visible : Visibility.Collapsed;
-        Hint.Text = $"0 means to the nearest {unit.ToLowerInvariant()}: half a unit either way.  For no uncertainty, choose the precision Exact.";
+        Hint.Text = (Precisions[PrecisionBox.SelectedIndex].Value <= Precision.Year ? $"0 means the whole {unit.ToLowerInvariant()}." : "0 means half a unit either way.") + "  For no uncertainty, choose the precision Exact.";
     }
 
     public void Set(LocalDatetime value) =>

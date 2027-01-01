@@ -21,8 +21,9 @@
 
 #define BEFORE_JUMP 1	// Just before one of the times when UTC went back, so it has the same count as a time after it
 #define KEEP_INSTANT 2	// adjust keeps the instant instead of the date and time
+#define LOCAL_UNIT 16	// A local_datetime that is a whole unit, such as a day.  Its length depends on the time zone.
 #define FRAME_SHIFT 2	// 0 is wall, 1 is standard and 2 is universal time, so that most values have no flags
-#define FRAME(flags) ((uint8_t) (2 - ((flags) >> FRAME_SHIFT))) // For the library, 2 is wall and 0 is universal time
+#define FRAME(flags) ((uint8_t) (2 - ((flags) >> FRAME_SHIFT & 3))) // For the library, 2 is wall and 0 is universal time
 
 typedef struct
 {
@@ -95,9 +96,13 @@ static void appendUncertainty(StringInfo s, int precision, int uncertainty)
 	if (uncertainty > 0) appendUnits(s, uncertainty, precision);
 	else
 	{
-		// A negative uncertainty is a number of the next smaller unit
-		appendUnits(s, -uncertainty, precision - 1);
-		appendStringInfoString(s, " to the ");
+		// A negative uncertainty is a number of the next smaller unit, and 0 is a whole unit, such as "to the day"
+		if (uncertainty < 0)
+		{
+			appendUnits(s, -uncertainty, precision - 1);
+			appendStringInfoChar(s, ' ');
+		}
+		appendStringInfoString(s, "to the ");
 		if (precision >= 0 && precision <= 5) appendStringInfoString(s, unitNames[precision]);
 		else appendUnits(s, 1, precision);
 	}
@@ -169,6 +174,21 @@ static bool parseUnits(const char ** text, int * count, int * precision)
 	return digits <= 127 && *precision >= -19 && *precision <= 15;
 }
 
+static bool parseWholeUnit(const char ** text, int8 * precision, int8 * uncertainty)
+{
+	// "to the day", for the whole day.  It begins at the time that was given, which is not cut to the unit.  E.g., a day in New York
+	//	that was converted to UTC begins at 04:00 or 05:00, and its text must restore the same value.
+	const char * p = *text;
+	int one, unit;
+	if (!parseWord(&p, "to")) return false;
+	p = skipSpaces(p);
+	if (!parseWord(&p, "the") || !parseUnits(&p, &one, &unit) || one != 1 || unit < -18 || !isWholeUnit((int8) unit, 0)) return false;
+	*precision = (int8) unit;
+	*uncertainty = 0;
+	*text = p;
+	return true;
+}
+
 static bool parseUncertainty(const char ** text, int8 * precision, int8 * uncertainty)
 {
 	// "exact", or a number of units, and then an optional "to the" and a larger unit
@@ -180,6 +200,7 @@ static bool parseUncertainty(const char ** text, int8 * precision, int8 * uncert
 		*text = skipSpaces(*text);
 		return true;
 	}
+	if (parseWholeUnit(text, precision, uncertainty)) return true;
 	if (!parseUnits(text, &count, &unit)) return false;
 	if (parseWord(text, "to"))
 	{
@@ -250,7 +271,7 @@ static bool parseOptions(const char ** text, uint8 * flags, uint32 * calendar)
 static void appendOptions(StringInfo s, uint8 flags, uint32 calendar)
 {
 	const char * before = " (";
-	int frame = flags >> FRAME_SHIFT;
+	int frame = flags >> FRAME_SHIFT & 3;
 	if (frame != 0)
 	{
 		appendStringInfo(s, "%s%s", before, frame == 1 ? "standard" : "universal");
@@ -339,8 +360,8 @@ static void setCommon(UtcValue * v, UTCDatetime utc, int8 precision, int8 uncert
 	v->seconds = (int64) utc.tai.seconds;
 	v->attos = (int64) utc.tai.attoseconds;
 	v->precision = precision;
-	v->uncertainty = adjustZeroUncertainty(uncertainty, precision, 0);
-	v->flags = (uint8) ((flags & ~BEFORE_JUMP) | (isBeforeBackwardJump(utc) ? BEFORE_JUMP : 0));
+	v->uncertainty = defaultUncertainty(uncertainty, precision);
+	v->flags = (uint8) ((flags & ~(BEFORE_JUMP | LOCAL_UNIT)) | (isBeforeBackwardJump(utc) ? BEFORE_JUMP : 0));
 	v->leaps = numLeapSeconds;
 }
 
@@ -374,6 +395,21 @@ static LocalDatetime localOf(const LocalValue * v)
 	local = createLocalDatetimeFromUTCDatetime(utc, zoneName(v->zone), FRAME(v->flags), v->calendar, 1);
 	checkError(local.ldtInit);
 	return local;
+}
+
+static UncertainTime spanOf(const UtcValue * v)
+{
+	// What the comparisons need to know.  The end of a whole unit depends on its time zone.
+	UTCDatetime utc;
+	if (v->flags & LOCAL_UNIT)
+	{
+		LocalDatetime local = localOf((const LocalValue *) v);
+		local.precision = v->precision;
+		return uncertainTimeOfLocalDatetime(local);
+	}
+	if (isWholeUnit(v->precision, v->uncertainty)) return uncertainTimeOfUTCDatetime(utcOf(v));
+	utc = comparable(v);
+	return createUncertainTime(utc, utc.tai);
 }
 
 static Fields localFields(const LocalDatetime * local)
@@ -422,6 +458,7 @@ static Datum makeLocal(LocalDatetime local, int8 precision, int8 uncertainty, ui
 	LocalValue * result = (LocalValue *) palloc0(sizeof(LocalValue));
 	checkError(local.ldtInit);
 	setCommon((UtcValue *) result, createUTCDatetimeFromLocalDatetime(local), precision, uncertainty, flags);
+	if (isWholeUnit(precision, uncertainty)) result->flags |= LOCAL_UNIT;
 	result->offset = offsetOf(&local);
 	result->calendar = local.calendar;
 	result->zone = (uint16) getTimeZone(local.tzFields);
@@ -474,6 +511,7 @@ Datum utc_datetime_in(PG_FUNCTION_ARGS)
 	uncertain = parsePlusMinus(&p);
 	if (uncertain && !parseUncertainty(&p, &precision, &uncertainty))
 		TEXT_ERROR(errmsg("invalid uncertainty: \"%s\"", text), errhint(UNCERTAINTY_HINT));
+	if (!uncertain) uncertain = parseWholeUnit(&p, &precision, &uncertainty);
 	// A year or a month by itself needs an uncertainty
 	if ((!uncertain && !clock.hasDay) || !parseOptions(&p, &flags, NULL) || *p != '\0') goto invalid;
 	if (clock.offset != 0 && clock.fields.hour < 24 && clock.fields.minute < 60) error = shiftFields(&clock.fields, -clock.offset);
@@ -508,7 +546,7 @@ Datum utc_datetime_out(PG_FUNCTION_ARGS)
 	appendStringInfoString(&s, f.year > 0 ? "Z" : "Z BC");
 	if (v->precision != NO_PRECISION)
 	{
-		appendStringInfoString(&s, " +/- ");
+		appendStringInfoString(&s, isWholeUnit(v->precision, v->uncertainty) ? " " : " +/- ");
 		appendUncertainty(&s, v->precision, v->uncertainty);
 	}
 	appendOptions(&s, v->flags & KEEP_INSTANT, 0);
@@ -533,8 +571,8 @@ static void receiveCommon(StringInfo s, UtcValue * v, int maxFlags)
 	v->uncertainty = (int8) pq_getmsgbyte(s);
 	v->flags = (uint8) pq_getmsgbyte(s);
 	v->leaps = (uint8) pq_getmsgbyte(s);
-	if (!isInstant(v->seconds, v->attos) || !isValidUncertainty(v->uncertainty, v->precision, 0) || (v->uncertainty == 0 && v->precision != NO_PRECISION) ||
-		v->flags > maxFlags)
+	if (!isInstant(v->seconds, v->attos) || !isValidUncertainty(v->uncertainty, v->precision, 0) || (v->uncertainty == 0 && v->precision > 5 && v->precision != NO_PRECISION) ||
+		(v->flags & ~LOCAL_UNIT) > maxFlags || ((v->flags & LOCAL_UNIT) != 0) != (maxFlags > 3 && isWholeUnit(v->precision, v->uncertainty)))
 		ereport(ERROR, (errcode(ERRCODE_INVALID_BINARY_REPRESENTATION), errmsg("invalid date and time in binary form")));
 }
 
@@ -632,6 +670,7 @@ Datum local_datetime_in(PG_FUNCTION_ARGS)
 	uncertain = parsePlusMinus(&p);
 	if (uncertain && !parseUncertainty(&p, &precision, &uncertainty))
 		TEXT_ERROR(errmsg("invalid uncertainty: \"%s\"", text), errhint(UNCERTAINTY_HINT));
+	if (!uncertain) uncertain = parseWholeUnit(&p, &precision, &uncertainty);
 	if ((!uncertain && !clock.hasDay) || !parseOptions(&p, &flags, &calendar) || *p != '\0') goto invalid;
 
 	local = localOfFields(&clock.fields, calendar, zone, FRAME(flags), 0);
@@ -714,7 +753,7 @@ Datum local_datetime_out(PG_FUNCTION_ARGS)
 	appendStringInfo(&s, "%s %s", f.year > 0 ? "" : " BC", zoneName(v->zone));
 	if (v->precision != NO_PRECISION)
 	{
-		appendStringInfoString(&s, " +/- ");
+		appendStringInfoString(&s, isWholeUnit(v->precision, v->uncertainty) ? " " : " +/- ");
 		appendUncertainty(&s, v->precision, v->uncertainty);
 	}
 	appendOptions(&s, v->flags & ~BEFORE_JUMP, v->calendar);
@@ -860,14 +899,11 @@ Datum uncertain_time_to_tai(PG_FUNCTION_ARGS)
 
 static Datum limitOf(const UtcValue * v, bool maximum)
 {
+	TickRange range;
 	TAITicks t;
 	if (v->precision == NO_PRECISION) return makeInstant(v->seconds, v->attos);
-	t.seconds = (uint64) v->seconds;
-	t.attoseconds = (uint64) v->attos;
-	{
-		TickRange range = uncertaintyRange(t, v->precision, v->uncertainty);
-		t = (maximum ? range.maximum : range.minimum);
-	}
+	range = spanOf(v).range;
+	t = (maximum ? range.maximum : range.minimum);
 	// The library's result for a time past the end of time is not a time
 	if (!isInstant((int64) t.seconds, (int64) t.attoseconds)) t = (maximum ? EndOfTime : Creation);
 	return makeInstant((int64) t.seconds, (int64) t.attoseconds);
@@ -953,6 +989,8 @@ static int compareTimes(const UtcValue * a, const UtcValue * b)
 	}
 	if (order != 0) return order;
 	if (a->precision == b->precision && a->uncertainty == b->uncertainty) return 0;
+	// A whole day is not the same as +/- 12 hours
+	if (isWholeUnit(a->precision, a->uncertainty) != isWholeUnit(b->precision, b->uncertainty)) return isWholeUnit(a->precision, a->uncertainty) ? 1 : -1;
 	x = secondsUncertainty(a->uncertainty, a->precision, 0);
 	y = secondsUncertainty(b->uncertainty, b->precision, 0);
 	// 5 tenths of a second and half a second are the same, but may not be the same floating point number
@@ -978,10 +1016,12 @@ static int compareTimes(const UtcValue * a, const UtcValue * b)
 
 ORDERS(uncertain_time, UtcValue, compareTimes)
 
-#define UNCERTAIN_COMPARISON(name, function) \
+// Both functions with each name.  For times, each is one of the 7 comparisons in the library, perhaps with the times in the
+//	opposite order, or the negation of one.
+#define UNCERTAIN_COMPARISON(name, function, comparison, swap, negate) \
 	PG_FUNCTION_INFO_V1(uncertain_time_##name); \
 	Datum uncertain_time_##name(PG_FUNCTION_ARGS) \
-	{ PG_RETURN_BOOL(function##UTCDatetimes(comparable(PG_GETARG_UTC(0)), comparable(PG_GETARG_UTC(1))) != 0); } \
+	{ PG_RETURN_BOOL((compareUncertainTimes(spanOf(PG_GETARG_UTC(swap)), spanOf(PG_GETARG_UTC(1 - swap)), comparison) != 0) != negate); } \
 	PG_FUNCTION_INFO_V1(uncertain_double_##name); \
 	Datum uncertain_double_##name(PG_FUNCTION_ARGS) \
 	{ PG_RETURN_BOOL(function##UncertainDoubles(numberOf(PG_GETARG_NUMBER(0)), numberOf(PG_GETARG_NUMBER(1))) != 0); }
@@ -1064,6 +1104,12 @@ static Datum addToUTC(const UtcValue * v, const Duration * d, bool negate)
 {
 	// The library would give an exact length the least precise uncertainty that a floating point number can have, so keep this one's
 	UTCDatetime utc = utcOf(v);
+	if (isWholeUnit(v->precision, v->uncertainty))
+	{
+		// The sum is either a whole unit or the middle of its range
+		utc = addRelToUTCDatetime(utc, lengthOf(d, negate), 1);
+		return makeUTC(utc, utc.precision, utc.uncertainty, v->flags);
+	}
 	utc.precision = NO_PRECISION;
 	utc.uncertainty = 0;
 	return makeUTC(addRelToUTCDatetime(utc, lengthOf(d, negate), 1), v->precision, v->uncertainty, v->flags);
@@ -1071,7 +1117,14 @@ static Datum addToUTC(const UtcValue * v, const Duration * d, bool negate)
 
 static Datum addToLocal(const LocalValue * v, const Duration * d, bool negate)
 {
-	return makeLocal(addRelToLocalDatetime(localOf(v), lengthOf(d, negate), 1), v->precision, v->uncertainty, v->flags);
+	LocalDatetime local = localOf(v);
+	if (v->flags & LOCAL_UNIT)
+	{
+		local.precision = v->precision;
+		local = addRelToLocalDatetime(local, lengthOf(d, negate), 1);
+		return makeLocal(local, local.precision, local.uncertainty, v->flags);
+	}
+	return makeLocal(addRelToLocalDatetime(local, lengthOf(d, negate), 1), v->precision, v->uncertainty, v->flags);
 }
 
 PG_FUNCTION_INFO_V1(utc_datetime_pl);
@@ -1275,26 +1328,26 @@ Datum uncertain_double_hash_extended(PG_FUNCTION_ARGS)
 	return DirectFunctionCall2(hashfloat8extended, Float8GetDatum(PG_GETARG_NUMBER(0)->value), PG_GETARG_DATUM(1));
 }
 
-UNCERTAIN_COMPARISON(must_equal, mustEqual)
-UNCERTAIN_COMPARISON(may_not_equal, mayNotEqual)
-UNCERTAIN_COMPARISON(is_equal_midpoint, isEqualMidpoint)
-UNCERTAIN_COMPARISON(is_not_equal_midpoint, isNotEqualMidpoint)
-UNCERTAIN_COMPARISON(can_equal, canEqual)
-UNCERTAIN_COMPARISON(cannot_equal, cannotEqual)
-UNCERTAIN_COMPARISON(is_equal_range, isEqualRange)
-UNCERTAIN_COMPARISON(is_not_equal_range, isNotEqualRange)
-UNCERTAIN_COMPARISON(must_be_greater, mustBeGreater)
-UNCERTAIN_COMPARISON(may_be_less_or_equal, mayBeLessOrEqual)
-UNCERTAIN_COMPARISON(is_greater_midpoint, isGreaterMidpoint)
-UNCERTAIN_COMPARISON(is_less_or_equal_midpoint, isLessOrEqualMidpoint)
-UNCERTAIN_COMPARISON(can_be_greater, canBeGreater)
-UNCERTAIN_COMPARISON(must_be_less_or_equal, mustBeLessOrEqual)
-UNCERTAIN_COMPARISON(must_be_less, mustBeLess)
-UNCERTAIN_COMPARISON(may_be_greater_or_equal, mayBeGreaterOrEqual)
-UNCERTAIN_COMPARISON(is_less_midpoint, isLessMidpoint)
-UNCERTAIN_COMPARISON(is_greater_or_equal_midpoint, isGreaterOrEqualMidpoint)
-UNCERTAIN_COMPARISON(can_be_less, canBeLess)
-UNCERTAIN_COMPARISON(must_be_greater_or_equal, mustBeGreaterOrEqual)
+UNCERTAIN_COMPARISON(must_equal, mustEqual, MustEqual, 0, false)
+UNCERTAIN_COMPARISON(may_not_equal, mayNotEqual, MustEqual, 0, true)
+UNCERTAIN_COMPARISON(is_equal_midpoint, isEqualMidpoint, EqualMidpoint, 0, false)
+UNCERTAIN_COMPARISON(is_not_equal_midpoint, isNotEqualMidpoint, EqualMidpoint, 0, true)
+UNCERTAIN_COMPARISON(can_equal, canEqual, CanEqual, 0, false)
+UNCERTAIN_COMPARISON(cannot_equal, cannotEqual, CanEqual, 0, true)
+UNCERTAIN_COMPARISON(is_equal_range, isEqualRange, EqualRange, 0, false)
+UNCERTAIN_COMPARISON(is_not_equal_range, isNotEqualRange, EqualRange, 0, true)
+UNCERTAIN_COMPARISON(must_be_greater, mustBeGreater, MustBeGreater, 0, false)
+UNCERTAIN_COMPARISON(may_be_less_or_equal, mayBeLessOrEqual, MustBeGreater, 0, true)
+UNCERTAIN_COMPARISON(is_greater_midpoint, isGreaterMidpoint, GreaterMidpoint, 0, false)
+UNCERTAIN_COMPARISON(is_less_or_equal_midpoint, isLessOrEqualMidpoint, GreaterMidpoint, 0, true)
+UNCERTAIN_COMPARISON(can_be_greater, canBeGreater, CanBeGreater, 0, false)
+UNCERTAIN_COMPARISON(must_be_less_or_equal, mustBeLessOrEqual, CanBeGreater, 0, true)
+UNCERTAIN_COMPARISON(must_be_less, mustBeLess, MustBeGreater, 1, false)
+UNCERTAIN_COMPARISON(may_be_greater_or_equal, mayBeGreaterOrEqual, MustBeGreater, 1, true)
+UNCERTAIN_COMPARISON(is_less_midpoint, isLessMidpoint, GreaterMidpoint, 1, false)
+UNCERTAIN_COMPARISON(is_greater_or_equal_midpoint, isGreaterOrEqualMidpoint, GreaterMidpoint, 1, true)
+UNCERTAIN_COMPARISON(can_be_less, canBeLess, CanBeGreater, 1, false)
+UNCERTAIN_COMPARISON(must_be_greater_or_equal, mustBeGreaterOrEqual, CanBeGreater, 1, true)
 
 #define NUMBER_ARITHMETIC(name, function) \
 	PG_FUNCTION_INFO_V1(uncertain_double_##name); \
@@ -1369,6 +1422,13 @@ Datum uncertain_time_mi(PG_FUNCTION_ARGS)
 	// A number of seconds.  The uncertainties are added, as in the library.  An exact number of seconds is an exact number.
 	UtcValue * a = PG_GETARG_UTC(0), * b = PG_GETARG_UTC(1);
 	double seconds = (double) (a->seconds - b->seconds) + (double) (a->attos - b->attos) / 1e18;
+	if (isWholeUnit(a->precision, a->uncertainty) || isWholeUnit(b->precision, b->uncertainty))
+	{
+		UncertainTime x = spanOf(a), y = spanOf(b);
+		return makeNumber(withError(doubleSeconds(diffTicks(x.midpoint, y.midpoint)),
+			(isWholeUnit(a->precision, a->uncertainty) ? halfLengthInSeconds(x) : secondsUncertainty(a->uncertainty, a->precision, 0)) +
+			(isWholeUnit(b->precision, b->uncertainty) ? halfLengthInSeconds(y) : secondsUncertainty(b->uncertainty, b->precision, 0))));
+	}
 	return makeNumber(withError(seconds, secondsUncertainty(a->uncertainty, a->precision, 0) + secondsUncertainty(b->uncertainty, b->precision, 0)));
 }
 
