@@ -5458,6 +5458,7 @@ int8_t adjustZeroUncertainty(int8_t uncertainty, int8_t precision, int8_t isRelD
 	// Adjusts a zero uncertainty to the minimum allowed value when the precision is specified
 	if (precision == 99) return 0;
 	if (precision != 99 && uncertainty != 0) return uncertainty;
+	if (precision < maxPrecision || precision > (isRelDatetime ? minRelPrecision : minUTCPrecision)) return 0; // Not valid
 	//
 	// Precision is specified and uncertainty is 0
 	//  Set to the minimum allowed value

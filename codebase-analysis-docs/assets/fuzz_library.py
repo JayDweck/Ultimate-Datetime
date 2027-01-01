@@ -266,8 +266,16 @@ static void checkLocal(LocalDatetime t)
 	else if (again.year != t.year || again.month != t.month || again.dayOfMonth != t.dayOfMonth || again.hour != t.hour || again.minute != t.minute || again.second != t.second || !sameTicks(again.tai, t.tai))
 		wrong("a local time changes when it is converted to UTC and back");
 }
+static void showSum(double want, double sum, RelCalCoords r, const char * result, TAITicks ticks)
+{
+	char text[200];
+	if (problems > 200) return;
+	printf("  period %s, precision %d uncertainty %d end of month %d, result %s\n  TAI %llu %018llu, uncertainty %.17g, not %.17g\n", asStringRelCalCoords(r, text), r.precision,
+		r.uncertainty, r.endOfMonth, result, (unsigned long long)ticks.seconds, (unsigned long long)ticks.attoseconds, sum, want);
+}
 static void checkAddCalendar(UTCDatetime u, LocalDatetime t, RelCalCoords r)
 {
+	char text[200];
 	/* The uncertainty of a sum is the sum of the uncertainties, rounded to 1 digit */
 	double most = 1.6, least = 0.6, length = secondsUncertainty(r.uncertainty, r.precision, 0), want, sum;
 	UTCDatetime a = addRelCalToUTCDatetime(u, r, 1);
@@ -276,12 +284,13 @@ static void checkAddCalendar(UTCDatetime u, LocalDatetime t, RelCalCoords r)
 	if (a.taiInit == 0)
 	{
 		want = length + secondsUncertainty(u.uncertainty, u.precision, 0); sum = secondsUncertainty(a.uncertainty, a.precision, 0);
-		if (want > 1e-17 && (sum < least * want || sum > most * want)) wrong("a time plus a calendar length has another uncertainty");
+		if (want > 1e-17 && (sum < least * want || sum > most * want)) { wrong("a time plus a calendar length has another uncertainty"); showSum(want, sum, r, asStringUTCDatetime(a, text, 0), a.tai); }
 	}
-	if (b.ldtInit == 0 && !(t.gigayear == -13 && t.year == bbYear)) /* The first hour of a local time can be shorter */
+	/* The first hour of a local time can be shorter, and so can a month or year when a calendar changed */
+	if (b.ldtInit == 0 && !(t.gigayear == -13 && t.year == bbYear) && !(t.calendar != 0 && t.precision >= 4 && t.uncertainty == 0))
 	{
 		want = length + secondsUncertainty(t.uncertainty, t.precision, 0); sum = secondsUncertainty(b.uncertainty, b.precision, 0);
-		if (want > 1e-17 && (sum < least * want || sum > most * want)) wrong("a local time plus a calendar length has another uncertainty");
+		if (want > 1e-17 && (sum < least * want || sum > most * want)) { wrong("a local time plus a calendar length has another uncertainty"); showSum(want, sum, r, asStringLocalDatetime(b, text), b.tai); }
 	}
 }
 static void checkRel(TAIRelDatetime r)
