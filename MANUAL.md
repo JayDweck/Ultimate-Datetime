@@ -76,7 +76,7 @@ The [latest release](https://github.com/JayDweck/Ultimate-Datetime/releases/late
 | `ultimate_datetime-1.0.0-cp313-....whl` | The Python package. Choose the one for your version of Python, where `cp313` is 3.13, and your system. Install it with `python -m pip install` and the name of the file. |
 | `Ultimate-Datetime-1.0.0-manual.pdf` | This manual, to print on Letter paper. |
 | `ultimatedatetime_1.0.0.zip` | The R package for Windows, and the version of R in the release notes. Install it with `install.packages("ultimatedatetime_1.0.0.zip", repos = NULL)`. |
-| `Ultimate-Datetime-1.1.0-PostgreSQL-Windows-x64.zip` | The [PostgreSQL extension](#17-postgresql) for Windows, from version 1.1.0. Extract it, then read `READ ME FIRST.txt`. |
+| `Ultimate-Datetime-2.0.0-PostgreSQL-Windows-x64.zip` | The [PostgreSQL extension](#17-postgresql) for Windows, from version 1.1.0. Extract it, then read `READ ME FIRST.txt`. |
 | `ultimatedatetime_1.0.0.tar.gz` | The R package for other systems and versions of R. Install it with `install.packages("ultimatedatetime_1.0.0.tar.gz", repos = NULL, type = "source")`. It needs R's tools for compiling packages. |
 
 The programs are not signed. Windows may say that it protected your PC: select **More info**, then **Run anyway**. On macOS, run `xattr -dr com.apple.quarantine .` in the extracted folder to allow the libraries.
