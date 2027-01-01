@@ -994,17 +994,7 @@ Follow `packaging/README.md`. The version is in four files. Tag only after the t
 - **`e9` and `e18` are macros** for whole numbers. `e9` fits in 32 bits, so a product such as `2*e9 * 3` overflows unless one side is 64 bits.
 - **`dateInit` can't be trusted alone.** A program can set the fields of a `DateCoords` itself and leave that one with any value. See `isInvalidDate`.
 - **Comparing `LocalCalCoords` in different zones or frames calls `abort()`.** This is deliberate. It is an internal type, and such a comparison is always a mistake in the code.
-- **Large sections of old code are in comments**, mainly in `createTimeZonePeriods`. They show earlier approaches, with dates, and are not the current behavior.
 - **`alignmentInstant` is wrong**, but nothing uses it.
-
-**Extended calendars.** Some functions accept calendar codes with 10^9 or 2 x 10^9 added. They were meant to allow one extra day next to the days skipped by a change of calendar. **Nothing creates these codes now**, and a date with one is rejected when it is checked. The code does not agree about which is which:
-
-| | 10^9 added | 2 x 10^9 added |
-|---|---|---|
-| `lastJulianDate` and `firstGregorianDate` | A day after the last Julian date | A day before the first Gregorian date |
-| `convertToJulian`, and the comments in the headers | A day before the first Gregorian date | A day after the last Julian date |
-
-Don't use them without deciding this first. The current method is to work on the Julian calendar: see [Changes of calendar](#changes-of-calendar).
 
 **A known fault near changes of calendar.** Adding an offset to a `CalCoords` can give a date that its calendar skipped. Going back gives a date that converts correctly, but going forward does not:
 
@@ -1022,7 +1012,5 @@ The second is right. Until this is fixed, convert to the Gregorian calendar befo
 
 The code shows what it does, but not always why. These are for the author:
 
-1. **Extended calendars.** Can the code for them be removed, now that nothing creates them?
-2. **Rounding.** Times are cut off at the precision, but tens of years and more are rounded. The comments say why times are cut off. Why are the years different?
-3. **Calendar differences.** `diffCalCoords` always returns an exact period, as a `CalCoords` has no uncertainty. Was an uncertain version intended?
-4. **Old code in comments.** Can it be removed, now that Git has the history?
+1. **Rounding.** Times are cut off at the precision, but tens of years and more are rounded: see `adjustCalCoords`. The comments say why times are cut off. Why are the years different?
+2. **Calendar differences.** `diffCalCoords` always returns an exact period, as a `CalCoords` has no uncertainty. The author wants an uncertain version. How it should work is not decided yet.

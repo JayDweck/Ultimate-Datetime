@@ -5550,10 +5550,9 @@ LocalCalCoordsDT julianUntilCoords(uint32_t calendar, uint32_t timezoneIndex, ui
 	DateCoords dateLJ = { 0 }, dateLJP1 = { 0 };
 	uint8_t daysInMonth = 31;
 	//
-	//  Check that the calendar is within a valid range.  This function should not be invoked with
-	//	 an extended calendar.
+	//  Check that the calendar is within a valid range.
 	//
-	if (calendar >= e9)
+	if (!isValidCalendar(calendar))
 	{
 		// Invalid calendar
 		lccdt.lccInit |= InvalidCalendar;
@@ -5661,10 +5660,9 @@ LocalCalCoordsDT gregorianFromCoords(uint32_t calendar, uint32_t timezoneIndex, 
 	DateCoords date;
 	uint8_t daysInMonth = 31;
 	//
-	//  Check that the calendar is within a valid range.  This function should not be invoked with
-	//	 an extended calendar.
+	//  Check that the calendar is within a valid range.
 	//
-	if (calendar >= e9)
+	if (!isValidCalendar(calendar))
 	{
 		// Invalid calendar
 		lccdt.lccInit |= InvalidCalendar;

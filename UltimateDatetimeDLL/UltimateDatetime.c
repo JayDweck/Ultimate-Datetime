@@ -2582,12 +2582,6 @@ const char * asStringDatetime(int8_t inGigayear, int32_t inYear, uint8_t inMonth
 		}
 		//  When the last Julian date is specified, the period between the earliest transition
 		//		and the last Julian date, inclusive, has the Julian suffix.
-		//	The below also properly handles the cases where the calendar has been
-		//		extended to handle translations from wall to universal time.
-		//	    In the case where an extra Julian day is added, the lastJulianDate
-		//		function handles the situation.  When an extra Gregorian day is
-		//	    added, the date is still beyond the last Julian date, so the value
-		//	    will be Gregorian.
 		else if (isGreaterDateCoords_NC(y2, EarliestTransitionDate) &&
 			isLessOrEqualDateCoords_NC(y2, lastJulianDate(calendar))) calString = julian;
 		//	In all other cases, the convention is Gregorian
@@ -8813,25 +8807,9 @@ uint8_t dayOfMonthFromWeekdayRule(int8_t gigayear, int32_t year, uint8_t month, 
 				which is from 10/4/1582 Julian to 10/15/1582 Gregorian
 		1 - Julian calendar
 		2 - Swedish calendar
-		>1 && < e9 - Julian calendar transitioning to Gregorian calendar on the date specified by the value
-				of calendar.
-			 The transition date is the last Julian date and is encoded in the form yyyymmdd.
-			 For example, for a transition on 3/16/1642, would have a calendar value of
-			 16420316.
-		e9 - Gregorian calendar after a translation from wall to universal time results
-			 in an invalid day - i.e., 10/14/1582
-		2*e9 - Gregorian calendar after a translation from wall to universal time results
-			 in an invalid day - i.e., 10/5/1582
-		2 + e9 - Swedish calendar after a translation from wall to univeral time results
-			 in an invalid day - i.e., 2/28/1753
-		2 + 2*e9 - Swedish calendar after a translation from wall to univeral time results
-			 in an invalid day - i.e., 2/18/1753
-		> 2 + e9 && < 2*e9 - Julian calendar transitioning to Gregorian calendar on the date 
-			specified by the value of calendar, where a translation from wall to universal
-			time resulted in the invalid day that is the before the first Gregorian date
-		> 2 + 2*e9 - Julian calendar transitioning to Gregorian calendar on the date
-			specified by the value of calendar, where a translation from wall to universal
-			time resulted in the invalid day that is the day after the last Julian date
+		Any other value - Julian calendar transitioning to Gregorian calendar on the date specified by the value
+			 of calendar.  The transition date is the last Julian date and is encoded in the form yyyymmdd.
+			 For example, a transition on 3/16/1642 would have a calendar value of 16420316.
 			*/
 
 	/*  Rule is defined as follows:
@@ -9504,17 +9482,7 @@ DateCoords lastJulianDate(uint32_t calendar)
 	//  Does not require a call to isLeapYear, so can be called from isLeapYear
 
 	/*
-	The transition from the Julian to Gregorian calendar is
-	assumed to occur at midnight in local wall time.  As such,
-	when a valid wall time is translated to standard time or
-	universal time, the day may be incremented or decremented
-	to a day that would be invalid in wall time.
-
-	When such a translation occurs (in offsetCalCoords), the
-	calendar is adjusted, by adding 1e9, in the case of an
-	increment and 2e9, in the case of a decrement.  These
-	adjustments either move the last Julian date forward
-	a day or the first Gregorian date back a day.
+	The transition from the Julian to Gregorian calendar is assumed to occur at midnight in local wall time.
 
 	For calendar == 0, the last Julian date is 10/4/1582.
 	For calendar == 1, there is no first Gregorian date, so no last Julian date
@@ -9526,8 +9494,6 @@ DateCoords lastJulianDate(uint32_t calendar)
 	*/
 
 	DateCoords date1;
-	uint8_t daysInMonth;
-	uint32_t modcal;
 
 	// Extract last Julian date if necessary
 
@@ -9553,17 +9519,6 @@ DateCoords lastJulianDate(uint32_t calendar)
 		date1.dateInit = 0;
 		return date1;
 	}
-	else if (calendar == e9)
-	{
-		// Return 1 day past the earliest last Julian date
-		date1.gigayear = 0;
-		date1.year = 1582;
-		date1.month = 10;
-		date1.dayOfMonth = 5;
-		date1.calendar = calendar;
-		date1.dateInit = 0;
-		return date1;
-	}
 	else if (calendar == 2)
 	{
 		// Return last Julian date for Sweden
@@ -9575,19 +9530,8 @@ DateCoords lastJulianDate(uint32_t calendar)
 		date1.dateInit = 0;
 		return date1;
 	}
-	else if (calendar == e9 + 2)
-	{
-		// Return 1 day past the last Julian date for Sweden 
-		date1.gigayear = 0;
-		date1.year = 1753;
-		date1.month = 2;
-		date1.dayOfMonth = 18;
-		date1.calendar = calendar;
-		date1.dateInit = 0;
-		return date1;
-	}
 	//	Check for value within range
-	if ((calendar % e9 < MinCalendar) || (calendar % e9 > MaxCalendar)) // 28-Feb-4100 is the latest transition date
+	if ((calendar < MinCalendar) || (calendar > MaxCalendar)) // 28-Feb-4100 is the latest transition date
 	{
 		// Value out of range
 		date1.gigayear = 0;
@@ -9595,44 +9539,18 @@ DateCoords lastJulianDate(uint32_t calendar)
 		date1.month = 0;
 		date1.dayOfMonth = 0;
 		date1.calendar = calendar;
-		date1.dateInit |= InvalidCalendar;
+		date1.dateInit = InvalidCalendar;
 		return date1;
 	}
 	else
 	{
 		// Extraction is necessary
-		modcal = calendar % e9;
 		date1.gigayear = 0;
-		date1.year = modcal / 10000;
-		date1.month = (modcal - 10000 * date1.year) / 100;
-		date1.dayOfMonth = modcal - 10000 * date1.year - 100 * date1.month;
+		date1.year = calendar / 10000;
+		date1.month = (calendar - 10000 * date1.year) / 100;
+		date1.dayOfMonth = calendar - 10000 * date1.year - 100 * date1.month;
 		date1.calendar = calendar;
 		date1.dateInit = 0;
-		// Go forward 1 day if calendar > e9, but < 2*e9
-		if (calendar > e9 && calendar < 2*e9)
-		{
-			// Move forward 1 day using a full calendar
-			daysInMonth = 31;
-			// April, June, September and November only have 30 days
-			if (date1.month == 4 || date1.month == 6 || date1.month == 9 || date1.month == 11) daysInMonth = 30;
-			// February 
-			//	The date is on the Julian calendar.  numLeapDays calls this function for other calendars.
-			if (date1.month == 2) daysInMonth = 28 + numLeapDays(date1.gigayear, date1.year, 1);
-			//
-			date1.dayOfMonth += 1;
-			if (date1.dayOfMonth > daysInMonth)
-			{
-				date1.month++;
-				date1.dayOfMonth = 1;
-				//
-				if (date1.month > 12)
-				{
-					date1.year++;
-					date1.month = 1;
-					// No need to check year carry to gigayear
-				}
-			}
-		}
 
 		// date1 is the last Julian date.
 		return date1;
@@ -9644,18 +9562,7 @@ uint8_t numDaysToSkip(uint32_t calendar)
 	// Find the number of days to skip in the transition from Julian to Gregorian calendar
 
 	/*
-	The transition from the Julian to Gregorian calendar is
-	assumed to occur at midnight in local wall time.  As such,
-	when a valid wall time is translated to standard time or
-	universal time, the day may be incremented or decremented
-	to a day that would be invalid in wall time.
-
-	When such a translation occurs (in offsetCalCoords), the
-	calendar is adjusted, by adding 1e9, in the case of an
-	increment and 2e9, in the case of a decrement.  These
-	adjustments either move the last Julian date forward
-	a day or the first Gregorian date back a day, either
-	of which reduces the number of days skipped by 1.
+	The transition from the Julian to Gregorian calendar is assumed to occur at midnight in local wall time.
 
 	For calendar == 1, there are no skipped days, as there is no transition
 	For calendar == 0, there are 10 skipped days, from 10/5/1582 through 10/14/1582
@@ -9699,31 +9606,21 @@ uint8_t numDaysToSkip(uint32_t calendar)
 		// Return 10
 		return 10;
 	}
-	else if (calendar == e9 || calendar == 2*e9)
-	{
-		// Calendar adjusted due to translation from wall time
-		return 9;
-	}
 	else if (calendar == 2)
 	{
 		// Return 11
 		return 11;
 	}
-	else if (calendar == 2 + e9 || calendar == 2 + 2*e9)
-	{
-		// Calendar adjusted due to translation from wall time
-		return 10;
-	}
 	//	Check for value within range
-	else if ((calendar % e9 < MinCalendar) || (calendar % e9 > MaxCalendar)) // 2/28/4100 is latest allowed transition date
+	else if ((calendar < MinCalendar) || (calendar > MaxCalendar)) // 2/28/4100 is latest allowed transition date
 	{
 		// Value out of range
 		return 0;
 	}
 	else
 	{
-		// Extraction is necessary.  Use the unmodified calendar.
-		date1 = lastJulianDate(calendar % e9);
+		// Extraction is necessary
+		date1 = lastJulianDate(calendar);
 
 		// date1 is the last Julian date.
 		//   If the last Julian date is before 3/1/1700, skip 10 days
@@ -9739,8 +9636,6 @@ uint8_t numDaysToSkip(uint32_t calendar)
 			//	skipped day
 			nDaysToSkip += 3 * (nCenturies / 4) + nCenturies % 4;
 		}
-		// Decrease by 1, if necessary
-		if (calendar > e9) nDaysToSkip--;
 	}
 	return nDaysToSkip;
 }
@@ -10255,15 +10150,7 @@ static int isInvalidDate(DateCoords * date)
 {
 	// Determine whether a date that is marked as invalid really is.  A program can set the fields of a DateCoords
 	//	without setting dateInit, so its value can be anything.  Set it to the correct value.
-	if (date->calendar >= e9)
-	{
-		// An extended calendar: see lastJulianDate.  The Julian calendar cannot be extended.
-		if (date->calendar < 3000000000u && date->calendar % e9 != 1 && isValidCalendar(date->calendar % e9) &&
-			date->month >= 1 && date->month <= 12 && date->dayOfMonth >= 1 && date->dayOfMonth <= 31) return 0;
-		date->dateInit |= InvalidCalendar;
-		return 1;
-	}
-	if (date->dateInit == 0) return 0;
+	if (date->dateInit == 0 && isValidCalendar(date->calendar)) return 0;
 	date->dateInit = checkDateCoordsElements(date->gigayear, date->year, date->month, date->dayOfMonth, date->calendar);
 	return date->dateInit != 0;
 }
@@ -10280,14 +10167,6 @@ DateCoords convertToUTCGregorian(DateCoords dateCal)
 
 	// Special function for Julian dates
 	if (dateCal.calendar == 1) return julianToUTCGregorian(dateCal);
-
-	// If the date has been extended due to a translation from wall time to
-	//	universal time, convert to Julian, then Gregorian
-	//
-	if (dateCal.calendar >= e9)
-	{
-		return julianToUTCGregorian(convertToJulian(dateCal));
-	}
 
 	// Up to the earliest transition date and after the lastest transition date
 	//	all calendars are the same
@@ -10376,26 +10255,6 @@ DateCoords convertToJulian(DateCoords dateCalIn)
 	// If dateCalIn is not a valid date, return it with its error
 	DateCoords dateJulian, dateCal = dateCalIn;
 	if (isInvalidDate(&dateCal)) return dateCal;
-
-	// If the calendar was extended due to a translation from wall time to
-	//	universal time, convert to non-extended calendar
-	//
-	if (dateCal.calendar >= e9 && dateCal.calendar < 2 * e9)
-	{
-		// Calendar has been extended into the day before the first Gregorian date
-		//	Adjust to the last Julian date on the non-extended calendar
-		dateCal.calendar = dateCal.calendar % e9;
-		dateCal = lastJulianDate(dateCal.calendar);
-		dateCal.calendar = 1;
-		return dateCal;
-	}
-	else if (dateCal.calendar >= 2 * e9)
-	{
-		// Calendar has been extended into the day after the last Julian date
-		//	This is the correct Julian date.
-		dateCal.calendar = 1;
-		return dateCal;
-	}
 
 	// Check if conversion is necessary
 	if (dateCal.calendar == 1) return dateCal;
@@ -10501,8 +10360,6 @@ DateCoords convertFromUTCGregorian(DateCoords dateUTCGreg, uint32_t calendar)
 
 	// Assume dateUTCGreg is a valid UTC Gregorian date, i.e., has passed checkDateCoordsElements.
 	//	Check that dateGreg.calendar is correct and that the conversion is to a valid calendar.
-	//	Calendars >= e9 are not allowed, since we cannot convert to these calendars.  Dates on those
-	//	calendars only result from the application of offsets to CalCoords.
 	//
 	if (dateUTCGreg.calendar != 0 || !isValidCalendar(calendar))
 	{
@@ -10758,17 +10615,7 @@ DateCoords firstGregorianDate(uint32_t calendar)
 	// Find first Gregorian date by adding days to the last Julian date
 
 	/* 
-		The transition from the Julian to Gregorian calendar is
-		assumed to occur at midnight in local wall time.  As such,
-		when a valid wall time is translated to standard time or
-		universal time, the day may be incremented or decremented
-		to a day that would be invalid in wall time.
-
-		When such a translation occurs (in offsetCalCoords), the
-		calendar is adjusted, by adding 1e9, in the case of an
-		increment and 2e9, in the case of a decrement.  These
-		adjustments either move the last Julian date forward
-		a day or the first Gregorian date back a day.
+		The transition from the Julian to Gregorian calendar is assumed to occur at midnight in local wall time.
 
 		For calendar == 1, there is no first Gregorian date
 		For calendar == 0, the first Gregorian date is 10/15/1582.
@@ -10818,17 +10665,6 @@ DateCoords firstGregorianDate(uint32_t calendar)
 		date1.dateInit = 0;
 		return date1;
 	}
-	else if (calendar == 2*e9)
-	{
-		// Return one day before the earliest Gregorian date
-		date1.gigayear = 0;
-		date1.year = 1582;
-		date1.month = 10;
-		date1.dayOfMonth = 14;
-		date1.calendar = 0;
-		date1.dateInit = 0;
-		return date1;
-	}
 	else if (calendar == 2)
 	{
 		// Return first Gregorian date on the Swedish calendar
@@ -10840,19 +10676,8 @@ DateCoords firstGregorianDate(uint32_t calendar)
 		date1.dateInit = 0;
 		return date1;
 	}
-	else if (calendar == 2 + 2*e9)
-	{
-		// Return one day before the first Gregorian date on the Swedish calendar
-		date1.gigayear = 0;
-		date1.year = 1753;
-		date1.month = 2;
-		date1.dayOfMonth = 29;
-		date1.calendar = 0;
-		date1.dateInit = 0;
-		return date1;
-	}
 	//	Check for value within range
-	if ((calendar % e9 < MinCalendar) || (calendar % e9 > MaxCalendar)) // 28-Feb-4100 is latest transition date
+	if ((calendar < MinCalendar) || (calendar > MaxCalendar)) // 28-Feb-4100 is latest transition date
 	{
 		// Value out of range
 		date1.gigayear = 0;
@@ -10860,7 +10685,7 @@ DateCoords firstGregorianDate(uint32_t calendar)
 		date1.month = 0;
 		date1.dayOfMonth = 0;
 		date1.calendar = 0;
-		date1.dateInit |= InvalidCalendar;
+		date1.dateInit = InvalidCalendar;
 		return date1;
 	}
 	else
@@ -10870,7 +10695,6 @@ DateCoords firstGregorianDate(uint32_t calendar)
 
 		// date1 is the last Julian date.
 		//	Determine the number of days to skip then calculate the first Gregorian date
-		//	numDaysToSkip handles the decrease associated with calendar > e9
 
 		nDaysToSkip = numDaysToSkip(calendar);
 
@@ -10999,7 +10823,7 @@ static CalCoords addMonthsToCalCoords(CalCoords cc, int64_t months)
 	// Add months without changing the day of the month.  The date might not exist, e.g., February 31st.
 	int64_t month, year;
 	uint8_t dayOfMonth = cc.date.dayOfMonth;
-	uint32_t calendar = cc.date.calendar % e9;
+	uint32_t calendar = cc.date.calendar;
 	if (cc.ccInit != 0 || months == 0) return cc;
 	month = ((int64_t)cc.date.gigayear * e9 + cc.date.year) * 12 + cc.date.month - 1 + months;
 	year = floorDivide(month, 12);
@@ -11063,7 +10887,7 @@ static CalCoords addDaysTimeToCalCoords(CalCoords cc, RelCalCoords rcc, int isNe
 		if (rcc.days == 0) return cc;
 		// Only days, so keep the time, including a leap second
 		cc.date = dateFromDayNumber(dayNumber(cc.date) + (isNegative ? -(int64_t)rcc.days : (int64_t)rcc.days),
-			cc.date.calendar % e9);
+			cc.date.calendar);
 		cc.ccInit |= cc.date.dateInit;
 		return cc;
 	}
@@ -11073,7 +10897,7 @@ static CalCoords addDaysTimeToCalCoords(CalCoords cc, RelCalCoords rcc, int isNe
 	cs = addCalSeconds(calSeconds(cc), isNegative ? negateCalSeconds(rel) : rel);
 	day = floorDivide(cs.seconds, secondsPerDay);
 	second = (int)(cs.seconds - day * secondsPerDay);
-	cc.date = dateFromDayNumber(day, cc.date.calendar % e9);
+	cc.date = dateFromDayNumber(day, cc.date.calendar);
 	cc.time = createTimeCoords((uint8_t)(second / 3600), (uint8_t)(second / 60 % 60), (uint8_t)(second % 60),
 		cs.nanoseconds, cs.attoseconds);
 	cc.ccInit |= cc.date.dateInit | cc.time.timeInit;
@@ -11126,7 +10950,7 @@ RelCalCoords diffCalCoords(CalCoords cc1, CalCoords cc2)
 		rcc.precision = 99;
 		return rcc;
 	}
-	last.date = dateFromDayNumber(dayNumber(cc1.date), cc2.date.calendar % e9);
+	last.date = dateFromDayNumber(dayNumber(cc1.date), cc2.date.calendar);
 	cs = addCalSeconds(calSeconds(last), negateCalSeconds(calSeconds(first)));
 	isNegative = (cs.seconds < 0);
 	if (isNegative)

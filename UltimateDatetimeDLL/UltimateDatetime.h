@@ -449,15 +449,7 @@ typedef struct {
 	uint32_t calendar; /* 0 indicates Gregorian calendar with earliest last Julian date
 					   1 indicates Julian calendar
 					   2 indicates Swedish calendar
-					   > 10000000 indicates encoded last Julian date yyyymmdd
-					   e9 added to the above values indicates first Gregorian date
-					   is 1 day earlier to deal with translations from wall time
-					   to standard or universal time that take place on the first
-					   Gregorian date and result in a time on the previous day
-					   2 *e9 added to the above values indicates last Julian date
-					   is 1 day later to deal with translations from wall time
-					   to standard or universal time that take place on the last
-					   Julian date and result in a time on the next day */
+					   > 10000000 indicates encoded last Julian date yyyymmdd */
 	uint16_t dateInit; /* Bit field indicating status of initialization and error codes
 					   0000h indicates initialized without error.
 					   Other values indicate specification errors as per ccInit */

@@ -415,7 +415,7 @@ static void regressionChecks(FILE *ofp)
 	reportCheck(ofp, (convertToJulian(d).dateInit & InvalidMonth) != 0 && (convertToUTCGregorian(d).dateInit & InvalidMonth) != 0, "Converting a date that is not valid keeps its error");
 	d.month = 7;
 	d.calendar = 1000000001;
-	reportCheck(ofp, convertToJulian(d).dateInit != 0 && convertToUTCGregorian(d).dateInit != 0, "The Julian calendar cannot be extended");
+	reportCheck(ofp, convertToJulian(d).dateInit != 0 && convertToUTCGregorian(d).dateInit != 0, "Converting a date with a calendar that is not valid is an error");
 
 	// An exact number does not limit the precision of a sum
 	{
@@ -439,7 +439,7 @@ static void regressionChecks(FILE *ofp)
 	}
 
 	// Faults that need unusual arguments
-	reportCheck(ofp, numLeapDays(0, 1700, 1017000228) == 1 && lastJulianDate(1017000228).dayOfMonth == 29 && lastJulianDate(1019230228).month == 3, "A calendar that is extended by a day from the end of February");
+	reportCheck(ofp, lastJulianDate(1017000228).dateInit == InvalidCalendar && firstGregorianDate(2017000228).dateInit == InvalidCalendar && numDaysToSkip(1000000000) == 0, "A calendar code with 1 or 2 billion added is not valid");
 	reportCheck(ofp, monthDayToDayOfYear(13, 1, 0) == 0 && monthDayToDayOfYear(255, 255, 1) == 0 && monthDayToDayOfYear(12, 31, 1) == 366, "The day of the year of a date that does not exist");
 	reportCheck(ofp, createDateCoordsFromDayOfYear(100, 0, 1, 0).dateInit == 0 && createDateCoordsFromDayOfYear(100, 0, 180, 0).dateInit != 0, "A day of the year after the end of time");
 	{

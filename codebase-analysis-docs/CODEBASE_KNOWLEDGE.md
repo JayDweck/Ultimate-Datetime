@@ -71,7 +71,7 @@ The backup copies `UltimateDT - Saved.jl`, `JuliaCon 2019 Demonstration - Saved.
 - **Ticks.** `TAITicks` holds seconds and attoseconds from an epoch 5.05 x 10^12 days before the Julian Day epoch, so trailing digits match Julian Day numbers. `#define Ticks64` in the header selects 64-bit fields.
 - **Relative ticks.** Same layout, with negatives encoded by adding 10^18 to the attoseconds. Never compare the raw fields.
 - **Years.** Year 0 is 1 BCE. Billions are held separately in `gigayear`.
-- **Calendar code.** 0 = standard Gregorian, 1 = Julian, 2 = Swedish, `yyyymmdd` = last Julian date for a country. Adding 1e9 or 2e9 marks a one-day allowance used in zone translation.
+- **Calendar code.** 0 = standard Gregorian, 1 = Julian, 2 = Swedish, `yyyymmdd` = last Julian date for a country.
 - **Precision and uncertainty.** `precision` is a scale (0 = second, 3 = day, 5 = year, -n = 10^-n s, 99 = unspecified) and `uncertainty` multiplies it. A negative uncertainty counts units one step finer.
 - **Comparisons.** Plain operators mean "must be"; `′` compares midpoints; `″` means "can be"; `‴` compares ranges. So `==` is false for two identical values that have a precision, because they might differ.
 - **futureAdjust.** What to keep if leap seconds are added later: 1 = calendar time, 2 = tick count. Mandatory after 31 Dec 2016; 0 returns `0x0800`.
