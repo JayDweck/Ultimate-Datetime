@@ -248,6 +248,44 @@ SELECT must_equal(a, b), can_equal(a, b), must_be_less(a, b), can_be_less(a, b),
  f          | t         | f            | f           | f  | t
 (4 rows)
 
+-- Whole units
+SELECT '2019-07-23 to the day'::utc_datetime AS day, '2019-07-23 10:59 to the minute'::utc_datetime AS minute, '2019 to the year'::utc_datetime AS year, '2019-07-23 America/New_York to the day'::local_datetime AS local;
+               day               |               minute               |               year               |                         local                         
+---------------------------------+------------------------------------+----------------------------------+-------------------------------------------------------
+ 2019-07-23 00:00:00Z to the day | 2019-07-23 10:59:00Z to the minute | 2019-01-01 00:00:00Z to the year | 2019-07-23 00:00:00-04:00 America/New_York to the day
+(1 row)
+
+SELECT t, can_equal('2019-07-23 to the day', t) AS whole_day, can_equal('2019-07-23 +/- 12 hours to the day', t) AS noon_to_noon FROM unnest(ARRAY['2019-07-22 15:00', '2019-07-23 09:00', '2019-07-23 15:00', '2019-07-24']::utc_datetime[]) AS t;
+          t           | whole_day | noon_to_noon 
+----------------------+-----------+--------------
+ 2019-07-22 15:00:00Z | f         | t
+ 2019-07-23 09:00:00Z | t         | t
+ 2019-07-23 15:00:00Z | t         | f
+ 2019-07-24 00:00:00Z | f         | f
+(4 rows)
+
+SELECT d + '24h' AS a, d + '1h' AS b, '2019-07-25 to the day'::utc_datetime - d AS c, uncertainty(d), earliest(d), latest(d), d < '2019-07-23 +/- 12 hours to the day' AS lt, must_be_less(d, '2019-07-24 to the day') FROM (SELECT '2019-07-23 to the day'::utc_datetime AS d) AS s;
+                a                |                 b                 |        c         | uncertainty |       earliest       |                 latest                  | lt | must_be_less 
+---------------------------------+-----------------------------------+------------------+-------------+----------------------+-----------------------------------------+----+--------------
+ 2019-07-24 00:00:00Z to the day | 2019-07-23 13:00:00Z +/- 12 hours | 170000 +/- 86400 | to the day  | 2019-07-23 00:00:00Z | 2019-07-23 23:59:59.999999999999999999Z | f  | t
+(1 row)
+
+SELECT d + '23h' AS a, latest(d) - earliest(d) AS length, to_zone(d, 'Europe/London') AS london, d::utc_datetime AS utc, can_equal(d, '2024-03-11 America/New_York') FROM (SELECT '2024-03-10 America/New_York to the day'::local_datetime AS d) AS s;
+                            a                            |             length             |                       london                       |               utc               | can_equal 
+---------------------------------------------------------+--------------------------------+----------------------------------------------------+---------------------------------+-----------
+ 2024-03-11 11:30:00-04:00 America/New_York +/- 12 hours | 22h 59m 59.999999999999999999s | 2024-03-10 05:00:00+00:00 Europe/London to the day | 2024-03-10 05:00:00Z to the day | f
+(1 row)
+
+SELECT utc_datetime('2019-07-23 10:32:45', 'to the hour'), tai_trunc('day', '2019-07-23 15:00 America/New_York'::local_datetime), '2024-03-10 05:00:00Z to the day'::utc_datetime::text::utc_datetime;
+           utc_datetime           |                 tai_trunc                  |          utc_datetime           
+----------------------------------+--------------------------------------------+---------------------------------
+ 2019-07-23 10:32:45Z to the hour | 2019-07-23 00:00:00-04:00 America/New_York | 2024-03-10 05:00:00Z to the day
+(1 row)
+
+SELECT '2015 to the 10 years'::utc_datetime;
+ERROR:  invalid input syntax for type utc_datetime: "2015 to the 10 years" at character 8
+SELECT '2019-07-23 to the'::utc_datetime;
+ERROR:  invalid input syntax for type utc_datetime: "2019-07-23 to the" at character 8
 -- Indexes
 CREATE TABLE readings AS SELECT n, utc_datetime('2020-01-01'::tai_datetime + '1s'::tai_duration * n, '0.5 seconds to the second') AS t,
 	local_datetime('2020-01-01'::tai_datetime + '1s'::tai_duration * n, 'Asia/Tokyo', '2 seconds') AS local, uncertain_double(n % 100, 0.5) AS x FROM generate_series(0, 49999) AS n;

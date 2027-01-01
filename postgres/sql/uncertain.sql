@@ -72,6 +72,15 @@ SELECT sum(x), avg(x) FROM (SELECT uncertain_double(1, 0.1) AS x FROM generate_s
 SELECT sum(x) FROM unnest('{}'::uncertain_double[]) AS x;
 SELECT must_equal(a, b), can_equal(a, b), must_be_less(a, b), can_be_less(a, b), a < b AS lt, a = b AS eq FROM (VALUES ('1.0 +/- 0.1'::uncertain_double, '1.05'::uncertain_double), ('1.0 +/- 0.1', '1.2'), ('5', '5'), ('NaN', 'NaN')) AS v(a, b);
 
+-- Whole units
+SELECT '2019-07-23 to the day'::utc_datetime AS day, '2019-07-23 10:59 to the minute'::utc_datetime AS minute, '2019 to the year'::utc_datetime AS year, '2019-07-23 America/New_York to the day'::local_datetime AS local;
+SELECT t, can_equal('2019-07-23 to the day', t) AS whole_day, can_equal('2019-07-23 +/- 12 hours to the day', t) AS noon_to_noon FROM unnest(ARRAY['2019-07-22 15:00', '2019-07-23 09:00', '2019-07-23 15:00', '2019-07-24']::utc_datetime[]) AS t;
+SELECT d + '24h' AS a, d + '1h' AS b, '2019-07-25 to the day'::utc_datetime - d AS c, uncertainty(d), earliest(d), latest(d), d < '2019-07-23 +/- 12 hours to the day' AS lt, must_be_less(d, '2019-07-24 to the day') FROM (SELECT '2019-07-23 to the day'::utc_datetime AS d) AS s;
+SELECT d + '23h' AS a, latest(d) - earliest(d) AS length, to_zone(d, 'Europe/London') AS london, d::utc_datetime AS utc, can_equal(d, '2024-03-11 America/New_York') FROM (SELECT '2024-03-10 America/New_York to the day'::local_datetime AS d) AS s;
+SELECT utc_datetime('2019-07-23 10:32:45', 'to the hour'), tai_trunc('day', '2019-07-23 15:00 America/New_York'::local_datetime), '2024-03-10 05:00:00Z to the day'::utc_datetime::text::utc_datetime;
+SELECT '2015 to the 10 years'::utc_datetime;
+SELECT '2019-07-23 to the'::utc_datetime;
+
 -- Indexes
 CREATE TABLE readings AS SELECT n, utc_datetime('2020-01-01'::tai_datetime + '1s'::tai_duration * n, '0.5 seconds to the second') AS t,
 	local_datetime('2020-01-01'::tai_datetime + '1s'::tai_duration * n, 'Asia/Tokyo', '2 seconds') AS local, uncertain_double(n % 100, 0.5) AS x FROM generate_series(0, 49999) AS n;

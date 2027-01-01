@@ -939,6 +939,7 @@ DLLExport int canBeLessLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
 DLLExport int mustBeGreaterOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
 
 // Subtract LocalDatetimes
+DLLExport UncertainTime uncertainTimeOfLocalDatetime(LocalDatetime ldt);
 DLLExport TickRange rangeOfLocalDatetime(LocalDatetime ldt);
 DLLExport TAITicks midpointOfLocalDatetime(LocalDatetime ldt);
 DLLExport TAIRelDatetime diffLocalDatetimes(LocalDatetime u1, LocalDatetime u2);

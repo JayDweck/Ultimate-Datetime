@@ -46,6 +46,7 @@ jobs:
           python postgres/check_random.py 30000 1 -d postgres
           python -m pip install tzdata
           python postgres/check_uncertain.py 15000 1 -d postgres
+          python postgres/check_whole_units.py 10000 1 -d postgres
           python codebase-analysis-docs/assets/check_manual.py PostgreSQL
 
   macos:

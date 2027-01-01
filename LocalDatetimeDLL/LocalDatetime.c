@@ -4831,7 +4831,7 @@ static TAITicks endOfLocalUnit(LocalDatetime ldt)
 	return endFromLocalCalCoords(nextLocalUnit(lcc, ldt), lcc);
 }
 
-static UncertainTime uncertainTimeOfLocalDatetime(LocalDatetime ldt)
+UncertainTime uncertainTimeOfLocalDatetime(LocalDatetime ldt)
 {
 	return createUncertainTime(comparableUTCDatetime(ldt),
 		ldt.ldtInit == 0 && isWholeUnit(ldt.precision, ldt.uncertainty) ? endOfLocalUnit(ldt) : ldt.tai);
