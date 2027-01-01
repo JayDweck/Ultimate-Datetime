@@ -393,7 +393,14 @@ remove_program() { # TITLE MANAGER PACKAGES.  Returns 2 if something else needs 
 		apt)
 			apt-get -s remove $3 2>/dev/null | sed -n 's/^Remv \([^ ]*\).*/\1/p' > "$WORK/remove"
 			only_new < "$WORK/remove" || return 2
-			$SUDO env DEBIAN_FRONTEND=noninteractive apt-get remove -y -q $3 ;;
+			$SUDO env DEBIAN_FRONTEND=noninteractive apt-get remove -y -q $3 || return 1
+			# Some packages only bring in others, such as r-base-dev, which brings in R.  Also remove those that this installed and
+			# that nothing needs now.
+			apt-get -s autoremove 2>/dev/null | sed -n 's/^Remv \([^ ]*\).*/\1/p' | grep -xF -f "$WORK/new packages" > "$WORK/unused" || return 0
+			names=$(tr '\n' ' ' < "$WORK/unused")
+			apt-get -s remove $names 2>/dev/null | sed -n 's/^Remv \([^ ]*\).*/\1/p' > "$WORK/remove"
+			only_new < "$WORK/remove" > /dev/null || return 0
+			$SUDO env DEBIAN_FRONTEND=noninteractive apt-get remove -y -q $names ;;
 		dnf)
 			# dnf would also remove everything that needs these, so use rpm, and only add packages that this installed
 			names=$3
