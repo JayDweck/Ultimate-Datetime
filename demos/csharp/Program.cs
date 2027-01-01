@@ -13,7 +13,7 @@ using CSharpDemo;
 
 var files = new Dictionary<string, (string Name, string Kind)>
 {
-    ["/"] = ("index.html", "text/html"), ["/style.css"] = ("style.css", "text/css"), ["/app.js"] = ("app.js", "text/javascript"),
+    ["/"] = ("index.html", "text/html"), ["/style.css"] = ("style.css", "text/css"), ["/app.js"] = ("app.js", "text/javascript"), ["/code.js"] = ("code.js", "text/javascript"),
     ["/text.json"] = ("text.json", "application/json"),
 };
 var json = new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };

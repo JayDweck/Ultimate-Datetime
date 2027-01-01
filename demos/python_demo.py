@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 WEB = Path(__file__).resolve().parent / "web"
-FILES = {"/": "index.html", "/style.css": "style.css", "/app.js": "app.js", "/text.json": "text.json"}
+FILES = {"/": "index.html", "/style.css": "style.css", "/app.js": "app.js", "/code.js": "code.js", "/text.json": "text.json"}
 TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json"}
 
 

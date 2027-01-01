@@ -216,19 +216,21 @@ const chosenZones = ["America/Los_Angeles", NEW_YORK, "Europe/London", "Europe/P
 
 async function zonesPage() {
   heading("Time zones", "One instant around the world.  The rules for each zone go back to when its cities used the sun, and include every change since.");
-  const time = editor(() => { stop(); redraw(); }), summary = h("div", { class: "result", style: "margin:14px 2px 10px" }), cards = h("div", { class: "clocks fill" });
+  const time = editor(() => { stop(); isNow = false; redraw(); }), summary = h("div", { class: "result", style: "margin:14px 2px 10px" }), cards = h("div", { class: "clocks" });
   const live = h("input", { type: "checkbox", onchange: () => live.checked ? start() : stop() });
+  const code = codePanel();
   const extra = h("input", { list: "zones", value: "Australia/Lord_Howe", style: "width:230px;margin-right:8px" });
-  let timer = 0;
+  let timer = 0, isNow = false;
   const stop = () => { clearInterval(timer); live.checked = false; };
   const start = () => { clearInterval(timer); timer = setInterval(now, 1000); return now(); };
   const now = async () => {
     const answer = await ask("now", { zone: time.zone() });
     if (answer.error) return stop();
     time.set(answer.time);
+    isNow = true;
     await redraw();
   };
-  const example = values => () => { stop(); time.set(values); return redraw(); };
+  const example = values => () => { stop(); isNow = false; time.set(values); return redraw(); };
   leave = stop;
   page.append(h("div", { class: "card" }, time.element, h("div", { class: "row" },
     examples(["Now", () => { stop(); return now(); }]), h("label", { class: "choice" }, live, "Keep running"),
@@ -239,7 +241,7 @@ async function zonesPage() {
       if (answer.error || !answer.cards.length) { summary.textContent = `There is no time zone named ${zone}`; summary.classList.add("wrong"); return; }
       if (!chosenZones.includes(answer.cards[0].zone)) chosenZones.push(answer.cards[0].zone);
       await redraw();
-    } }, "Add this zone")));
+    } }, "Add this zone")), code.element);
   const draw = answer => {
     time.repeated(answer.repeated);
     summary.textContent = answer.error || answer.utc;
@@ -252,9 +254,14 @@ async function zonesPage() {
         h("div", { class: "small" + (card.saving ? " saving" : "") }, offsetText(card))),
         h("button", { title: "Remove " + name, onclick: () => { chosenZones.splice(chosenZones.indexOf(card.zone), 1); redraw(); } }, "×"));
     }));
+    if (!answer.asked) return; // Something on the page is not a number
+    code.draw("zones", { time: answer.asked, isNow, answer, cards: (answer.cards || []).map(card => {
+      const two = n => String(n).padStart(2, "0");
+      return { zone: card.zone, text: `${card.date} ${two(card.hour)}:${two(card.minute)}:${two(card.second)}` };
+    }) });
   };
-  redraw = latest(() => {
-    try { return ask("zones", { a: time.get(), zones: chosenZones.join(",") }); } catch (error) { return { error: error.message, repeated: false }; }
+  redraw = latest(async () => {
+    try { const asked = time.get(); return { ...await ask("zones", { a: asked, zones: chosenZones.join(",") }), asked }; } catch (error) { return { error: error.message, repeated: false }; }
   }, draw);
   time.set([2019, 7, 23, 10, 0, 0, 1, 1]);
   await redraw();

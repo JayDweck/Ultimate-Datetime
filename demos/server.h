@@ -168,6 +168,7 @@ static void demoServe(Socket connection)
 	if (strcmp(path, "/") == 0) { file = "index.html"; kind = "text/html"; }
 	else if (strcmp(path, "/style.css") == 0) { file = "style.css"; kind = "text/css"; }
 	else if (strcmp(path, "/app.js") == 0) { file = "app.js"; kind = "text/javascript"; }
+	else if (strcmp(path, "/code.js") == 0) { file = "code.js"; kind = "text/javascript"; }
 	else if (strcmp(path, "/text.json") == 0) file = "text.json";
 	if (file != NULL) body = demoReadFile(file, &size);
 	else if (strncmp(path, "/api/", 5) == 0 && demoStopAt == 0) body = demoAsk(path + 5, query, &size);
