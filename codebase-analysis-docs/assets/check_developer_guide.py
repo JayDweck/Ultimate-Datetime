@@ -77,7 +77,7 @@ def main():
     outside = re.sub(r"^ *```.*?^ *```", "", text, flags=re.M | re.S)
     anchors = {"#" + slug(heading) for heading in re.findall(r"^#+ (.+)$", outside, re.M)}
     links = [link for link in re.findall(r"\]\(([^)]+)\)", outside) if "://" not in link]
-    broken = [link for link in links if not (link in anchors if link.startswith("#") else (ROOT / link).exists())]
+    broken = [link for link in links if not (link in anchors if link.startswith("#") else (ROOT / link.split("#")[0]).exists())]
     print("%d links, broken: %s" % (len(links), ", ".join(broken) or "none"))
     return 1 if failures or missing or broken else 0
 
