@@ -56,6 +56,8 @@ def random_time(year, month, day):
             precision, uncertainty, suffix = 99, 0, ""
         try:
             t = LocalDatetime(*fields, zone=zone, precision=precision, uncertainty=uncertainty)
+            if t.occurrence is not None:
+                continue  # Its text would need an offset
             if kind < 0.7:
                 # PostgreSQL does not cut a time to its precision, so write the start of the unit
                 text = "%04d-%02d-%02d %02d:%02d:%02d.%09d" % (t.year, t.month, t.day, t.hour, t.minute, t.second, t.nanosecond)
@@ -101,8 +103,8 @@ labels = ["earliest", "latest", "earliest in UTC", "latest in UTC", "earliest of
 wrong = {}
 for row, answer, right in zip(rows, answers, expected):
     for label, a, b in zip(labels, answer, right):
-        if label.startswith(("earliest", "latest")) and abs(int(a) - int(b)) <= 2 and 1956 <= int(row[:4]) <= 1972:
-            continue  # Until 1972, a tai_datetime is the nearest that has a UTC time to an attosecond: see makeInstant
+        if label.startswith(("earliest", "latest")) and abs(int(a) - int(b)) <= 11 * 10 ** 16 and 1956 <= int(row[:4]) <= 1972:
+            continue  # Until 1972, a tai_datetime is the nearest that has a UTC time.  UTC skipped up to 0.1 second: see makeInstant
         # A sum with an uncertainty is not rounded here, as it is in the library for a time that is not a whole unit
         if a != b and not ("seconds" in label and " +/- " in row.split("\t")[0]):
             wrong.setdefault(label, []).append((row, a, b))

@@ -840,8 +840,7 @@ public:
 	}
 	const c::UTCDatetime & native() const { return c_; }
 	UTCDatetime(const LocalDatetime & value); // The same instant
-#define ULTIMATE_DATETIME_X(name) bool name(const UTCDatetime & other) const { return c::name##UTCDatetimes(c_, other.c_) != 0; } \
-	bool name(const LocalDatetime & other) const;
+#define ULTIMATE_DATETIME_X(name) bool name(const UTCDatetime & other) const { return c::name##UTCDatetimes(c_, other.c_) != 0; } bool name(const LocalDatetime & other) const;
 	ULTIMATE_DATETIME_COMPARISONS(ULTIMATE_DATETIME_X)
 #undef ULTIMATE_DATETIME_X
 private:
@@ -919,8 +918,7 @@ public:
 	std::string str() const { char s[130]; return detail::clean(c::asStringLocalDatetime(c_, s)); }
 	const c::LocalDatetime & native() const { return c_; }
 	// A LocalDatetime must not be converted to UTC to compare it.  E.g., a whole day with 23 hours would become 24 hours.
-#define ULTIMATE_DATETIME_X(name) bool name(const LocalDatetime & other) const { return c::name##LocalDatetimes(c_, other.c_) != 0; } \
-	bool name(const UTCDatetime & other) const { return name(other.toZone("Etc/UTC")); }
+#define ULTIMATE_DATETIME_X(name) bool name(const LocalDatetime & other) const { return c::name##LocalDatetimes(c_, other.c_) != 0; } bool name(const UTCDatetime & other) const { return name(other.toZone("Etc/UTC")); }
 	ULTIMATE_DATETIME_COMPARISONS(ULTIMATE_DATETIME_X)
 #undef ULTIMATE_DATETIME_X
 private:

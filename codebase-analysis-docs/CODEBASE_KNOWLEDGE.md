@@ -460,6 +460,7 @@ All follow the design of the Python package.
 - **`uncertain_double`** has the value as 8 bytes, the uncertainty as 4 and the exponent of the precision as 2. The precision is always a power of 10. `createUncertainDouble` does not always return the same value for its own result, so `packNumber` repeats it until it does.
 - **SQL functions in the script** must use `RETURN`, or be in C. The operators in the text of a function in quotes are not found by `ANALYZE` and index builds from PostgreSQL 17, which use a safe search path. `tai_range_subdiff` had this fault before it was released.
 - `<` is the order for indexes, by midpoint and then uncertainty. It is not "must be less", as in the other languages. Around the backward jumps of 1961 and 1968, it is the order of the UTC times.
+- `check_whole_units.py` compares whole units, such as `2019-07-23 to the day`, with the Python package.
 - `check_random.py` and `check_uncertain.py` compare it with the Python package. 300,000 random exact times and 120,000 random values of the other types agreed. In about 1 of 40,000 sums, a number has one digit less, because an uncertainty that was not given, about 1e-16, was rounded.
 - The input and output functions are declared IMMUTABLE, although a new leap second or time zone rule changes some results. The manual says to run `adjust` and REINDEX.
 - The Windows download is made by `packaging/make_downloads.py postgres` and tested by `test_postgres.py`.

@@ -440,7 +440,52 @@ From 4 up, the units of a `TAIRelDatetime` are different: 10 days, 100 days, and
 
 **Negative uncertainties** count the next smaller unit. An uncertainty of -30 with a precision of minutes is 30 seconds. This is how half a unit is stored, which is the smallest uncertainty that makes sense: 10:32, to the minute, is 10:32 ± 30 seconds.
 
-**Zero** is replaced by half a unit when a value is created, in `adjustZeroUncertainty`. So for a valid value, an uncertainty of 0 always means that it is exact, with a precision of 99.
+**Zero** means that no uncertainty was given. What that is depends on the precision:
+
+| `precision` | An uncertainty of 0 is | Stored as |
+|---|---|---|
+| 99 | Exact | 0 |
+| Up to 5, a year | The whole unit: see [Whole units](#whole-units) | 0 |
+| From 6, 10 years | Half a unit on each side | -5, by `defaultUncertainty` |
+
+So an uncertainty of 0 does not mean that a time is exact. Test for a precision of 99. In a `TAIRelDatetime`, 0 becomes half a unit at every precision, since "3 hours" is not the name of a period.
+
+### Whole units
+
+23 July 2019, to the day, is the whole day. 23 July ± 12 hours is from noon to noon. Until version 2.0, both were stored as -12 hours, and "23 July" could not equal 15:00 on that day:
+
+```python
+>>> day = UTCDatetime(2019, 7, 23, precision=Precision.DAY)
+>>> half = UTCDatetime(2019, 7, 23, precision=Precision.DAY, uncertainty=-12)
+>>> for t in (UTCDatetime(2019, 7, 22, 15), UTCDatetime(2019, 7, 23, 9), UTCDatetime(2019, 7, 23, 15)):
+...     print(t.day, t.hour, day.can_equal(t), half.can_equal(t))
+22 15 False True
+23 9 True True
+23 15 True False
+```
+
+The ticks are the start of the unit. Its end is found from the calendar when it is needed:
+
+- `nextUnit` gives the start of the next unit on a calendar.
+- `endOfUnit` does it for a `UTCDatetime`, including a leap second.
+- `endOfLocalUnit` does it in a time zone. An hour or less is measured in universal time, as the clocks can repeat part of it. A day or more ends at the first local time that exists.
+
+`UncertainTime` has what a comparison needs: the range, the midpoint and the ticks. The range of a whole unit ends one attosecond before the next unit, so neighbors do not touch. `uncertainTimeOfUTCDatetime` and `uncertainTimeOfLocalDatetime` create it.
+
+**Sums.** `addRelTicksToWholeUnit` moves both ends. If the result starts a unit and has the length of that unit, it is a whole unit. Otherwise, it is the midpoint with half the length as its uncertainty:
+
+```python
+>>> print(day + TAIRelDatetime(hours=24))
+24-Jul-2019 UTC
+>>> print(day + TAIRelDatetime(hours=1))
+23-Jul-2019 13h ± 12 hours UTC
+>>> print(day + RelCalCoords(months=1))
+23-Aug-2019 UTC
+```
+
+**Never convert a local time to UTC to compare it.** A converted value keeps its start and its unit, but a local day with 23 hours becomes a UTC day with 24. Each interface compares local times with the functions for `LocalDatetimes`. A UTC time mixed with them is first put in the zone `Etc/UTC`, which loses nothing.
+
+**One case is not handled.** The last 0.05 second of July 1961 and 0.1 second of January 1968 have the same ticks as the start of the next day. A whole day that ends there does not include them.
 
 ### Seconds and back
 
@@ -470,11 +515,11 @@ Converting or translating a value does not round it again. PostgreSQL does not r
 
 ### Comparisons
 
-An uncertain time is a range, from `uncertaintyRange`. So there are several useful meanings of "less". With `min` and `max` for the ends of a range and `mid` for the time itself:
+An uncertain time is a range. So there are several useful meanings of "less". With `min` and `max` for the ends of a range and `mid` for its middle:
 
 | Function | True if | Opposite |
 |---|---|---|
-| `mustEqual...` | Same ticks, and both exact | `mayNotEqual...` |
+| `mustEqual...` | Same instant, and both exact | `mayNotEqual...` |
 | `isEqualMidpoint...` | mid = mid | `isNotEqualMidpoint...` |
 | `canEqual...` | The ranges overlap or touch | `cannotEqual...` |
 | `isEqualRange...` | Both ends are the same | `isNotEqualRange...` |
@@ -485,7 +530,7 @@ An uncertain time is a range, from `uncertaintyRange`. So there are several usef
 | `isLessMidpoint...` | mid1 < mid2 | `isGreaterOrEqualMidpoint...` |
 | `canBeLess...` | min1 < max2 | `mustBeGreaterOrEqual...` |
 
-Each name ends with a type: `UTCDatetimes`, `LocalDatetimes` or `UncertainDoubles`. Those for local times convert to UTC with `comparableUTCDatetime` and call the first set, so time zones don't matter.
+Each name ends with a type: `UTCDatetimes`, `LocalDatetimes` or `UncertainDoubles`. All of those for times call `compareUncertainTimes`, which has 7 comparisons. The rest are the same ones with the arguments in the opposite order, or the negation of one. They compare instants, so time zones don't matter.
 
 An invalid value behaves like "not a number" in floating point. Every comparison with it is false, except the four that say "not equal".
 
@@ -862,7 +907,9 @@ Unused bytes must be zero, because PostgreSQL sometimes compares values byte by 
 ### Decisions
 
 - **Calendar fields are not stored.** They come from the count. To show the original time after an update, a value has the number of leap seconds that the library knew, and a local time also has its offset. `needs_adjust` compares these with the current ones, and `adjust` updates the value.
-- **Values are not rounded to their precision.** 10:32 ± 1 hour stays 10:32.
+- **Values are not rounded to their precision.** 10:32 ± 1 hour stays 10:32. A whole unit begins at the time that was written, so that the text of a converted value restores the same value.
+- **The length of a whole unit can depend on its time zone.** The functions for both types of time get no type, so a whole unit in a `local_datetime` has the flag `LOCAL_UNIT`.
+- **A whole unit is ordered by its start**, not its midpoint, as finding its end would make indexes slow.
 - **`<` is the order of an index:** by midpoint, then by uncertainty. An index needs every pair of values to have an order, which "must be less" does not give. `must_be_less` and the others have the library's meanings.
 - **Text must restore the same value**, as a backup is text. Two functions make sure of this:
   - `makeInstant` converts a count from 1958 to 1971 to UTC and back, because several counts can have the same text. **Every calculated `tai_datetime` must be made with it.**

@@ -26,7 +26,7 @@ SELECT '2019-07-23 10:00 America/New_York +/- 5 minutes'::local_datetime;
 
 - **Windows:** `build.bat "C:\Program Files\PostgreSQL\18" test`
 - **Linux and macOS:** `make installcheck`
-- **Random values, against the Python package:** `python check_random.py 60000 1` for the exact types, and `python check_uncertain.py 15000 1` for the others. Add any arguments for `psql`.
+- **Random values, against the Python package:** `python check_random.py 60000 1` for the exact types, and `python check_whole_units.py 10000 1` for whole units, and `python check_uncertain.py 15000 1` for the others. Add any arguments for `psql`.
 
 ## The files
 

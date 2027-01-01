@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 GUIDE = ROOT / "DEVELOPER_GUIDE.md"
 SOURCE = {".c", ".h", ".hpp", ".cs", ".py", ".jl", ".R", ".sql", ".yml", ".sh", ".bat", ".control", ".inc", ".cpp", ".awk"}
 # Names that are not in the source: other software, placeholders, and the file that step 1 of an update makes
-ELSEWHERE = {"ziguard.awk", "tzdata", "ultimate_datetime--1.0--1.1.sql", "REINDEX", "Europe/Amsterdam"}
+ELSEWHERE = {"ziguard.awk", "tzdata", "ultimate_datetime--1.0--1.1.sql", "REINDEX", "Europe/Amsterdam", "Etc/UTC"}
 
 
 def run_examples(text):
