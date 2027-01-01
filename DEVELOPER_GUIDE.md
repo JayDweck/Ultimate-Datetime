@@ -37,19 +37,27 @@ It describes version 1.1.0. It names functions and files, not line numbers, so t
 
 Two C libraries do all of the calculations. Every language interface calls them, so a date has the same answer in every language.
 
+**What calls what, when a program runs:**
+
 ```mermaid
 flowchart TD
-  IANA["IANA time zone file"] --> GEN["TZFileReader.jl"]
-  GEN --> HDR["rules.h and timezones.h"]
-  HDR --> LOC["LocalDatetimeDLL: time zones and local times"]
-  LOC --> UDT["UltimateDatetimeDLL: ticks, UTC, calendars, uncertainty"]
-  PY["Python"] --> LOC
-  CPP["C++"] --> LOC
-  CS["C#"] --> LOC
-  JL["Julia"] --> LOC
-  R["R: compiles the C source"] --> LOC
-  PG["PostgreSQL: compiles the C source"] --> LOC
+  A["Python, C++, C#, Julia"] -->|call| LOC["LocalDatetimeDLL<br>time zones and local times"]
+  A -->|call| UDT["UltimateDatetimeDLL<br>ticks, UTC, calendars, uncertainty"]
+  LOC -->|calls| UDT
 ```
+
+R and PostgreSQL do not use the two DLLs. Each compiles the same C source into its own package, and calls that.
+
+**Where the time zones come from, when the library is built:**
+
+```mermaid
+flowchart LR
+  IANA["IANA time zone file"] -.->|is read by| GEN["TZFileReader.jl"]
+  GEN -.->|writes| HDR["rules.h<br>timezones.h"]
+  HDR -.->|are compiled into| LOC["LocalDatetimeDLL"]
+```
+
+The generator only runs when IANA changes the time zones, so the two headers are kept in Git. No program reads them, or the IANA file, when it runs.
 
 | Path | What it has |
 |---|---|
