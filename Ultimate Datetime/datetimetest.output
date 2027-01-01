@@ -830,6 +830,9 @@ PASSED A whole day + 24 hours is the next day
 PASSED A whole day + 1 hour is 13:00 +/- 12 hours
 PASSED A whole day + 1 month is a whole day
 PASSED The difference of two whole days
+PASSED The calendar difference of uncertain times
+PASSED The calendar difference of whole days
+PASSED The calendar difference when the clocks change
 PASSED July 23rd +/- 12 hours is from noon to noon
 PASSED A decade is approximate
 PASSED Multiply 32 bit integers

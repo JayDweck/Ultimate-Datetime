@@ -418,6 +418,15 @@ class _InstantArray(_Array):
         """The uncertainty of each value in seconds"""
         return self._uncertainty_seconds(0)
 
+    def calendar_difference(self, other):
+        """These times minus others, as a RelCalCoordsArray.  other can be an array or a single value."""
+        lifted = _lift(other)
+        if not isinstance(lifted, _InstantArray):
+            raise TypeError("Cannot subtract a %s from a %s" % (type(other).__name__, type(self).__name__))
+        if isinstance(self, UTCDatetimeArray) and isinstance(lifted, UTCDatetimeArray):
+            return _check(RelCalCoordsArray, _apply(_udt, "calendarDifferenceUTCDatetimes", self.data, lifted.data))
+        return _check(RelCalCoordsArray, _apply(_loc, "calendarDifferenceLocalDatetimes", self._local(), lifted._local()))
+
     def argsort(self):
         """The positions that put a one-dimensional array in order of midpoint.  E.g., times[times.argsort()]"""
         if self.data.ndim != 1:

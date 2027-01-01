@@ -1030,6 +1030,16 @@ class _Instant(_Value, _YearFields):
     def __radd__(self, other):
         return self.__add__(other)
 
+    def calendar_difference(self, other):
+        """This time minus another, as a RelCalCoords, such as 1 year, 2 months and 5 days.  The uncertainties are added.
+
+        With local times, both are on the clock and the calendar of the other one."""
+        if not isinstance(other, _Instant):
+            raise TypeError("Cannot subtract a %s from a %s" % (type(other).__name__, type(self).__name__))
+        if isinstance(self, UTCDatetime) and isinstance(other, UTCDatetime):
+            return _wrap(RelCalCoords, _udt.calendarDifferenceUTCDatetimes(self._c, other._c))
+        return _wrap(RelCalCoords, _loc.calendarDifferenceLocalDatetimes(_local_of(self), _local_of(other)))
+
 
 def _local_of(value):
     """The structure of a LocalDatetime, or of a UTCDatetime in a zone that is the same as UTC, or None.

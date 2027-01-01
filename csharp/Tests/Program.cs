@@ -49,6 +49,9 @@ internal static class Program
         Check(!wholeDay.CanEqual(new UTCDatetime(2019, 7, 22, 15)) && wholeDay.CanEqual(new UTCDatetime(2019, 7, 23, 15)) && !wholeDay.MustEqual(wholeDay));
         Text(wholeDay + new TAIRelDatetime(hours: 1), "23-Jul-2019 13h ± 12 hours UTC");
         Text(wholeDay + new TAIRelDatetime(hours: 24), "24-Jul-2019 UTC");
+        Text(new UTCDatetime(2020, 3, 15, precision: Precision.Day, uncertainty: 2).CalendarDifference(
+            new UTCDatetime(2019, 1, 10, precision: Precision.Day, uncertainty: 1)), "1 year 2 months 5 days ± 3 days");
+        Text(new LocalDatetime("America/New_York", 2024, 3, 10, 12).CalendarDifference(new UTCDatetime(2024, 3, 9, 17)), "23h");
         // A day with 23 hours
         var spring = new LocalDatetime("America/New_York", 2024, 3, 10, precision: Precision.Day);
         var midnight = new UTCDatetime(2024, 3, 11, 4);

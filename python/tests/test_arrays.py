@@ -300,6 +300,14 @@ class TestOperations(ArrayTest):
         self.assertEqual((utc[5] < utc).tolist(), [utc[5] < value for value in utc])
         self.assertEqual((utc[5] == utc).tolist(), [utc[5] == value for value in utc])
 
+    def test_calendar_difference(self):
+        utc, local = self.times(200), self.local_times(200)
+        for a, b in ((utc, utc[::-1]), (local, local[::-1]), (utc, local), (local, utc)):
+            self.assertEqual(list(a.calendar_difference(b)), [x.calendar_difference(y) for x, y in zip(a, b)])
+        self.assertEqual(list(utc.calendar_difference(local[3])), [x.calendar_difference(local[3]) for x in utc])
+        with self.assertRaises(TypeError):
+            utc.calendar_difference(1)
+
     def test_sort(self):
         start = [UTCDatetime(1961, 7, 31, 23, 59, 59), UTCDatetime(1968, 1, 31, 23, 59, 59), UTCDatetime(2016, 12, 31, 23, 59, 59)]
         values = [self.r.choice(start) + TAIRelDatetime(nanoseconds=self.r.randint(0, 2 * 10**9)) for _ in range(800)]

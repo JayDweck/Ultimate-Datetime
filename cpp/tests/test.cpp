@@ -47,6 +47,9 @@ static void utc()
 		CHECK(!day.canEqual(UTCDatetime({ 2019, 7, 22, 15 })) && day.canEqual(UTCDatetime({ 2019, 7, 23, 15 })) && day == day && !day.mustEqual(day));
 		TEXT(day + TAIRelDatetime::hours(1), "23-Jul-2019 13h +/- 12 hours UTC");
 		TEXT(day + TAIRelDatetime::hours(24), "24-Jul-2019 UTC");
+		TEXT(calendarDifference(UTCDatetime({ 2020, 3, 15 }, Options().precision(Precision::Day, 2)),
+			UTCDatetime({ 2019, 1, 10 }, Options().precision(Precision::Day, 1))), "1 year 2 months 5 days +/- 3 days");
+		TEXT(calendarDifference(LocalDatetime({ 2024, 3, 10, 12 }, "America/New_York"), UTCDatetime({ 2024, 3, 9, 17 })), "23h");
 		// A day with 23 hours
 		const LocalDatetime spring({ 2024, 3, 10 }, "America/New_York", Options().precision(Precision::Day));
 		const UTCDatetime midnight({ 2024, 3, 11, 4 });

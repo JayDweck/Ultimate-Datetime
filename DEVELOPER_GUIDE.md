@@ -32,7 +32,6 @@ It describes version 1.1.0. It names functions and files, not line numbers, so t
 15. [Tests and checks](#15-tests-and-checks)
 16. [Common tasks](#16-common-tasks)
 17. [Limits and traps](#17-limits-and-traps)
-18. [Open questions](#18-open-questions)
 
 ## 1. Structure
 
@@ -509,6 +508,8 @@ Here 300 + 30 seconds is 5.5 minutes, which rounds to 6. Uncertainties are **add
 - **Up to a year, it cuts off and does not round.** 10:32:45 with a precision of minutes is 10:32, because the value names a minute.
 - **Tens of years and more are rounded** to the nearest. BCE years are rounded as they are displayed, so 5 BCE becomes 10 BCE, although it is stored as -4.
 
+The difference is deliberate. A minute, a day or a year is the name of a period, so 10:32:45 belongs to 10:32. A longer time is an approximation, such as about 2020 or 4.54 billion years ago, so the nearest is best. [Whole units](#whole-units) follow the same division.
+
 Two cases need care. In the year of the Big Bang, the start of the month or year does not exist, so the next one is used. And for a `LocalDatetime`, the day must start at local midnight, or at the first moment that exists if the clocks skip midnight. So `createLocalDatetimeFromLocalCalCoordsDT` rounds the local time first, then gives the library a precision of 99 when it finds the ticks. Otherwise midnight in New York would be rounded again, to midnight UTC.
 
 Converting or translating a value does not round it again. PostgreSQL does not round at all: see [PostgreSQL](#14-postgresql).
@@ -608,6 +609,17 @@ day number = 365 x year + floor(year / 4) + floor((153 x month + 2) / 5) + day -
 `month` is 0 for March and 11 for February. `dateFromDayNumber` reverses it. This is a much simpler method than `calcTicks`, and gives a separate check of it.
 
 **Differences.** `diffCalCoords` finds the largest whole number of months that gives a date which exists and is not too late. The rest is days and time. So 30 March minus 31 January is 58 days, not 1 month and some days, as there is no 31 February.
+
+A `CalCoords` has nowhere to keep an uncertainty, so this is always exact. `calendarDifferenceUTCDatetimes` and `calendarDifferenceLocalDatetimes` subtract values that have one, and add the uncertainties:
+
+```python
+>>> a = UTCDatetime(2020, 3, 15, precision=Precision.DAY, uncertainty=2)
+>>> b = UTCDatetime(2019, 1, 10, precision=Precision.DAY, uncertainty=1)
+>>> print(a.calendar_difference(b))
+1 year 2 months 5 days ± 3 days
+```
+
+With local times, the first is put on the clock and the calendar of the second.
 
 ## 11. Time zones
 
@@ -1051,10 +1063,3 @@ Follow `packaging/README.md`. The version is in four files. Tag only after the t
 - **`dateInit` can't be trusted alone.** A program can set the fields of a `DateCoords` itself and leave that one with any value. See `isInvalidDate`.
 - **Comparing `LocalCalCoords` in different zones or frames calls `abort()`.** This is deliberate. It is an internal type, and such a comparison is always a mistake in the code.
 - **`alignmentInstant` is wrong**, but nothing uses it.
-
-## 18. Open questions
-
-The code shows what it does, but not always why. These are for the author:
-
-1. **Rounding.** Times are cut off at the precision, but tens of years and more are rounded: see `adjustCalCoords`. The comments say why times are cut off. Why are the years different?
-2. **Calendar differences.** `diffCalCoords` always returns an exact period, as a `CalCoords` has no uncertainty. The author wants an uncertain version. How it should work is not decided yet.

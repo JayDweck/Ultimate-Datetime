@@ -5085,6 +5085,29 @@ LocalCalCoordsDT subtractRelCalFromLocalCalCoordsDT(LocalCalCoordsDT lcc, RelCal
 	return addRelCalToLocalCalCoordsDT(lcc, negateRelCalCoords(rcc), futureAdjust);
 }
 
+RelCalCoords calendarDifferenceLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	// Subtract LocalDatetimes on the calendar, as for calendarDifferenceUTCDatetimes.  The times are those on the same clock
+	//	and calendar, which are the ones of the second.  E.g., noon on 2 days is 1 day apart, even if the clocks changed.
+	UncertainTime t1 = uncertainTimeOfLocalDatetime(u1), t2 = uncertainTimeOfLocalDatetime(u2);
+	int isWhole1 = isWholeUnit(u1.precision, u1.uncertainty), isWhole2 = isWholeUnit(u2.precision, u2.uncertainty),
+		isMidpoint = (!isWhole1 || !isWhole2 || u1.precision != u2.precision);
+	double uncertainty1, uncertainty2;
+	LocalCalCoordsDT lcc1, lcc2;
+	RelCalCoords rcc = { 0 };
+	rcc.rccInit = RelTimeGtMax;
+	rcc.precision = 99;
+	if (u1.ldtInit != 0 || u2.ldtInit != 0) return rcc;
+	uncertainty1 = (isWhole1 ? halfLengthInSeconds(t1) : secondsUncertainty(u1.uncertainty, u1.precision, 0));
+	uncertainty2 = (isWhole2 ? halfLengthInSeconds(t2) : secondsUncertainty(u2.uncertainty, u2.precision, 0));
+	lcc1 = createLocalCalCoordsDTFromLocalDatetime(createLocalDatetimeFromTicks(isWhole1 && isMidpoint ? t1.midpoint : u1.tai,
+		t1.isBeforeJump, u2, 1));
+	lcc2 = createLocalCalCoordsDTFromLocalDatetime(createLocalDatetimeFromTicks(isWhole2 && isMidpoint ? t2.midpoint : u2.tai,
+		t2.isBeforeJump, u2, 1));
+	if (lcc1.lccInit != 0 || lcc2.lccInit != 0) return rcc;
+	return diffUncertainCalCoords(lcc1.cc, lcc2.cc, uncertainty1, uncertainty2);
+}
+
 LocalDatetime addRelCalToLocalDatetime(LocalDatetime ldt, RelCalCoords rcc, uint8_t futureAdjust)
 {
 	// Add a RelCalCoords to a LocalDatetime

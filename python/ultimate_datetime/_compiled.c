@@ -47,6 +47,8 @@ static PyObject * newReference(PyObject * object) { Py_INCREF(object); return ob
 	F(CalCoords, addRelCalToCalCoords, (CalCoords, RelCalCoords)) \
 	F(CalCoords, subtractRelCalFromCalCoords, (CalCoords, RelCalCoords)) \
 	F(RelCalCoords, diffCalCoords, (CalCoords, CalCoords)) \
+	F(RelCalCoords, calendarDifferenceUTCDatetimes, (UTCDatetime, UTCDatetime)) \
+	F(RelCalCoords, calendarDifferenceLocalDatetimes, (LocalDatetime, LocalDatetime)) \
 	F(TAIRelDatetime, addRelDatetimes, (TAIRelDatetime, TAIRelDatetime)) \
 	F(TAIRelDatetime, subtractRelDatetimes, (TAIRelDatetime, TAIRelDatetime)) \
 	F(TAIRelDatetime, negateRelDatetime, (TAIRelDatetime)) \
@@ -640,6 +642,8 @@ typedef void (*Loop)(char * out, char * const * in, const Py_ssize_t * step, Py_
 	L(getLDTAttosecond, uint32_t, 1, (A(LocalDatetime, 0))) \
 	L(diffUTCDatetimes, TAIRelDatetime, 2, (A(UTCDatetime, 0), A(UTCDatetime, 1))) \
 	L(diffLocalDatetimes, TAIRelDatetime, 2, (A(LocalDatetime, 0), A(LocalDatetime, 1))) \
+	L(calendarDifferenceUTCDatetimes, RelCalCoords, 2, (A(UTCDatetime, 0), A(UTCDatetime, 1))) \
+	L(calendarDifferenceLocalDatetimes, RelCalCoords, 2, (A(LocalDatetime, 0), A(LocalDatetime, 1))) \
 	L(addRelToUTCDatetime, UTCDatetime, 3, (A(UTCDatetime, 0), A(TAIRelDatetime, 1), A(uint8_t, 2))) \
 	L(subtractRelFromUTCDatetime, UTCDatetime, 3, (A(UTCDatetime, 0), A(TAIRelDatetime, 1), A(uint8_t, 2))) \
 	L(addRelCalToUTCDatetime, UTCDatetime, 3, (A(UTCDatetime, 0), A(RelCalCoords, 1), A(uint8_t, 2))) \

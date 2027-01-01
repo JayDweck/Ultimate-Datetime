@@ -1488,6 +1488,8 @@ DLLExport CalCoords subtractRelCalFromCalCoords(CalCoords cc, RelCalCoords rcc);
 
 // Subtract CalCoords, such that cc2 + result = cc1
 DLLExport RelCalCoords diffCalCoords(CalCoords cc1, CalCoords cc2);
+DLLExport RelCalCoords diffUncertainCalCoords(CalCoords cc1, CalCoords cc2, double uncertainty1, double uncertainty2);
+DLLExport RelCalCoords calendarDifferenceUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
 
 // Change the sign of a RelCalCoords
 DLLExport RelCalCoords negateRelCalCoords(RelCalCoords rcc);

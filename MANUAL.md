@@ -397,7 +397,8 @@ In C you can also give 0, for a time up to the end of 2016, when the last leap s
 | Operation | Result |
 |---|---|
 | Instant - instant, in any zones | `TAIRelDatetime` |
-| `CalCoords` - `CalCoords` | `RelCalCoords` |
+| `CalCoords` - `CalCoords` | `RelCalCoords`, which is always exact |
+| The [calendar difference](#the-time-between-two-dates-on-the-calendar) of two instants | `RelCalCoords`, with their uncertainties |
 | Instant ± `TAIRelDatetime` | The same type of instant |
 | Instant or `CalCoords` ± `RelCalCoords` | The same type |
 | `TAIRelDatetime` ± `TAIRelDatetime` | `TAIRelDatetime` |
@@ -431,6 +432,20 @@ What is one month after 31 January? There is no 31 February, so you choose:
 - **Subtracting returns to the start**, unless a convention was needed: 31 January + 1 month - 1 month is 28 January with `LDOM`.
 - **Days are counted on the calendar**, so skipped dates are jumped over. One day after 2 September 1752 in Britain is 14 September.
 - **A difference has as many whole months as possible**, then days. 30 March minus 31 January is 58 days, because one month after 31 January would be 31 February.
+
+### The time between two dates, on the calendar
+
+Subtracting two instants gives days and hours. The *calendar difference* gives years, months and days, and adds the uncertainties:
+
+| Calculation | `-` | Calendar difference |
+|---|---|---|
+| 15 March 2020 ± 2 days, and 10 January 2019 ± 1 day | 430 days ± 3 days | 1 year 2 months 5 days ± 3 days |
+
+It is a function, such as `calendar_difference` in Python: see the reference for your language. PostgreSQL does not have it, as it has no `RelCalCoords`.
+
+- **With local times, both are on the clock of the second one.** From noon to noon is 1 day, even if the clocks changed.
+- **Two [whole units](#whole-units) of the same size** are subtracted from start to start. 25 July - 23 July is 2 days ± 1 day.
+- **A whole unit and anything else** are subtracted from midpoint to midpoint.
 
 ### Leap seconds
 
@@ -2655,6 +2670,7 @@ UTCDatetime deriveUTCDatetime(TAITicks t1, int8_t precision, int8_t uncertainty,
 | `asStringUTCDatetime(u, buffer, calendar)` | Format it on a calendar |
 | `getUTCNanosecond(u)`, `getUTCAttosecond(u)` | Its fraction of a second |
 | `diffUTCDatetimes(a, b)` | `a - b` |
+| `calendarDifferenceUTCDatetimes(a, b)` | `a - b` [on the calendar](#the-time-between-two-dates-on-the-calendar), as a `RelCalCoords` |
 | `addRelToUTCDatetime(u, r, futureAdjust)`, `subtractRelFromUTCDatetime(...)` | Add or subtract a `TAIRelDatetime` |
 | `addRelCalToUTCDatetime(u, c, futureAdjust)`, `subtractRelCalFromUTCDatetime(...)` | Add or subtract a `RelCalCoords` |
 | `adjustUTCDatetime(u)` | Update a saved value |
@@ -2694,6 +2710,7 @@ UTCDatetime createUTCDatetimeFromLocalDatetime(LocalDatetime ldt);
 | `getLDTNanoSecond(x)`, `getLDTAttosecond(x)` | Its fraction of a second |
 | `rangeOfLocalDatetime(x)`, `midpointOfLocalDatetime(x)` | As `rangeOfUTCDatetime` and `midpointOfUTCDatetime` |
 | `diffLocalDatetimes(a, b)` | `a - b` |
+| `calendarDifferenceLocalDatetimes(a, b)` | The same on the calendar, as a `RelCalCoords` |
 | `addRelToLocalDatetime(x, r, futureAdjust)`, `subtractRelFromLocalDatetime(...)` | Add or subtract a `TAIRelDatetime` |
 | `addRelCalToLocalDatetime(x, c, futureAdjust)`, `subtractRelCalFromLocalDatetime(...)` | Add or subtract a `RelCalCoords` |
 | `adjustLocalDatetime(x)` | Update a saved value |
@@ -2755,6 +2772,7 @@ uint8_t dayOfMonthFromWeekdayRule(int8_t gigayear, int32_t year, uint8_t month, 
 | `lastJulianDate(calendar)`, `firstGregorianDate(calendar)`, `numDaysToSkip(calendar)` | The change from Julian to Gregorian |
 | `addRelCalToCalCoords(c, r)`, `subtractRelCalFromCalCoords(c, r)` | Add or subtract a `RelCalCoords` |
 | `diffCalCoords(a, b)` | `a - b`, as a `RelCalCoords` |
+| `diffUncertainCalCoords(a, b, uncertainty1, uncertainty2)` | The same with uncertainties in seconds |
 | `offsetCalCoords(c, offset)` | Add a `UTCOffset` |
 | `checkDateCoordsElements(...)`, `checkTimeCoordsElements(...)`, `checkCalCoordsElements(...)` | The error code the fields would give |
 | `adjustCalCoords(c, precision)` | Cut to a precision |
@@ -3001,6 +3019,7 @@ The 20 [comparisons](#8-comparisons) are used like `a.canEqual(b)`:
 | `x.str()`, `u.str(calendar)` | Text. A `UTCDatetime` can be shown on any calendar. |
 | `x.native()` | The C structure, to save or to pass to the C library. To create a value from one, pass it to the constructor. |
 | `ByMidpoint()` | Compares two instants or uncertain numbers by midpoint, to sort |
+| `calendarDifference(a, b)` | `a - b` [on the calendar](#the-time-between-two-dates-on-the-calendar), as a `RelCalCoords`. Either can be a `UTCDatetime` or a `LocalDatetime`. |
 | `timeZones(olderNames)` | The names of the time zones |
 | `e.code()` | The [error code](#appendix-g-error-codes) of a `DatetimeError`. The names are in `ErrorCode`. |
 | `SkippedTimeError`, `RepeatedTimeError`, `DateRangeError` | Kinds of `DatetimeError` |
@@ -3135,6 +3154,7 @@ The 20 [comparisons](#8-comparisons) are used like `a.CanEqual(b)`:
 | `x.ToBytes()`, `LocalDatetime.FromBytes(bytes)` | Save and load. Every type has these except `UncertainDouble`, `UTCOffset` and `LocalCalCoordsDT`. |
 | `x.Equals(y)`, `x.GetHashCode()` | The same meaning as `==` |
 | `x.CompareTo(y)` | Compares by midpoint, for `Sort` and `OrderBy` |
+| `a.CalendarDifference(b)` | `a - b` [on the calendar](#the-time-between-two-dates-on-the-calendar), as a `RelCalCoords`. Either can be a `UTCDatetime` or a `LocalDatetime`. |
 | `TimeZones.Names(olderNames)` | The names of the time zones |
 | `e.Code` | The [error code](#appendix-g-error-codes) of a `DatetimeException`, as an `ErrorCode` |
 | `SkippedTimeException`, `RepeatedTimeException`, `DateRangeException` | Kinds of `DatetimeException` |
@@ -3182,6 +3202,7 @@ TAIRelTicks([gs=0, s=0, ns=0, as=0, isneg=false])
 | Function | Purpose |
 |---|---|
 | `translate(x; [tz, f])` | Change the zone or frame of a `LocalDatetime` or `LocalCalCoordsDT`. What you leave out is unchanged. |
+| `calendarDifference(a, b)` | `a - b` [on the calendar](#the-time-between-two-dates-on-the-calendar), as a `RelCalCoords`. Both must be the same type. |
 | `translateToUniversal(x)` | Change a `LocalCalCoordsDT` to universal time |
 | `timeZoneName(x)` | The zone of a `LocalDatetime` |
 | `adjust(x)` | Update a saved `UTCDatetime` or `LocalDatetime` |
@@ -3343,6 +3364,7 @@ The 20 [comparisons](#8-comparisons) are used like `a.can_equal(b)`:
 | `str(x)`, `u.format(calendar)` | Text. A `UTCDatetime` can be shown on any calendar. |
 | `x.to_bytes()`, `LocalDatetime.from_bytes(data)` | Save and load. `pickle` works too. |
 | `x.sort_key` | Sorts by midpoint: `sorted(times, key=lambda t: t.sort_key)` |
+| `a.calendar_difference(b)` | `a - b` [on the calendar](#the-time-between-two-dates-on-the-calendar), as a `RelCalCoords`. Either can be a `UTCDatetime` or a `LocalDatetime`. |
 | `time_zones(older_names=False)` | The names of the time zones |
 | `error.code` | The [error code](#appendix-g-error-codes) of a `DatetimeError`, as an `ErrorCode` |
 | `SkippedTimeError`, `RepeatedTimeError`, `DateRangeError` | Kinds of `DatetimeError` |
@@ -3369,6 +3391,7 @@ They have most of the members above, with the same names, arguments and operator
 | `UTCDatetimeArray.from_values(values)` | Create from a list of single values |
 | `a.to_strings()` | The text of each value |
 | `a.argsort()` | The positions that sort by midpoint |
+| `a.calendar_difference(b)` | A `RelCalCoordsArray`. `b` can be an array or one value. |
 | `a.shape`, `a.size`, `a.reshape(shape)`, `len(a)`, `a[i]` | As in NumPy |
 | `a.data`, `UTCDatetimeArray.from_data(data)` | The C structures, to save or join |
 | `error.positions` | Which elements are not valid, counting from 0 through the whole array |
@@ -3477,6 +3500,8 @@ Every function works on vectors. In place of `...`, name any of the arguments in
 ### Operators and comparisons
 
 The operators are `+`, `-`, `*`, `/`, `==`, `!=`, `<`, `<=`, `>` and `>=`: see [Arithmetic](#7-arithmetic) and [What == means](#what--means).
+
+`calendar_difference(a, b)` is `a - b` [on the calendar](#the-time-between-two-dates-on-the-calendar), as a `rel_cal_coords`.
 
 The 20 [comparisons](#8-comparisons) are used like `can_equal(a, b)`:
 

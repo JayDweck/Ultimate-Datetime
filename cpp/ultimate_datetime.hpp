@@ -141,6 +141,8 @@ CalCoords convertCalToCalendar(CalCoords, std::uint32_t);
 CalCoords addRelCalToCalCoords(CalCoords, RelCalCoords);
 CalCoords subtractRelCalFromCalCoords(CalCoords, RelCalCoords);
 RelCalCoords diffCalCoords(CalCoords, CalCoords);
+RelCalCoords calendarDifferenceUTCDatetimes(UTCDatetime, UTCDatetime);
+RelCalCoords calendarDifferenceLocalDatetimes(LocalDatetime, LocalDatetime);
 UncertainDouble createUncertainDouble(double, double, double);
 const char * asStringUncertainDouble(UncertainDouble);
 UncertainDouble negateUncertainDouble(UncertainDouble);
@@ -947,6 +949,18 @@ inline TAIRelDatetime operator-(const LocalDatetime & a, const LocalDatetime & b
 {
 	return TAIRelDatetime(c::diffLocalDatetimes(a.native(), b.native()));
 }
+// The same as a period on the calendar, such as 1 year, 2 months and 5 days.  The uncertainties are added.  With local times,
+//	both are on the clock and the calendar of the second.
+inline RelCalCoords calendarDifference(const UTCDatetime & a, const UTCDatetime & b)
+{
+	return RelCalCoords(c::calendarDifferenceUTCDatetimes(a.native(), b.native()));
+}
+inline RelCalCoords calendarDifference(const LocalDatetime & a, const LocalDatetime & b)
+{
+	return RelCalCoords(c::calendarDifferenceLocalDatetimes(a.native(), b.native()));
+}
+inline RelCalCoords calendarDifference(const LocalDatetime & a, const UTCDatetime & b) { return calendarDifference(a, b.toZone("Etc/UTC")); }
+inline RelCalCoords calendarDifference(const UTCDatetime & a, const LocalDatetime & b) { return calendarDifference(a.toZone("Etc/UTC"), b); }
 inline TAIRelDatetime operator-(const LocalDatetime & a, const UTCDatetime & b) { return a - b.toZone("Etc/UTC"); }
 inline TAIRelDatetime operator-(const UTCDatetime & a, const LocalDatetime & b) { return a.toZone("Etc/UTC") - b; }
 #define ULTIMATE_DATETIME_X(name) inline bool UTCDatetime::name(const LocalDatetime & other) const { return toZone("Etc/UTC").name(other); }

@@ -40,6 +40,9 @@ text(utc_datetime(2019, 7, 23, precision = "day"), "23-Jul-2019 UTC")
 whole_day <- utc_datetime(2019, 7, 23, precision = "day")
 check(identical(can_equal(whole_day, utc_datetime(2019, 7, 22:23, 15)), c(FALSE, TRUE)))
 text(whole_day + tai_rel_datetime(hours = c(1, 24)), c("23-Jul-2019 13h \u00b1 12 hours UTC", "24-Jul-2019 UTC"))
+text(calendar_difference(utc_datetime(2020, 3, 15, precision = "day", uncertainty = 2), utc_datetime(2019, 1, 10, precision = "day", uncertainty = 1)),
+     "1 year 2 months 5 days \u00b1 3 days")
+text(calendar_difference(local_datetime(2024, 3, 10, 12, zone = "America/New_York"), utc_datetime(2024, 3, 9, 17)), "23h")
 # A day with 23 hours
 spring <- local_datetime(2024, 3, 10, zone = "America/New_York", precision = "day")
 midnight <- utc_datetime(2024, 3, 11, 4)

@@ -155,6 +155,8 @@ namespace UltimateDatetime
         [DllImport(Udt, CallingConvention = C)] internal static extern CCal addRelCalToCalCoords(CCal a, CRelCal b);
         [DllImport(Udt, CallingConvention = C)] internal static extern CCal subtractRelCalFromCalCoords(CCal a, CRelCal b);
         [DllImport(Udt, CallingConvention = C)] internal static extern CRelCal diffCalCoords(CCal a, CCal b);
+        [DllImport(Udt, CallingConvention = C)] internal static extern CRelCal calendarDifferenceUTCDatetimes(CUtc a, CUtc b);
+        [DllImport(Loc, CallingConvention = C)] internal static extern CRelCal calendarDifferenceLocalDatetimes(CLocal a, CLocal b);
         [DllImport(Udt, CallingConvention = C)] internal static extern CUncertain createUncertainDouble(double value, double precision, double uncertainty);
         [DllImport(Udt, CallingConvention = C)] internal static extern IntPtr asStringUncertainDouble(CUncertain value);
         [DllImport(Udt, CallingConvention = C)] internal static extern CUncertain negateUncertainDouble(CUncertain a);

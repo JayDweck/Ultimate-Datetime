@@ -11161,6 +11161,44 @@ RelCalCoords diffCalCoords(CalCoords cc1, CalCoords cc2)
 		(uint8_t)isNegative, 99, 0, LDOM);
 }
 
+RelCalCoords diffUncertainCalCoords(CalCoords cc1, CalCoords cc2, double uncertainty1, double uncertainty2)
+{
+	// Subtract CalCoords with uncertainties in seconds, which are 0 if they are exact
+	RelCalCoords rcc = diffCalCoords(cc1, cc2);
+	PrecisionUncertainty pu;
+	if (rcc.rccInit != 0 || uncertainty1 + uncertainty2 == 0.) return rcc;
+	pu = precisionFromSecondsUncertainty(uncertainty1 + uncertainty2, 0);
+	rcc.precision = pu.precision;
+	rcc.uncertainty = pu.uncertainty;
+	return rcc;
+}
+
+RelCalCoords calendarDifferenceUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
+{
+	// Subtract UTCDatetimes on the calendar, as diffCalCoords does, but with their uncertainties.  E.g., March 15th, 2020
+	//	+/- 2 days - January 10th, 2019 +/- 1 day is 1 year 2 months 5 days +/- 3 days.
+	//	Two whole units of the same size, such as days, are subtracted from start to start.  If only one is a whole unit, or
+	//	they have different sizes, their midpoints are subtracted.
+	UncertainTime t1 = uncertainTimeOfUTCDatetime(u1), t2 = uncertainTimeOfUTCDatetime(u2);
+	int isWhole1 = isWholeUnit(u1.precision, u1.uncertainty), isWhole2 = isWholeUnit(u2.precision, u2.uncertainty);
+	double uncertainty1, uncertainty2;
+	if (u1.taiInit != 0 || u2.taiInit != 0)
+	{
+		RelCalCoords rcc = { 0 };
+		rcc.rccInit = RelTimeGtMax;
+		rcc.precision = 99;
+		return rcc;
+	}
+	uncertainty1 = (isWhole1 ? halfLengthInSeconds(t1) : secondsUncertainty(u1.uncertainty, u1.precision, 0));
+	uncertainty2 = (isWhole2 ? halfLengthInSeconds(t2) : secondsUncertainty(u2.uncertainty, u2.precision, 0));
+	if (!isWhole1 || !isWhole2 || u1.precision != u2.precision)
+	{
+		if (isWhole1) u1 = deriveUTCDatetime(t1.midpoint, 99, 0, 1);
+		if (isWhole2) u2 = deriveUTCDatetime(t2.midpoint, 99, 0, 1);
+	}
+	return diffUncertainCalCoords(calCoordsOfUTCDatetime(u1), calCoordsOfUTCDatetime(u2), uncertainty1, uncertainty2);
+}
+
 UTCDatetime addRelCalToUTCDatetime(UTCDatetime utc, RelCalCoords rcc, uint8_t futureAdjust)
 {
 	// Add a RelCalCoords to a UTCDatetime

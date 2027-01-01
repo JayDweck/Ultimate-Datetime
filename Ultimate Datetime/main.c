@@ -483,6 +483,14 @@ static void regressionChecks(FILE *ofp)
 		reportCheck(ofp, sum.month == 8 && sum.dayOfMonth == 23 && sum.precision == 3 && sum.uncertainty == 0, "A whole day + 1 month is a whole day");
 		reportCheck(ofp, strcmp(asStringTAIRelDatetime(diffUTCDatetimes(createUTCDatetime(0, 2019, 7, 25, 0, 0, 0, 0, 0, 3, 0, 0, 1), day),
 			stringResult), "2d +/- 1 day TAI") == 0, "The difference of two whole days");
+		asStringRelCalCoords(calendarDifferenceUTCDatetimes(createUTCDatetime(0, 2020, 3, 15, 0, 0, 0, 0, 0, 3, 2, 0, 1),
+			createUTCDatetime(0, 2019, 1, 10, 0, 0, 0, 0, 0, 3, 1, 0, 1)), stringResult);
+		reportCheck(ofp, strcmp(stringResult, "1 year 2 months 5 days +/- 3 days") == 0, "The calendar difference of uncertain times");
+		asStringRelCalCoords(calendarDifferenceUTCDatetimes(createUTCDatetime(0, 2020, 3, 15, 0, 0, 0, 0, 0, 3, 0, 0, 1), day), stringResult);
+		reportCheck(ofp, strcmp(stringResult, "7 months 21 days +/- 1 day") == 0, "The calendar difference of whole days");
+		asStringRelCalCoords(calendarDifferenceLocalDatetimes(createLocalDatetime(0, 2024, 3, 10, 12, 0, 0, 0, 0, 99, 0, 0, "America/New_York", 2, 0, 1),
+			createLocalDatetime(0, 2024, 3, 9, 12, 0, 0, 0, 0, 99, 0, 0, "America/New_York", 2, 0, 1)), stringResult);
+		reportCheck(ofp, strcmp(stringResult, "1 day") == 0, "The calendar difference when the clocks change");
 		sum = createUTCDatetime(0, 2019, 7, 23, 0, 0, 0, 0, 0, 3, -12, 0, 1);
 		reportCheck(ofp, sum.uncertainty == -12 && canEqualUTCDatetimes(sum, AT(22, 15)) && !canEqualUTCDatetimes(sum, AT(23, 15)),
 			"July 23rd +/- 12 hours is from noon to noon");

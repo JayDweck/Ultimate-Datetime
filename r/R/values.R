@@ -594,6 +594,15 @@ Math.ultimate_datetime <- function(x, ...) {
 }
 as.double.uncertain <- function(x, ...) x$value
 
+# x - y as a period on the calendar, such as 1 year, 2 months and 5 days.  The uncertainties are added.  With local times, both
+# are on the clock and the calendar of y.
+calendar_difference <- function(x, y) {
+  needs(x, instants)
+  needs(y, instants)
+  if (inherits(x, "utc_datetime") && inherits(y, "utc_datetime")) return(checked(.Call(C_utcCalendarDifference, x, y), "rel_cal_coords"))
+  checked(.Call(C_localCalendarDifference, as_local(x), as_local(y)), "rel_cal_coords")
+}
+
 # The comparisons that consider uncertainty -----------------------------------------------------------------------
 
 # A local time must not be converted to UTC to compare it.  E.g., a whole day with 23 hours would become 24 hours.  Instead,

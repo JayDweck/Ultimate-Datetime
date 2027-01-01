@@ -63,6 +63,26 @@ class TestUTCDatetime(unittest.TestCase):
         midnight = UTCDatetime(2024, 3, 11, 4)
         self.assertEqual((spring.can_equal(midnight), midnight.can_equal(spring), spring < midnight, midnight > spring), (False, False, True, True))
 
+    def test_calendar_difference(self):
+        a = UTCDatetime(2020, 3, 15, precision=Precision.DAY, uncertainty=2)
+        b = UTCDatetime(2019, 1, 10, precision=Precision.DAY, uncertainty=1)
+        self.assertEqual(str(a.calendar_difference(b)), "1 year 2 months 5 days ± 3 days")
+        self.assertEqual(str(b.calendar_difference(a)), "-1 year 2 months 5 days ± 3 days")
+        day = UTCDatetime(2019, 7, 23, precision=Precision.DAY)
+        self.assertEqual(str(UTCDatetime(2019, 7, 25, precision=Precision.DAY).calendar_difference(day)), "2 days ± 1 day")
+        self.assertEqual(str(UTCDatetime(2019, 7, 25).calendar_difference(day)), "1 day 12h ± 12 hours")
+        r = random.Random(4)
+        for _ in range(2000):
+            zone, other = r.choice([NEW_YORK, "Europe/London", "Asia/Tokyo"]), r.choice([NEW_YORK, "Asia/Kolkata"])
+            x, y = (UTCDatetime(r.randint(1800, 2100), r.randint(1, 12), r.randint(1, 28), r.randint(0, 23), r.randint(0, 59)) for _ in range(2))
+            self.assertEqual(y + x.calendar_difference(y), x)
+            self.assertEqual(x.calendar_difference(y), x.cal_coords - y.cal_coords)
+            x, y = x.to_zone(other), y.to_zone(zone)
+            difference = x.calendar_difference(y)
+            self.assertEqual(difference, x.to_zone(zone).cal_coords - y.cal_coords)
+        with self.assertRaises(TypeError):
+            day.calendar_difference(1)
+
     def test_precision(self):
         self.assertEqual(str(UTCDatetime(2019, 7, 23, precision=Precision.DAY)), "23-Jul-2019 UTC")
         self.assertEqual(str(UTCDatetime(2019, precision=-15)),

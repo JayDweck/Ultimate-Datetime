@@ -236,6 +236,8 @@ BINARY(lccMinusRelCal, LocalCalCoordsDT, RelCalCoords, LocalCalCoordsDT, subtrac
 BINARY(calPlusRelCal, CalCoords, RelCalCoords, CalCoords, addRelCalToCalCoords(a, b), value.ccInit)
 BINARY(calMinusRelCal, CalCoords, RelCalCoords, CalCoords, subtractRelCalFromCalCoords(a, b), value.ccInit)
 BINARY(calMinusCal, CalCoords, CalCoords, RelCalCoords, diffCalCoords(a, b), value.rccInit)
+BINARY(utcCalendarDifference, UTCDatetime, UTCDatetime, RelCalCoords, calendarDifferenceUTCDatetimes(a, b), value.rccInit)
+BINARY(localCalendarDifference, LocalDatetime, LocalDatetime, RelCalCoords, calendarDifferenceLocalDatetimes(a, b), value.rccInit)
 BINARY(calPlusOffset, CalCoords, UTCOffset, CalCoords, offsetCalCoords(a, b), value.ccInit)
 BINARY(offsetPlusOffset, UTCOffset, UTCOffset, UTCOffset, addUTCOffsets(a, b), value.uOffInit)
 BINARY(offsetMinusOffset, UTCOffset, UTCOffset, UTCOffset, subtractUTCOffsets(a, b), value.uOffInit)
@@ -403,7 +405,7 @@ static const R_CallMethodDef entries[] = {
 	ENTRY(lccToCal, 2), ENTRY(utcToCal, 2), ENTRY(calToUtc, 2), ENTRY(calToDate, 2), ENTRY(calToCalendar, 2), ENTRY(dateToCalendar, 2),
 	ENTRY(relNegate, 2), ENTRY(relCalNegate, 2), ENTRY(offsetNegate, 2), ENTRY(uncertainNegate, 2),
 	ENTRY(utcToZone, 3), ENTRY(localToZone, 3), ENTRY(lccToZone, 3), ENTRY(calToLcc, 3),
-	ENTRY(utcMinusUtc, 2), ENTRY(localMinusLocal, 2), ENTRY(utcPlusRel, 2), ENTRY(utcMinusRel, 2), ENTRY(utcPlusRelCal, 2), ENTRY(utcMinusRelCal, 2),
+	ENTRY(utcMinusUtc, 2), ENTRY(localMinusLocal, 2), ENTRY(utcCalendarDifference, 2), ENTRY(localCalendarDifference, 2), ENTRY(utcPlusRel, 2), ENTRY(utcMinusRel, 2), ENTRY(utcPlusRelCal, 2), ENTRY(utcMinusRelCal, 2),
 	ENTRY(localPlusRel, 2), ENTRY(localMinusRel, 2), ENTRY(localPlusRelCal, 2), ENTRY(localMinusRelCal, 2),
 	ENTRY(lccMinusLcc, 2), ENTRY(lccPlusRel, 2), ENTRY(lccMinusRel, 2), ENTRY(lccPlusRelCal, 2), ENTRY(lccMinusRelCal, 2),
 	ENTRY(calPlusRelCal, 2), ENTRY(calMinusRelCal, 2), ENTRY(calMinusCal, 2), ENTRY(calPlusOffset, 2), ENTRY(offsetPlusOffset, 2),

@@ -943,6 +943,7 @@ DLLExport UncertainTime uncertainTimeOfLocalDatetime(LocalDatetime ldt);
 DLLExport TickRange rangeOfLocalDatetime(LocalDatetime ldt);
 DLLExport TAITicks midpointOfLocalDatetime(LocalDatetime ldt);
 DLLExport TAIRelDatetime diffLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+DLLExport RelCalCoords calendarDifferenceLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
 
 // Add TAIRelDatetime to LocalDatetime
 DLLExport LocalDatetime addRelToLocalDatetime(LocalDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust);
