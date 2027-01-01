@@ -508,7 +508,7 @@ Here 300 + 30 seconds is 5.5 minutes, which rounds to 6. Uncertainties are **add
 - **Up to a year, it cuts off and does not round.** 10:32:45 with a precision of minutes is 10:32, because the value names a minute.
 - **Tens of years and more are rounded** to the nearest. BCE years are rounded as they are displayed, so 5 BCE becomes 10 BCE, although it is stored as -4.
 
-The difference is deliberate. A minute, a day or a year is the name of a period, so 10:32:45 belongs to 10:32. A longer time is an approximation, such as about 2020 or 4.54 billion years ago, so the nearest is best. [Whole units](#whole-units) follow the same division.
+The difference is deliberate. A minute, a day or a year is the name of a period, so 10:32:45 belongs to 10:32. A longer time generally denotes an approximate point in time, such as about 2020 or 4.54 billion years ago, as opposed to specifying a period of time. So it is rounded to the nearest. [Whole units](#whole-units) follow the same division.
 
 Two cases need care. In the year of the Big Bang, the start of the month or year does not exist, so the next one is used. And for a `LocalDatetime`, the day must start at local midnight, or at the first moment that exists if the clocks skip midnight. So `createLocalDatetimeFromLocalCalCoordsDT` rounds the local time first, then gives the library a precision of 99 when it finds the ticks. Otherwise midnight in New York would be rounded again, to midnight UTC.
 
