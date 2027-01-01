@@ -1,9 +1,12 @@
-# Build and test on Windows, Linux and macOS after every push, and for pull requests from forks
+# Build and test on Windows, Linux and macOS after every push, and for pull requests from forks, unless only documents changed.
+# A tag always runs the tests.
 name: Test
 
 on:
   push:
+    paths-ignore: ['**.md', 'Documents/**']
   pull_request:
+    paths-ignore: ['**.md', 'Documents/**']
   workflow_dispatch:
 
 permissions:

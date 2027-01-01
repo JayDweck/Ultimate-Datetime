@@ -3,7 +3,7 @@ name: PostgreSQL
 
 on:
   push:
-    paths: ['postgres/**', 'UltimateDatetimeDLL/**', 'LocalDatetimeDLL/**', 'MANUAL.md', '.github/workflows/postgres.yml']
+    paths: ['postgres/**', 'UltimateDatetimeDLL/**', 'LocalDatetimeDLL/**', '.github/workflows/postgres.yml', '!**.md']
   workflow_dispatch:
 
 permissions:
