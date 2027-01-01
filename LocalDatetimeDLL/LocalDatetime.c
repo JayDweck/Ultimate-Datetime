@@ -4476,13 +4476,27 @@ static LocalCalCoordsDT createFirstLocalCalCoordsDT(CalCoords cc, LocalCalCoords
 	return first;
 }
 
+static LocalCalCoordsDT findFirstLocalCalCoordsDT(CalCoords cc, LocalCalCoordsDT lcc, int high)
+{
+	// Find the first second that exists after a time that does not, up to a number of seconds after midnight
+	int low = cc.time.hour * 3600 + cc.time.minute * 60 + cc.time.second, mid;
+	LocalCalCoordsDT last = createFirstLocalCalCoordsDT(setSecondOfDay(cc, high), lcc);
+	if (last.lccInit != 0) return last;
+	while (high - low > 1)
+	{
+		mid = (low + high) / 2;
+		if (createFirstLocalCalCoordsDT(setSecondOfDay(cc, mid), lcc).lccInit == 0) high = mid;
+		else low = mid;
+	}
+	return createFirstLocalCalCoordsDT(setSecondOfDay(cc, high), lcc);
+}
+
 static LocalCalCoordsDT adjustLocalCalCoordsDT(LocalCalCoordsDT lcc, int8_t precision)
 {
 	// Adjust a LocalCalCoordsDT to be consistent with a precision, e.g., to midnight for a precision of days.
 	//	The time zone fields are recomputed, as they can be different at the adjusted time.
 	LocalCalCoordsDT adj = { 0 };
 	CalCoords cc = adjustCalCoords(lcc.cc, precision);
-	int low, high, mid;
 
 	if (compareCalCoords(cc, lcc.cc) == -1) return lcc;
 	if (isSkippedCalCoords(cc))
@@ -4503,17 +4517,9 @@ static LocalCalCoordsDT adjustLocalCalCoordsDT(LocalCalCoordsDT lcc, int8_t prec
 	if (adj.lccInit != InvalidDatetime) return adj;
 	// The adjusted time might not exist, e.g., where clocks go forward at midnight.
 	//	Search for the first second that exists, up to the original time or the end of the day.
-	low = cc.time.hour * 3600 + cc.time.minute * 60 + cc.time.second; // Does not exist
-	high = (compareDateCoords(cc.date, lcc.cc.date) == -1 ?
+	adj = findFirstLocalCalCoordsDT(cc, lcc, compareDateCoords(cc.date, lcc.cc.date) == -1 ?
 		lcc.cc.time.hour * 3600 + lcc.cc.time.minute * 60 + min(lcc.cc.time.second, 59) : 86399);
-	if (createFirstLocalCalCoordsDT(setSecondOfDay(cc, high), lcc).lccInit != 0) return lcc;
-	while (high - low > 1)
-	{
-		mid = (low + high) / 2;
-		if (createFirstLocalCalCoordsDT(setSecondOfDay(cc, mid), lcc).lccInit == 0) high = mid;
-		else low = mid;
-	}
-	return createFirstLocalCalCoordsDT(setSecondOfDay(cc, high), lcc);
+	return (adj.lccInit != 0 ? lcc : adj);
 }
 
 static LocalDatetime packLocalDatetime(LocalCalCoordsDT lcc, UTCDatetime utc, int8_t precision, int8_t uncertainty)
@@ -4579,8 +4585,8 @@ LocalDatetime createLocalDatetimeFromLocalCalCoordsDT(LocalCalCoordsDT lcc, int8
 	//
 	utc = createUTCDatetimeFromLocalCalCoordsDT(lcc, 99, 0);
 	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
-	//	 An uncertainty of 0 with a precision means half of a unit, as for a UTCDatetime
-	return packLocalDatetime(lcc, utc, precision, adjustZeroUncertainty(uncertainty, precision, 0));
+	//	 An uncertainty of 0 with a precision means the whole unit, as for a UTCDatetime
+	return packLocalDatetime(lcc, utc, precision, defaultUncertainty(uncertainty, precision));
 }
 
 LocalDatetime createLocalDatetime(int8_t gigayear, int32_t year, uint8_t month, uint8_t dayOfMonth,
@@ -4727,8 +4733,7 @@ LocalDatetime adjustLocalDatetime(LocalDatetime ldt)
 
 	if (ldt.ldtInit != 0) return ldt;
 	if (timezone[0] == '\0') return invalidLocalDatetime(InvalidTimeZone);
-	// Earlier versions could save an uncertainty of 0 with a precision, which means half of a unit
-	ldt.uncertainty = adjustZeroUncertainty(ldt.uncertainty, ldt.precision, 0);
+	ldt.uncertainty = defaultUncertainty(ldt.uncertainty, ldt.precision);
 	// Compute the local time from the ticks
 	adj = createLocalDatetimeFromUTCDatetime(createUTCDatetimeFromLocalDatetime(ldt), timezone, frame,
 		ldt.calendar, futureAdjust);
@@ -4766,99 +4771,257 @@ static UTCDatetime comparableUTCDatetime(LocalDatetime ldt)
 	utc.tai = ldt.tai;
 	utc.second = ((ldt.tzFields & beforeJumpMask) != 0 ? 59 : 0); // Identifies the side of a backward jump
 	utc.precision = ldt.precision;
-	utc.uncertainty = adjustZeroUncertainty(ldt.uncertainty, ldt.precision, 0); // Could be 0 if saved by an earlier version
+	utc.uncertainty = ldt.uncertainty;
 	utc.taiInit = ldt.ldtInit;
 	return utc;
 }
 
+static TAITicks endFromLocalCalCoords(CalCoords cc, LocalCalCoordsDT lcc)
+{
+	// Convert a local time at the end of a unit to ticks.  If the clocks skipped it, use the first time that exists.
+	LocalCalCoordsDT end = createFirstLocalCalCoordsDT(cc, lcc);
+	UTCDatetime utc;
+	if (end.lccInit == InvalidDatetime) end = findFirstLocalCalCoordsDT(cc, lcc, 86399);
+	utc = createUTCDatetimeFromLocalCalCoordsDT(end, 99, 0);
+	return (cc.ccInit != 0 || utc.taiInit != 0 ? EndOfTimePlus : utc.tai);
+}
+
+static int isStartOfLocalUnit(LocalCalCoordsDT lcc, TAITicks tai, int8_t precision)
+{
+	// Determine whether a local time is the start of a unit, allowing for clocks that skip midnight
+	UTCDatetime utc = createUTCDatetimeFromLocalCalCoordsDT(adjustLocalCalCoordsDT(lcc, precision), 99, 0);
+	return lcc.lccInit == 0 && utc.taiInit == 0 && isEqualTicks(utc.tai, tai);
+}
+
+static CalCoords nextLocalUnit(LocalCalCoordsDT lcc, LocalDatetime ldt)
+{
+	// Return the local time at the start of the next day, month or year, or one later if ldt is not at the start
+	CalCoords cc = lcc.cc, first;
+	if (isStartOfLocalUnit(lcc, ldt.tai, ldt.precision))
+	{
+		// If the clocks skipped midnight, the day began later, but the next one begins at midnight
+		first = adjustCalCoords(cc, ldt.precision);
+		if (isSkippedCalCoords(first)) cc = setSecondOfDay(cc, 0);
+		else cc = first;
+		cc.time.nanosecond = cc.time.attosecond = 0;
+	}
+	return nextUnit(cc, ldt.precision);
+}
+
+static TAITicks endOfLocalUnit(LocalDatetime ldt)
+{
+	// Return the first instant after a LocalDatetime that is a whole unit.  A day is from midnight to midnight, so it has 23 or
+	//	25 hours when the clocks change.
+	UTCDatetime utc = createUTCDatetimeFromLocalDatetime(ldt);
+	LocalCalCoordsDT lcc;
+	TAITicks end, next;
+	if (ldt.precision <= 2)
+	{
+		// The clocks can repeat or skip part of an hour, so find the end in universal time
+		end = endOfUnit(utc);
+		if (ldt.precision < 2) return end;
+		// Unless the next hour began early, e.g., on Lord Howe Island, where half an hour is skipped
+		lcc = createLocalCalCoordsDTFromLocalDatetime(ldt);
+		if (lcc.cc.time.minute == 0) return end;
+		next = endFromLocalCalCoords(nextUnit(adjustCalCoords(lcc.cc, 2), 2), lcc);
+		return (isGreaterTicks(next, ldt.tai) && isLessTicks(next, end) &&
+			isEqualTicks(createUTCDatetimeFromLocalCalCoordsDT(adjustLocalCalCoordsDT(lcc, 2), 99, 0).tai, ldt.tai) ? next : end);
+	}
+	lcc = createLocalCalCoordsDTFromLocalDatetime(ldt);
+	return endFromLocalCalCoords(nextLocalUnit(lcc, ldt), lcc);
+}
+
+static UncertainTime uncertainTimeOfLocalDatetime(LocalDatetime ldt)
+{
+	return createUncertainTime(comparableUTCDatetime(ldt),
+		ldt.ldtInit == 0 && isWholeUnit(ldt.precision, ldt.uncertainty) ? endOfLocalUnit(ldt) : ldt.tai);
+}
+
+TickRange rangeOfLocalDatetime(LocalDatetime ldt)
+{
+	// Return the earliest and latest times that a LocalDatetime can be
+	return uncertainTimeOfLocalDatetime(ldt).range;
+}
+
+TAITicks midpointOfLocalDatetime(LocalDatetime ldt)
+{
+	return uncertainTimeOfLocalDatetime(ldt).midpoint;
+}
+
+static int bothValidLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return u1.ldtInit == 0 && u2.ldtInit == 0;
+}
+
 // LocalDatetime comparison functions
 //	These compare instants in time, so the time zones, frames and calendars can be different.
-//	See the UTCDatetime functions for the definitions.
+//	The symbols are the operators in Julia.
+
+// ==
 int mustEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return mustEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), MustEqual);
 }
+
+// !=
 int mayNotEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return mayNotEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return !compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), MustEqual);
 }
+
+// =='
 int isEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return isEqualMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), EqualMidpoint);
 }
+
+// !='
 int isNotEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return isNotEqualMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return !compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), EqualMidpoint);
 }
+
+// =="
 int canEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return canEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), CanEqual);
 }
+
+// !="
 int cannotEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return cannotEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return !compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), CanEqual);
 }
+
+// =="'
 int isEqualRangeLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return isEqualRangeUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), EqualRange);
 }
+
+// !="'
 int isNotEqualRangeLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return isNotEqualRangeUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return !compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), EqualRange);
 }
+
+// >
 int mustBeGreaterLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return mustBeGreaterUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), MustBeGreater);
 }
+
+// <="
 int mayBeLessOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return mayBeLessOrEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return bothValidLocalDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), MustBeGreater);
 }
+
+// >'
 int isGreaterMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return isGreaterMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), GreaterMidpoint);
 }
+
+// <='
 int isLessOrEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return isLessOrEqualMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return bothValidLocalDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), GreaterMidpoint);
 }
+
+// >"
 int canBeGreaterLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return canBeGreaterUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), CanBeGreater);
 }
+
+// <=
 int mustBeLessOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return mustBeLessOrEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return bothValidLocalDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), CanBeGreater);
 }
+
+// <
 int mustBeLessLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return mustBeLessUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u2), uncertainTimeOfLocalDatetime(u1), MustBeGreater);
 }
+
+// >="
 int mayBeGreaterOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return mayBeGreaterOrEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return bothValidLocalDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfLocalDatetime(u2), uncertainTimeOfLocalDatetime(u1), MustBeGreater);
 }
+
+// <'
 int isLessMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return isLessMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u2), uncertainTimeOfLocalDatetime(u1), GreaterMidpoint);
 }
+
+// >='
 int isGreaterOrEqualMidpointLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return isGreaterOrEqualMidpointUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return bothValidLocalDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfLocalDatetime(u2), uncertainTimeOfLocalDatetime(u1), GreaterMidpoint);
 }
+
+// <"
 int canBeLessLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return canBeLessUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return compareUncertainTimes(uncertainTimeOfLocalDatetime(u2), uncertainTimeOfLocalDatetime(u1), CanBeGreater);
 }
+
+// >=
 int mustBeGreaterOrEqualLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
-	return mustBeGreaterOrEqualUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	return bothValidLocalDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfLocalDatetime(u2), uncertainTimeOfLocalDatetime(u1), CanBeGreater);
 }
 
 TAIRelDatetime diffLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
 {
 	// Subtract LocalDatetimes and return a TAIRelDatetime
-	return diffUTCDatetimes(comparableUTCDatetime(u1), comparableUTCDatetime(u2));
+	if (!bothValidLocalDatetimes(u1, u2)) return deriveTAIRelDatetime(MaxRelTimePlus, 99, 0);
+	return diffUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2), u1.precision, u1.uncertainty,
+		u2.precision, u2.uncertainty);
+}
+
+static LocalDatetime createLocalDatetimeFromTicks(TAITicks tai, int beforeJump, LocalDatetime ldt, uint8_t futureAdjust)
+{
+	// Create an exact LocalDatetime in the time zone, frame and calendar of another
+	return createLocalDatetimeFromUTCDatetime(deriveUTCDatetimeNearJump(tai, 99, 0, futureAdjust, beforeJump), getLDTTimeZoneName(ldt),
+		getFrame(ldt.tzFields), ldt.calendar, futureAdjust);
+}
+
+static LocalDatetime withUncertainty(LocalDatetime ldt, double seconds)
+{
+	PrecisionUncertainty pu = precisionFromSecondsUncertainty(seconds, 0);
+	if (ldt.ldtInit != 0) return ldt;
+	ldt.precision = pu.precision;
+	ldt.uncertainty = pu.uncertainty;
+	return ldt;
+}
+
+static LocalDatetime addRelTicksToWholeLocalUnit(LocalDatetime u1, TAIRelTicks relTicks, TAIRelDatetime re1, uint8_t futureAdjust)
+{
+	// As for a UTCDatetime, the sum is a whole unit if it is exactly one, and otherwise the midpoint with an uncertainty
+	UncertainTime t = uncertainTimeOfLocalDatetime(u1);
+	LocalDatetime sum;
+	int beforeJump = t.isBeforeJump;
+	TAITicks tai = addRelTicksAcrossJump(u1.tai, relTicks, &beforeJump);
+	if (re1.precision == 99)
+	{
+		sum = createLocalDatetimeFromTicks(tai, beforeJump, u1, futureAdjust);
+		if (sum.ldtInit != 0) return sum;
+		if (isStartOfLocalUnit(createLocalCalCoordsDTFromLocalDatetime(sum), sum.tai, u1.precision))
+		{
+			sum.precision = u1.precision;
+			if (isEqualTicks(endOfLocalUnit(sum), addRelTicksToTicks(endOfLocalUnit(u1), relTicks))) return sum;
+		}
+	}
+	beforeJump = t.isBeforeJump;
+	tai = addRelTicksAcrossJump(t.midpoint, relTicks, &beforeJump);
+	return withUncertainty(createLocalDatetimeFromTicks(tai, beforeJump, u1, futureAdjust),
+		halfLengthInSeconds(t) + secondsUncertainty(re1.uncertainty, re1.precision, 1));
 }
 
 static LocalDatetime createLocalDatetimeFromSum(LocalDatetime u1, TAIRelTicks relTicks, TAIRelDatetime re1, uint8_t futureAdjust)
@@ -4869,6 +5032,7 @@ static LocalDatetime createLocalDatetimeFromSum(LocalDatetime u1, TAIRelTicks re
 	int beforeJump = ((u1.tzFields & beforeJumpMask) != 0);
 	TAITicks tai = addRelTicksAcrossJump(u1.tai, relTicks, &beforeJump);
 	if (isSumBeforeCreation(u1.tai, relTicks)) return invalidLocalDatetime(NegativeTime);
+	if (isWholeUnit(u1.precision, u1.uncertainty)) return addRelTicksToWholeLocalUnit(u1, relTicks, re1, futureAdjust);
 	UTCDatetime utc = deriveUTCDatetimeNearJump(tai, 99, 0, futureAdjust, beforeJump);
 	PrecisionUncertainty pu = addPrecisionUncertainty(u1.precision, u1.uncertainty, 0,
 		re1.precision, re1.uncertainty, 1);
@@ -4933,6 +5097,19 @@ LocalDatetime addRelCalToLocalDatetime(LocalDatetime ldt, RelCalCoords rcc, uint
 	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
 	utc = createUTCDatetimeFromLocalCalCoordsDT(lcc, 99, 0);
 	if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
+	if (isWholeUnit(ldt.precision, ldt.uncertainty))
+	{
+		// As for a UTCDatetime
+		UncertainTime t;
+		LocalDatetime sum;
+		LocalCalCoordsDT start = createLocalCalCoordsDTFromLocalDatetime(ldt);
+		sum = packLocalDatetime(lcc, utc, ldt.precision, 0);
+		if (rcc.precision == 99 && isStartOfLocalUnit(lcc, utc.tai, ldt.precision)) return sum;
+		t = createUncertainTime(comparableUTCDatetime(sum), (ldt.precision > 2 ?
+			endFromLocalCalCoords(addRelCalToCalCoords(nextLocalUnit(start, ldt), rcc), lcc) : endOfLocalUnit(sum)));
+		return withUncertainty(createLocalDatetimeFromTicks(t.midpoint, 0, ldt, futureAdjust),
+			halfLengthInSeconds(t) + secondsUncertainty(rcc.uncertainty, rcc.precision, 0));
+	}
 	pu = addPrecisionUncertainty(ldt.precision, ldt.uncertainty, 0, rcc.precision, rcc.uncertainty, 2);
 	if (!isValidUncertainty(pu.uncertainty, pu.precision, 0)) return invalidLocalDatetime(InvalidPrecision);
 	return packLocalDatetime(lcc, utc, pu.precision, pu.uncertainty);

@@ -461,6 +461,35 @@ static void regressionChecks(FILE *ofp)
 		reportCheck(ofp, isEqualCalCoords(offsetCalCoords(night, earlier), evening), "Subtract an offset from the first Gregorian date of a calendar");
 	}
 
+	// A precision without an uncertainty is a whole unit.  E.g., July 23rd is from midnight to midnight.
+	{
+		UTCDatetime day = createUTCDatetime(0, 2019, 7, 23, 0, 0, 0, 0, 0, 3, 0, 0, 1), sum;
+		LocalDatetime spring = createLocalDatetime(0, 2024, 3, 10, 0, 0, 0, 0, 0, 3, 0, 0, "America/New_York", 2, 0, 1);
+		TickRange range = rangeOfUTCDatetime(day), springRange = rangeOfLocalDatetime(spring);
+		TAIRelDatetime hour = createTAIRelDatetime(0, 0, 1, 0, 0, 0, 0, 0, 99, 0), dayLength = createTAIRelDatetime(0, 1, 0, 0, 0, 0, 0, 0, 99, 0);
+		char stringResult[130];
+		#define AT(d, h) createUTCDatetime(0, 2019, 7, d, h, 0, 0, 0, 0, 99, 0, 0, 1)
+		reportCheck(ofp, !canEqualUTCDatetimes(day, AT(22, 15)) && canEqualUTCDatetimes(day, AT(23, 9)) && canEqualUTCDatetimes(day, AT(23, 15)) &&
+			!canEqualUTCDatetimes(day, AT(24, 0)), "July 23rd can equal any time on that day, and no other");
+		reportCheck(ofp, mustBeLessUTCDatetimes(day, createUTCDatetime(0, 2019, 7, 24, 0, 0, 0, 0, 0, 3, 0, 0, 1)) &&
+			isEqualRangeUTCDatetimes(day, day) && !mustEqualUTCDatetimes(day, day), "A whole day must be before the next one, and is not exact");
+		reportCheck(ofp, doubleSeconds(diffTicks(range.maximum, range.minimum)) == 86400. && day.uncertainty == 0, "The length of a whole day");
+		reportCheck(ofp, doubleSeconds(diffTicks(springRange.maximum, springRange.minimum)) == 82800., "A day when the clocks go forward has 23 hours");
+		sum = addRelToUTCDatetime(day, dayLength, 1);
+		reportCheck(ofp, sum.dayOfMonth == 24 && sum.precision == 3 && sum.uncertainty == 0, "A whole day + 24 hours is the next day");
+		sum = addRelToUTCDatetime(day, hour, 1);
+		reportCheck(ofp, sum.dayOfMonth == 23 && sum.hour == 13 && sum.precision == 2 && sum.uncertainty == 12, "A whole day + 1 hour is 13:00 +/- 12 hours");
+		sum = addRelCalToUTCDatetime(day, createRelCalCoords(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 99, 0, 0), 1);
+		reportCheck(ofp, sum.month == 8 && sum.dayOfMonth == 23 && sum.precision == 3 && sum.uncertainty == 0, "A whole day + 1 month is a whole day");
+		reportCheck(ofp, strcmp(asStringTAIRelDatetime(diffUTCDatetimes(createUTCDatetime(0, 2019, 7, 25, 0, 0, 0, 0, 0, 3, 0, 0, 1), day),
+			stringResult), "2d +/- 1 day TAI") == 0, "The difference of two whole days");
+		sum = createUTCDatetime(0, 2019, 7, 23, 0, 0, 0, 0, 0, 3, -12, 0, 1);
+		reportCheck(ofp, sum.uncertainty == -12 && canEqualUTCDatetimes(sum, AT(22, 15)) && !canEqualUTCDatetimes(sum, AT(23, 15)),
+			"July 23rd +/- 12 hours is from noon to noon");
+		reportCheck(ofp, createUTCDatetime(0, 2015, 1, 1, 0, 0, 0, 0, 0, 6, 0, 0, 1).uncertainty == -5, "A decade is approximate");
+		#undef AT
+	}
+
 	// Multiply 32 bit integers
 	{
 		static const uint32_t factors[] = { 0, 1, 3, 65535, 65536, 100000, 1000000000, 2147483648u, 4294967295u };

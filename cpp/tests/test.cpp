@@ -41,10 +41,20 @@ static void utc()
 	for (std::int64_t year : { -13826151187LL, -4540000000LL, -1000000000LL, -43LL, 0LL, 1LL, 1000000000LL, 99999999999LL })
 		CHECK(UTCDatetime({ year }).year() == year);
 	TEXT(UTCDatetime({ -4539999999LL }, Options().precision(Precision(12), 5)), "4,540,000,000 BCE +/- 50 megayears UTC");
-	TEXT(UTCDatetime({ 2019, 7, 23 }, Options().precision(Precision::Day)), "23-Jul-2019 +/- 12 hours UTC");
+	TEXT(UTCDatetime({ 2019, 7, 23 }, Options().precision(Precision::Day)), "23-Jul-2019 UTC");
+	{
+		const UTCDatetime day({ 2019, 7, 23 }, Options().precision(Precision::Day));
+		CHECK(!day.canEqual(UTCDatetime({ 2019, 7, 22, 15 })) && day.canEqual(UTCDatetime({ 2019, 7, 23, 15 })) && day == day && !day.mustEqual(day));
+		TEXT(day + TAIRelDatetime::hours(1), "23-Jul-2019 13h +/- 12 hours UTC");
+		TEXT(day + TAIRelDatetime::hours(24), "24-Jul-2019 UTC");
+		// A day with 23 hours
+		const LocalDatetime spring({ 2024, 3, 10 }, "America/New_York", Options().precision(Precision::Day));
+		const UTCDatetime midnight({ 2024, 3, 11, 4 });
+		CHECK(!spring.canEqual(midnight) && !midnight.canEqual(spring) && spring < midnight && midnight > spring);
+	}
 	CHECK(UTCDatetime({ 2019 }, Options().precision(Precision::Second, -8)).uncertaintySeconds() == 0.8);
-	TEXT(UTCDatetime::fromDayFraction(2019, 7, 23, 0.75, Options().precision(Precision::Second)), "23-Jul-2019 18:00:00 +/- 500 milliseconds UTC");
-	TEXT(UTCDatetime::fromSecondFraction(2019, 7, 23, 10, 0, 15.25, Options().precision(Precision(-2))), "23-Jul-2019 10:00:15.25 +/- 5 milliseconds UTC");
+	TEXT(UTCDatetime::fromDayFraction(2019, 7, 23, 0.75, Options().precision(Precision::Second)), "23-Jul-2019 18:00:00 UTC");
+	TEXT(UTCDatetime::fromSecondFraction(2019, 7, 23, 10, 0, 15.25, Options().precision(Precision(-2))), "23-Jul-2019 10:00:15.25 UTC");
 	CHECK(UTCDatetime({ 2017 }) - UTCDatetime({ 2016, 12, 31 }) == TAIRelDatetime::seconds(86401));
 	CHECK(UTCDatetime({ 2016, 12, 31, 23, 59, 59 }) + TAIRelDatetime::seconds(1) == UTCDatetime({ 2016, 12, 31, 23, 59, 60 }));
 	CHECK(UTCDatetime({ 2019, 1, 31 }) + RelCalCoords::ofMonths(1) == UTCDatetime({ 2019, 2, 28 }));

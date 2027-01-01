@@ -440,6 +440,19 @@ typedef struct
 	TAITicks maximum;
 } TickRange;
 
+typedef struct
+{
+	// What the comparisons need to know about a UTCDatetime or a LocalDatetime
+	TickRange range; // From the earliest to the latest time that it can be
+	TAITicks midpoint;
+	TAITicks tai; // As in the UTCDatetime
+	uint8_t isBeforeJump; // Just before one of the times when UTC was set back
+	uint8_t isExact;
+	uint16_t init; // Its error code
+} UncertainTime;
+
+typedef enum { MustEqual, EqualMidpoint, CanEqual, EqualRange, MustBeGreater, GreaterMidpoint, CanBeGreater } TimeComparison;
+
 typedef struct {
 	/* The coordinates of a date*/
 	int8_t gigayear; // Gigayear of the date - maximum value is 100, minimum is -13
@@ -1109,6 +1122,18 @@ DLLExport UncertainDouble createUncertainDouble(double ivalue, double iprecision
 // UTCDatetime comparison functions
 // The range of ticks of a datetime with a precision and uncertainty
 DLLExport TickRange uncertaintyRange(TAITicks tai, int8_t precision, int8_t uncertainty);
+DLLExport int isWholeUnit(int8_t precision, int8_t uncertainty);
+DLLExport int8_t defaultUncertainty(int8_t uncertainty, int8_t precision);
+DLLExport CalCoords nextUnit(CalCoords cc, int8_t precision);
+DLLExport TAITicks endOfUnit(UTCDatetime utc);
+DLLExport UncertainTime createUncertainTime(UTCDatetime utc, TAITicks unitEnd);
+DLLExport UncertainTime uncertainTimeOfUTCDatetime(UTCDatetime utc);
+DLLExport TickRange rangeOfUTCDatetime(UTCDatetime utc);
+DLLExport TAITicks midpointOfUTCDatetime(UTCDatetime utc);
+DLLExport int compareUncertainTimes(UncertainTime t1, UncertainTime t2, TimeComparison comparison);
+DLLExport TAIRelDatetime diffUncertainTimes(UncertainTime t1, UncertainTime t2, int8_t precision1, int8_t uncertainty1,
+	int8_t precision2, int8_t uncertainty2);
+DLLExport double halfLengthInSeconds(UncertainTime t);
 
 DLLExport int mustEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
 DLLExport int mayNotEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2);

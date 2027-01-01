@@ -102,6 +102,7 @@ const char * asStringUTCDatetime(UTCDatetime, char *, std::uint32_t);
 std::uint32_t getUTCNanosecond(UTCDatetime);
 std::uint32_t getUTCAttosecond(UTCDatetime);
 UTCDatetime adjustUTCDatetime(UTCDatetime);
+TAIRelDatetime diffLocalDatetimes(LocalDatetime, LocalDatetime);
 TAIRelDatetime diffUTCDatetimes(UTCDatetime, UTCDatetime);
 UTCDatetime addRelToUTCDatetime(UTCDatetime, TAIRelDatetime, std::uint8_t);
 UTCDatetime subtractRelFromUTCDatetime(UTCDatetime, TAIRelDatetime, std::uint8_t);
@@ -204,6 +205,7 @@ ULTIMATE_DATETIME_ORDER(LocalCalCoordsDT, LocalCalCoordsDT)
 	X(isLessMidpoint) X(isGreaterOrEqualMidpoint) X(canBeLess) X(mustBeGreaterOrEqual)
 #define ULTIMATE_DATETIME_X(name) \
 	int name##UTCDatetimes(UTCDatetime, UTCDatetime); \
+	int name##LocalDatetimes(LocalDatetime, LocalDatetime); \
 	int name##UncertainDoubles(UncertainDouble, UncertainDouble);
 ULTIMATE_DATETIME_COMPARISONS(ULTIMATE_DATETIME_X)
 #undef ULTIMATE_DATETIME_X
@@ -838,7 +840,8 @@ public:
 	}
 	const c::UTCDatetime & native() const { return c_; }
 	UTCDatetime(const LocalDatetime & value); // The same instant
-#define ULTIMATE_DATETIME_X(name) bool name(const UTCDatetime & other) const { return c::name##UTCDatetimes(c_, other.c_) != 0; }
+#define ULTIMATE_DATETIME_X(name) bool name(const UTCDatetime & other) const { return c::name##UTCDatetimes(c_, other.c_) != 0; } \
+	bool name(const LocalDatetime & other) const;
 	ULTIMATE_DATETIME_COMPARISONS(ULTIMATE_DATETIME_X)
 #undef ULTIMATE_DATETIME_X
 private:
@@ -915,7 +918,9 @@ public:
 	LocalDatetime adjust() const { return LocalDatetime(c::adjustLocalDatetime(c_)); } // Update a saved value
 	std::string str() const { char s[130]; return detail::clean(c::asStringLocalDatetime(c_, s)); }
 	const c::LocalDatetime & native() const { return c_; }
-#define ULTIMATE_DATETIME_X(name) bool name(const UTCDatetime & other) const { return UTCDatetime(*this).name(other); }
+	// A LocalDatetime must not be converted to UTC to compare it.  E.g., a whole day with 23 hours would become 24 hours.
+#define ULTIMATE_DATETIME_X(name) bool name(const LocalDatetime & other) const { return c::name##LocalDatetimes(c_, other.c_) != 0; } \
+	bool name(const UTCDatetime & other) const { return name(other.toZone("Etc/UTC")); }
 	ULTIMATE_DATETIME_COMPARISONS(ULTIMATE_DATETIME_X)
 #undef ULTIMATE_DATETIME_X
 private:
@@ -940,6 +945,15 @@ inline TAIRelDatetime operator-(const UTCDatetime & a, const UTCDatetime & b)
 {
 	return TAIRelDatetime(c::diffUTCDatetimes(a.native(), b.native()));
 }
+inline TAIRelDatetime operator-(const LocalDatetime & a, const LocalDatetime & b)
+{
+	return TAIRelDatetime(c::diffLocalDatetimes(a.native(), b.native()));
+}
+inline TAIRelDatetime operator-(const LocalDatetime & a, const UTCDatetime & b) { return a - b.toZone("Etc/UTC"); }
+inline TAIRelDatetime operator-(const UTCDatetime & a, const LocalDatetime & b) { return a.toZone("Etc/UTC") - b; }
+#define ULTIMATE_DATETIME_X(name) inline bool UTCDatetime::name(const LocalDatetime & other) const { return toZone("Etc/UTC").name(other); }
+ULTIMATE_DATETIME_COMPARISONS(ULTIMATE_DATETIME_X)
+#undef ULTIMATE_DATETIME_X
 
 // A date and time in a time zone, without a precision.  LocalDatetime is better for most purposes.
 class LocalCalCoordsDT {
@@ -1013,6 +1027,7 @@ inline bool operator!=(const UTCOffset & a, const UTCOffset & b) { return !(a ==
 // Compare by midpoint, to sort, or for a std::set or std::map.  E.g., std::sort(v.begin(), v.end(), ByMidpoint())
 struct ByMidpoint {
 	bool operator()(const UTCDatetime & a, const UTCDatetime & b) const { return a.isLessMidpoint(b); }
+	bool operator()(const LocalDatetime & a, const LocalDatetime & b) const { return a.isLessMidpoint(b); }
 	bool operator()(const UncertainDouble & a, const UncertainDouble & b) const { return a.isLessMidpoint(b); }
 };
 

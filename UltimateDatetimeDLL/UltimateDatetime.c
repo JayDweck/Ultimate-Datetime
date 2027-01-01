@@ -486,7 +486,7 @@ static int positionFromJump(TAITicks t1, int beforeJump, int region)
 	return (seconds == jumpSeconds && nanoseconds < backwardJumpSize[region - 1] ? 2 : 3);
 }
 
-static TAITicks comparableTicks(UTCDatetime u1, UTCDatetime u2)
+static TAITicks comparableTicks(UncertainTime u1, UncertainTime u2)
 {
 	// Return the ticks of u2, adjusted for any backward jumps, to compare with or subtract from the ticks of u1
 	//	If one is in the ambiguous region and the other is on the opposite side of the jump, the jump is ignored.
@@ -495,11 +495,11 @@ static TAITicks comparableTicks(UTCDatetime u1, UTCDatetime u2)
 	//	  times before and after the jump is the exact number of TAI seconds.
 	int region, position1, position2;
 	TAITicks t2 = u2.tai; // Keep u2 unchanged, since its position is required for both jumps
-	if (u1.taiInit != 0 || u2.taiInit != 0 || (!isEarlyUTC(u1.tai) && !isEarlyUTC(u2.tai))) return t2;
+	if (u1.init != 0 || u2.init != 0 || (!isEarlyUTC(u1.tai) && !isEarlyUTC(u2.tai))) return t2;
 	for (region = 1; region <= numBackwardJumps; region++)
 	{
-		position1 = positionFromJump(u1.tai, isBeforeBackwardJump(u1), region);
-		position2 = positionFromJump(u2.tai, isBeforeBackwardJump(u2), region);
+		position1 = positionFromJump(u1.tai, u1.isBeforeJump, region);
+		position2 = positionFromJump(u2.tai, u2.isBeforeJump, region);
 		if ((position1 == 2 && position2 <= 1) || (position1 == 3 && position2 == 1))
 			t2 = subtractRelTicksFromTicks(t2, jumpTicks(region));
 		else if ((position2 == 2 && position1 <= 1) || (position2 == 3 && position1 == 1))
@@ -2160,10 +2160,9 @@ char * sprintfUncertaintyUTCDatetime(int8_t uncertainty, int8_t precision)
 	int actUncertainty;
 	int iprec;
 
-	// Check whether uncertainty can be calculated
-	if (precision == 99 || (precision != maxPrecision && uncertainty == 0))
+	// An exact time, or a whole unit, has no uncertainty to show
+	if (precision == 99 || uncertainty == 0)
 	{
-		// Precision not specified
 		return blank;
 	}
 	// Negative uncertainty indicates units of the next higher precision
@@ -2185,19 +2184,11 @@ char * sprintfUncertaintyUTCDatetime(int8_t uncertainty, int8_t precision)
 		iprec = precision;
 		actUncertainty = uncertainty;
 	}
-	else if (precision == maxPrecision && uncertainty <= 0)
+	else if (precision == maxPrecision && uncertainty < 0)
 	{
-		if (uncertainty < 0)
-		{
-			// fraction of an attosecond is a special case
-			sprintf_s(buffer, lenBuffer, " +/- 0.%d attosecond", -uncertainty);
-			return buffer;
-		}
-		else
-		{
-			sprintf_s(buffer, lenBuffer, " +/- 0.5 attosecond");
-			return buffer;
-		}
+		// fraction of an attosecond is a special case
+		sprintf_s(buffer, lenBuffer, " +/- 0.%d attosecond", -uncertainty);
+		return buffer;
 	}
 	else
 	{
@@ -5161,7 +5152,7 @@ UTCDatetime adjustUTCDatetimeElements(int8_t gigayear, int32_t year, uint8_t mon
 	utc.minute = minute;
 	utc.second = second;
 	utc.precision = precision;
-	utc.uncertainty = adjustZeroUncertainty(uncertainty, precision, 0);
+	utc.uncertainty = defaultUncertainty(uncertainty, precision);
 	utc.futureAdjust = futureAdjust;
 
 	// This function will only be called when taiInit == 0
@@ -5475,6 +5466,20 @@ int8_t adjustZeroUncertainty(int8_t uncertainty, int8_t precision, int8_t isRelD
 	//
 	return (isRelDatetime ? -(maxUnceraintyTAIRelDatetime[precision + poff - 1] + 1) / 2 :
 		-(maxUnceraintyUTCDatetime[precision + poff - 1] + 1) / 2);
+}
+
+int isWholeUnit(int8_t precision, int8_t uncertainty)
+{
+	// Determine whether a UTCDatetime or LocalDatetime is a whole unit, such as a day.  E.g., July 23rd, with a precision of
+	//	days and no uncertainty, is all of that day.  10 years or more are approximate, e.g., about 2020.
+	return uncertainty == 0 && precision <= 5;
+}
+
+int8_t defaultUncertainty(int8_t uncertainty, int8_t precision)
+{
+	// The uncertainty to store in a UTCDatetime or LocalDatetime.  0 is a whole unit, or is exact without a precision.
+	//	For 10 years or more, 0 becomes half of a unit.
+	return (isWholeUnit(precision, uncertainty) ? 0 : adjustZeroUncertainty(uncertainty, precision, 0));
 }
 
 double secondsUncertainty(int8_t uncertainty, int8_t precision, int8_t isRelDatetime)
@@ -6538,148 +6543,270 @@ TickRange uncertaintyRange(TAITicks tai, int8_t precision, int8_t uncertainty)
 	return range;
 }
 
-//	== 
+CalCoords nextUnit(CalCoords cc, int8_t precision)
+{
+	// Return the start of the next second, minute, hour, day, month, year or fraction of a second, on the same calendar.
+	//	If cc is not at the start of a unit, return the time that is one unit later.
+	CalCoords first;
+	int64_t step, fraction;
+	if (precision < 0)
+	{
+		step = 1;
+		for (int i = maxPrecision; i < precision; i++) step *= 10;
+		fraction = (int64_t)cc.time.nanosecond * e9 + cc.time.attosecond + step;
+		cc.time.nanosecond = (uint32_t)(fraction % e18 / e9);
+		cc.time.attosecond = (uint32_t)(fraction % e9);
+		if (fraction < e18) return cc;
+		precision = 0;
+	}
+	if (precision == 0)
+	{
+		DateCoords date = convertToUTCGregorian(cc.date);
+		if (cc.time.second < 59 || (cc.time.second == 59 && cc.time.hour == 23 && cc.time.minute == 59 &&
+			isLeapSecondDay(date.gigayear, date.year, date.month, date.dayOfMonth)))
+		{
+			cc.time.second++;
+			return cc;
+		}
+		cc.time.second = 0;
+		precision = 1;
+	}
+	if (precision >= 4)
+	{
+		// A month or year can begin with days that the calendar skipped.  The next one begins on the 1st.
+		first = adjustCalCoords(cc, precision);
+		if (first.date.gigayear == 0 && isSkipped(first.date.year, first.date.month, first.date.dayOfMonth, first.date.calendar) &&
+			cc.time.hour == 0 && cc.time.minute == 0 && cc.time.second == 0 && cc.time.nanosecond == 0 && cc.time.attosecond == 0 &&
+			isEqualDateCoords_NC(cc.date, firstGregorianDate(cc.date.calendar))) cc = first;
+	}
+	return addRelCalToCalCoords(cc, createRelCalCoords(0, precision == 5, precision == 4, precision == 3, precision == 2, precision == 1,
+		0, 0, 0, 0, 99, 0, LDOM));
+}
+
+static CalCoords calCoordsOfUTCDatetime(UTCDatetime utc)
+{
+	return createCalCoords(utc.gigayear, utc.year, utc.month, utc.dayOfMonth, utc.hour, utc.minute, utc.second,
+		getUTCNanosecond(utc), getUTCAttosecond(utc), 0);
+}
+
+static TAITicks endFromCalCoords(CalCoords cc, TAITicks start, int8_t precision)
+{
+	// Convert the end of a unit to ticks
+	UTCDatetime end = createUTCDatetimeFromCalCoords(cc, 99, 0, 1);
+	if (cc.ccInit != 0 || end.taiInit != 0) return EndOfTimePlus; // The last unit
+	// UTC was set back at the end of this unit, so its end appears to be before its start
+	if (!isGreaterTicks(end.tai, start)) return addRelTicksToTicks(start,
+		createTAIRelDatetimeFromSecondFrac(precSecondsUTCDatetime[poff + precision], 99, 0).relTicks);
+	return end.tai;
+}
+
+TAITicks endOfUnit(UTCDatetime utc)
+{
+	// Return the first instant after a UTCDatetime that is a whole unit
+	return endFromCalCoords(nextUnit(calCoordsOfUTCDatetime(utc), utc.precision), utc.tai, utc.precision);
+}
+
+static TAITicks middle(TAITicks t1, TAITicks t2)
+{
+	// Return the instant between two others, of which t1 is the first
+	TAIRelTicks length = diffTicks(t2, t1);
+	uint64_t seconds = (uint64_t)getGigaseconds(length) * e9 + getSeconds(length);
+	uint64_t fraction = ((uint64_t)getNanoseconds(length) * e9 + getAttoseconds(length)) / 2 + (seconds % 2) * (e18 / 2);
+	seconds /= 2;
+	return addRelTicksToTicks(t1, createRelTicks((uint32_t)(seconds / e9), (uint32_t)(seconds % e9), (uint32_t)(fraction / e9),
+		(uint32_t)(fraction % e9), 0));
+}
+
+UncertainTime createUncertainTime(UTCDatetime utc, TAITicks unitEnd)
+{
+	// Create an UncertainTime.  unitEnd is the first instant after the unit, and is only used for a whole unit.
+	UncertainTime t;
+	t.tai = t.midpoint = t.range.minimum = t.range.maximum = utc.tai;
+	t.isBeforeJump = (uint8_t)isBeforeBackwardJump(utc);
+	t.isExact = (utc.precision == 99);
+	t.init = utc.taiInit;
+	if (t.init != 0 || t.isExact) return t;
+	if (isWholeUnit(utc.precision, utc.uncertainty))
+	{
+		// The unit ends just before the next one begins, so that the two cannot be equal
+		t.midpoint = middle(utc.tai, unitEnd);
+		t.range.maximum = subtractRelTicksFromTicks(unitEnd, createRelTicks(0, 0, 0, 1, 0));
+	}
+	else t.range = uncertaintyRange(utc.tai, utc.precision, utc.uncertainty);
+	return t;
+}
+
+UncertainTime uncertainTimeOfUTCDatetime(UTCDatetime utc)
+{
+	// Create what the comparisons need to know about a UTCDatetime
+	return createUncertainTime(utc, utc.taiInit == 0 && isWholeUnit(utc.precision, utc.uncertainty) ? endOfUnit(utc) : utc.tai);
+}
+
+TickRange rangeOfUTCDatetime(UTCDatetime utc)
+{
+	// Return the earliest and latest times that a UTCDatetime can be
+	return uncertainTimeOfUTCDatetime(utc).range;
+}
+
+TAITicks midpointOfUTCDatetime(UTCDatetime utc)
+{
+	// Return the middle of the range, which is not utc.tai for a whole unit.  Use it to sort, except near the times when UTC
+	//	was set back.
+	return uncertainTimeOfUTCDatetime(utc).midpoint;
+}
+
+double halfLengthInSeconds(UncertainTime t)
+{
+	// Half of the length of a whole unit
+	return fabs(doubleSeconds(diffTicks(t.midpoint, t.range.minimum)));
+}
+
+int compareUncertainTimes(UncertainTime t1, UncertainTime t2, TimeComparison comparison)
+{
+	// Compare times.  The other comparisons are these with the arguments in the opposite order, or are their negations.
+	TAITicks tai2;
+	if (t1.init != 0 || t2.init != 0) return 0;
+	// Adjust for the times when UTC was set back
+	tai2 = comparableTicks(t1, t2);
+	if (!isEqualTicks(tai2, t2.tai))
+	{
+		TAIRelTicks change = diffTicks(tai2, t2.tai);
+		t2.midpoint = addRelTicksToTicks(t2.midpoint, change);
+		t2.range.minimum = addRelTicksToTicks(t2.range.minimum, change);
+		t2.range.maximum = addRelTicksToTicks(t2.range.maximum, change);
+	}
+	switch (comparison)
+	{
+	case MustEqual: return t1.isExact && t2.isExact && isEqualTicks(t1.midpoint, t2.midpoint);
+	case EqualMidpoint: return isEqualTicks(t1.midpoint, t2.midpoint);
+	case CanEqual: return !isLessTicks(t1.range.maximum, t2.range.minimum) && !isLessTicks(t2.range.maximum, t1.range.minimum);
+	case EqualRange: return isEqualTicks(t1.range.minimum, t2.range.minimum) && isEqualTicks(t1.range.maximum, t2.range.maximum);
+	case MustBeGreater: return isGreaterTicks(t1.range.minimum, t2.range.maximum);
+	case GreaterMidpoint: return isGreaterTicks(t1.midpoint, t2.midpoint);
+	case CanBeGreater: return isGreaterTicks(t1.range.maximum, t2.range.minimum);
+	}
+	return 0;
+}
+
+// The symbols are the operators in Julia
+// ==
 int mustEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	//Tick value, precision and uncertainty must be equal
-	return bothValidUTCDatetimes(u1, u2) && isEqualTicks(u1.tai, comparableTicks(u1, u2)) && u1.precision == u2.precision &&
-		u1.uncertainty == 0. && u2.uncertainty == 0.;
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), MustEqual);
 }
 
 // !=
 int mayNotEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of mustEqualUTCDatetimes
-	return !mustEqualUTCDatetimes(u1, u2);
+	return !compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), MustEqual);
 }
 
 // =='
 int isEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return bothValidUTCDatetimes(u1, u2) && isEqualTicks(u1.tai, comparableTicks(u1, u2));
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), EqualMidpoint);
 }
 
 // !='
 int isNotEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of isEqualMidpointUTCDatetimes
-	return !isEqualMidpointUTCDatetimes(u1, u2);
+	return !compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), EqualMidpoint);
 }
 
 // =="
 int canEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of cannotEqualUTCDatetimes, which is only meaningful for valid values
-	return bothValidUTCDatetimes(u1, u2) && !cannotEqualUTCDatetimes(u1, u2);
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), CanEqual);
 }
 
 // !="
 int cannotEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Check for non-overlapping ranges
-	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
-	return !bothValidUTCDatetimes(u1, u2) ||
-		isLessTicks(r1.maximum, r2.minimum) || isLessTicks(r2.maximum, r1.minimum);
+	return !compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), CanEqual);
 }
 
 // =="'
 int isEqualRangeUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Define equal ranges as equality of minimum and maximum values.
-	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
-	return bothValidUTCDatetimes(u1, u2) && isEqualTicks(r1.maximum, r2.maximum) &&
-		isEqualTicks(r1.minimum, r2.minimum);
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), EqualRange);
 }
 
 // !="'
 int isNotEqualRangeUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of isEqualRangeUTCDatetimes
-	return !isEqualRangeUTCDatetimes(u1, u2);
+	return !compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), EqualRange);
 }
 
 // >
 int mustBeGreaterUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Define must be greater as minimum value of u1 > maximum value of u2
-	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
-	return bothValidUTCDatetimes(u1, u2) && isGreaterTicks(r1.minimum, r2.maximum);
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), MustBeGreater);
 }
 
 // <="
 int mayBeLessOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of mustBeGreaterUTCDatetimes
-	return bothValidUTCDatetimes(u1, u2) && !mustBeGreaterUTCDatetimes(u1, u2);
+	return bothValidUTCDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), MustBeGreater);
 }
 
 // >'
 int isGreaterMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return bothValidUTCDatetimes(u1, u2) && isGreaterTicks(u1.tai, comparableTicks(u1, u2));
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), GreaterMidpoint);
 }
 
 // <='
 int isLessOrEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return bothValidUTCDatetimes(u1, u2) && isLessOrEqualTicks(u1.tai, comparableTicks(u1, u2));
+	return bothValidUTCDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), GreaterMidpoint);
 }
 
 // >"
 int canBeGreaterUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Define can be greater as maximum value of u1 > minimum value of u2
-	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
-	return bothValidUTCDatetimes(u1, u2) && isGreaterTicks(r1.maximum, r2.minimum);
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), CanBeGreater);
 }
 
 // <=
 int mustBeLessOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of canBeGreaterUTCDatetimes
-	return bothValidUTCDatetimes(u1, u2) && !canBeGreaterUTCDatetimes(u1, u2);
+	return bothValidUTCDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), CanBeGreater);
 }
 
 // <
 int mustBeLessUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Define must be less as maximum value of u1 < minimum value of u2
-	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
-	return bothValidUTCDatetimes(u1, u2) && isLessTicks(r1.maximum, r2.minimum);
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u2), uncertainTimeOfUTCDatetime(u1), MustBeGreater);
 }
 
 // >="
 int mayBeGreaterOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of mustBeLessUTCDatetimes
-	return bothValidUTCDatetimes(u1, u2) && !mustBeLessUTCDatetimes(u1, u2);
+	return bothValidUTCDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfUTCDatetime(u2), uncertainTimeOfUTCDatetime(u1), MustBeGreater);
 }
 
 // <'
 int isLessMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return bothValidUTCDatetimes(u1, u2) && isLessTicks(u1.tai, comparableTicks(u1, u2));
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u2), uncertainTimeOfUTCDatetime(u1), GreaterMidpoint);
 }
 
 // >='
 int isGreaterOrEqualMidpointUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	return bothValidUTCDatetimes(u1, u2) && isGreaterOrEqualTicks(u1.tai, comparableTicks(u1, u2));
+	return bothValidUTCDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfUTCDatetime(u2), uncertainTimeOfUTCDatetime(u1), GreaterMidpoint);
 }
 
 // <"
 int canBeLessUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// Define can be less as minimum value of u1 < maximum value of u2
-	TickRange r1 = uncertaintyRange(u1.tai, u1.precision, u1.uncertainty), r2 = uncertaintyRange(comparableTicks(u1, u2), u2.precision, u2.uncertainty);
-	return bothValidUTCDatetimes(u1, u2) && isLessTicks(r1.minimum, r2.maximum);
+	return compareUncertainTimes(uncertainTimeOfUTCDatetime(u2), uncertainTimeOfUTCDatetime(u1), CanBeGreater);
 }
 
 // >=
 int mustBeGreaterOrEqualUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 {
-	// The negation of canBeLessUTCDatetimes
-	return bothValidUTCDatetimes(u1, u2) && !canBeLessUTCDatetimes(u1, u2);
+	return bothValidUTCDatetimes(u1, u2) && !compareUncertainTimes(uncertainTimeOfUTCDatetime(u2), uncertainTimeOfUTCDatetime(u1), CanBeGreater);
 }
 
 // UTCDatetime utility functions
@@ -7414,13 +7541,26 @@ TAIRelDatetime diffUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
 	// The tick values are not meaningful if either input is invalid, so return an error
 	if (!bothValidUTCDatetimes(u1, u2)) return deriveTAIRelDatetime(MaxRelTimePlus, 99, 0);
 
-	// Subtract the ticks 
-	//	Adjust for a backward jump, if either is close to it
-	TAIRelTicks r1 = diffTicks(u1.tai, comparableTicks(u1, u2));
+	return diffUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2), u1.precision, u1.uncertainty,
+		u2.precision, u2.uncertainty);
+}
 
-	// Calculate the precision and uncertainty
-	PrecisionUncertainty pu1 = addPrecisionUncertainty(u1.precision, u1.uncertainty, 0, u2.precision,
-		u2.uncertainty, 0);
+TAIRelDatetime diffUncertainTimes(UncertainTime t1, UncertainTime t2, int8_t precision1, int8_t uncertainty1,
+	int8_t precision2, int8_t uncertainty2)
+{
+	// Subtract the midpoints of valid times, adjusting for a backward jump if either is close to it
+	int isWhole1 = isWholeUnit(precision1, uncertainty1), isWhole2 = isWholeUnit(precision2, uncertainty2);
+	TAIRelTicks r1;
+	PrecisionUncertainty pu1;
+	TAITicks tai2 = comparableTicks(t1, t2);
+	if (!isEqualTicks(tai2, t2.tai)) t2.midpoint = addRelTicksToTicks(t2.midpoint, diffTicks(tai2, t2.tai));
+	r1 = diffTicks(t1.midpoint, t2.midpoint);
+
+	// The uncertainty of a whole unit is half of its length
+	if (isWhole1 || isWhole2) pu1 = precisionFromSecondsUncertainty(
+		(isWhole1 ? halfLengthInSeconds(t1) : secondsUncertainty(uncertainty1, precision1, 0)) +
+		(isWhole2 ? halfLengthInSeconds(t2) : secondsUncertainty(uncertainty2, precision2, 0)), 1);
+	else pu1 = addPrecisionUncertainty(precision1, uncertainty1, 0, precision2, uncertainty2, 0);
 
 	// Derive the TAIRelDatetime from the reltick value
 	return deriveTAIRelDatetime(r1, pu1.precision, pu1.uncertainty);
@@ -7468,6 +7608,48 @@ int isSumBeforeCreation(TAITicks t1, TAIRelTicks r1)
 	return isNegativeRelTicks(r1) && isLessRelTicks(diffTicks(t1, Creation), negateRelTicks(r1));
 }
 
+static UTCDatetime withUncertainty(UTCDatetime utc, double seconds)
+{
+	// Set the uncertainty of a sum, without rounding the sum
+	PrecisionUncertainty pu = precisionFromSecondsUncertainty(seconds, 0);
+	utc.precision = pu.precision;
+	utc.uncertainty = pu.uncertainty;
+	return utc;
+}
+
+static int isStartOfUnit(UTCDatetime utc, int8_t precision)
+{
+	CalCoords cc = calCoordsOfUTCDatetime(utc);
+	return utc.taiInit == 0 && isEqualCalCoords(adjustCalCoords(cc, precision), cc);
+}
+
+static UTCDatetime addRelTicksToWholeUnit(UTCDatetime u1, TAIRelTicks r1, TAIRelDatetime re1, uint8_t futureAdjust)
+{
+	// Add relative ticks to a whole unit, such as a day.  If the result is exactly one unit, it is also a whole unit.  E.g.,
+	//	July 23rd + 24 hours is July 24th.  Otherwise, it is the midpoint with an uncertainty.  E.g., July 23rd + 1 hour is
+	//	from 01:00 to 01:00 the next day, or 13:00 +/- 12 hours.
+	UncertainTime t = uncertainTimeOfUTCDatetime(u1);
+	TAITicks unitEnd = endOfUnit(u1), sum;
+	UTCDatetime utc;
+	int beforeJump = t.isBeforeJump;
+	if (re1.precision == 99)
+	{
+		sum = addRelTicksAcrossJump(u1.tai, r1, &beforeJump);
+		utc = deriveUTCDatetimeNearJump(sum, 99, 0, futureAdjust, beforeJump);
+		if (utc.taiInit != 0) return utc;
+		if (isStartOfUnit(utc, u1.precision))
+		{
+			utc.precision = u1.precision;
+			if (isEqualTicks(endOfUnit(utc), addRelTicksToTicks(unitEnd, r1))) return utc;
+		}
+	}
+	beforeJump = t.isBeforeJump;
+	sum = addRelTicksAcrossJump(t.midpoint, r1, &beforeJump);
+	utc = deriveUTCDatetimeNearJump(sum, 99, 0, futureAdjust, beforeJump);
+	if (utc.taiInit != 0) return utc;
+	return withUncertainty(utc, halfLengthInSeconds(t) + secondsUncertainty(re1.uncertainty, re1.precision, 1));
+}
+
 UTCDatetime addRelToUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust)
 {
 	// Add a TAI relative datetime to a UTC datetime and return a UTC datetime.
@@ -7487,6 +7669,8 @@ UTCDatetime addRelToUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8_t futu
 		u1.taiInit = NegativeTime;
 		return u1;
 	}
+
+	if (isWholeUnit(u1.precision, u1.uncertainty)) return addRelTicksToWholeUnit(u1, re1.relTicks, re1, futureAdjust);
 
 	// Add the tick values
 	int beforeJump = isBeforeBackwardJump(u1);
@@ -7521,6 +7705,8 @@ UTCDatetime subtractRelFromUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8
 		u1.taiInit = NegativeTime;
 		return u1;
 	}
+
+	if (isWholeUnit(u1.precision, u1.uncertainty)) return addRelTicksToWholeUnit(u1, negateRelTicks(re1.relTicks), re1, futureAdjust);
 
 	// Add the tick values
 	int beforeJump = isBeforeBackwardJump(u1);
@@ -7985,7 +8171,7 @@ UTCDatetime deriveUTCDatetimeNearJump(TAITicks t1, int8_t precision, int8_t unce
 	}
 	utc.futureAdjust = futureAdjust;
 	utc.precision = precision;
-	utc.uncertainty = (utc.taiInit == 0 ? adjustZeroUncertainty(uncertainty, precision, 0) : uncertainty);
+	utc.uncertainty = (utc.taiInit == 0 ? defaultUncertainty(uncertainty, precision) : uncertainty);
 
 	utc.tai = t1;
 	// Return if any parameters are invalid
@@ -10988,6 +11174,21 @@ UTCDatetime addRelCalToUTCDatetime(UTCDatetime utc, RelCalCoords rcc, uint8_t fu
 	{
 		utc.taiInit = cc.ccInit;
 		return utc;
+	}
+	if (isWholeUnit(utc.precision, utc.uncertainty))
+	{
+		// As for addRelTicksToWholeUnit.  E.g., July 23rd + 1 month is August 23rd, and 2019 + 1 month is from February 2019
+		//	through January 2020, or August 2nd +/- 6 months.
+		UncertainTime t;
+		UTCDatetime first = createUTCDatetimeFromCalCoords(cc, 99, 0, futureAdjust), sum;
+		if (first.taiInit != 0) return first;
+		first.precision = utc.precision;
+		if (rcc.precision == 99 && isStartOfUnit(first, utc.precision)) return first;
+		cc = addRelCalToCalCoords(nextUnit(calCoordsOfUTCDatetime(utc), utc.precision), rcc);
+		t = createUncertainTime(first, endFromCalCoords(cc, first.tai, utc.precision));
+		sum = deriveUTCDatetime(t.midpoint, 99, 0, futureAdjust);
+		if (sum.taiInit != 0) return sum;
+		return withUncertainty(sum, halfLengthInSeconds(t) + secondsUncertainty(rcc.uncertainty, rcc.precision, 0));
 	}
 	pu = addPrecisionUncertainty(utc.precision, utc.uncertainty, 0, rcc.precision, rcc.uncertainty, 2);
 	return createUTCDatetimeFromCalCoords(cc, pu.precision, pu.uncertainty, futureAdjust);

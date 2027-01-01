@@ -331,6 +331,8 @@ def _uncertain_comparisons(library, ending):
             function = getattr(library, c_name + ending)
 
             def method(self, other):
+                if type(other) is not type(self) and isinstance(other, LocalDatetime) and isinstance(self, UTCDatetime):
+                    return getattr(self.to_zone("Etc/UTC"), name)(other)
                 pair = self._pair(other)
                 if pair is None:
                     raise TypeError("Cannot compare a %s with a %s" % (type(self).__name__, type(other).__name__))
@@ -339,6 +341,8 @@ def _uncertain_comparisons(library, ending):
             setattr(cls, name, method)
 
             def operation(self, other):
+                if type(other) is not type(self) and isinstance(other, LocalDatetime) and isinstance(self, UTCDatetime):
+                    return getattr(self.to_zone("Etc/UTC"), name)(other)
                 pair = self._pair(other)
                 return NotImplemented if pair is None else bool(function(*pair))
             return operation
@@ -1027,11 +1031,13 @@ class _Instant(_Value, _YearFields):
         return self.__add__(other)
 
 
-def _utc_of(value):
-    """The UTC structure of a UTCDatetime or LocalDatetime, or None"""
-    if isinstance(value, UTCDatetime):
+def _local_of(value):
+    """The structure of a LocalDatetime, or of a UTCDatetime in a zone that is the same as UTC, or None.
+
+    A LocalDatetime must not be converted to UTC to compare it.  E.g., a whole day with 23 hours would become 24 hours."""
+    if isinstance(value, LocalDatetime):
         return value._c
-    return value.to_utc()._c if isinstance(value, LocalDatetime) else None
+    return value.to_zone("Etc/UTC")._c if isinstance(value, UTCDatetime) else None
 
 
 @_uncertain_comparisons(_udt, "UTCDatetimes")
@@ -1148,8 +1154,7 @@ class UTCDatetime(_Instant):
         return self.format(Calendar.GREGORIAN)
 
     def _pair(self, other):
-        other = _utc_of(other)
-        return None if other is None else (self._c, other)
+        return (self._c, other._c) if isinstance(other, UTCDatetime) else None
 
     def __add__(self, other):
         if isinstance(other, TAIRelDatetime):
@@ -1163,6 +1168,8 @@ class UTCDatetime(_Instant):
             return _wrap(UTCDatetime, _udt.subtractRelFromUTCDatetime(self._c, other._c, self._next_adjust))
         if isinstance(other, RelCalCoords):
             return _wrap(UTCDatetime, _udt.subtractRelCalFromUTCDatetime(self._c, other._c, self._next_adjust))
+        if isinstance(other, LocalDatetime):
+            return self.to_zone("Etc/UTC") - other
         pair = self._pair(other)
         return NotImplemented if pair is None else _wrap(TAIRelDatetime, _udt.diffUTCDatetimes(*pair))
 
@@ -1179,7 +1186,7 @@ def _python_zone(value):
     return getattr(zone, "key", None) or getattr(zone, "zone", None)
 
 
-@_uncertain_comparisons(_udt, "UTCDatetimes")
+@_uncertain_comparisons(_loc, "LocalDatetimes")
 class LocalDatetime(_Instant):
     """An instant in a time zone, with a precision and an uncertainty.
 
@@ -1310,8 +1317,8 @@ class LocalDatetime(_Instant):
         return _clean(_n.string(_loc.asStringLocalDatetime, self._c))
 
     def _pair(self, other):
-        other = _utc_of(other)
-        return None if other is None else (self.to_utc()._c, other)
+        other = _local_of(other)
+        return None if other is None else (self._c, other)
 
     def __add__(self, other):
         if isinstance(other, TAIRelDatetime):
@@ -1326,7 +1333,7 @@ class LocalDatetime(_Instant):
         if isinstance(other, RelCalCoords):
             return _wrap(LocalDatetime, _loc.subtractRelCalFromLocalDatetime(self._c, other._c, self._next_adjust))
         pair = self._pair(other)
-        return NotImplemented if pair is None else _wrap(TAIRelDatetime, _udt.diffUTCDatetimes(*pair))
+        return NotImplemented if pair is None else _wrap(TAIRelDatetime, _loc.diffLocalDatetimes(*pair))
 
 
 def _seconds_of_day(value):

@@ -375,7 +375,9 @@ def _comparison(c_name, description):
         other = _lift(other)
         if not isinstance(other, _InstantArray):
             return None
-        return _apply(_udt, c_name + "UTCDatetimes", self._utc(), other._utc()) != 0
+        if isinstance(self, UTCDatetimeArray) and isinstance(other, UTCDatetimeArray):
+            return _apply(_udt, c_name + "UTCDatetimes", self.data, other.data) != 0
+        return _apply(_loc, c_name + "LocalDatetimes", self._local(), other._local()) != 0
     compare.__doc__ = description
     return compare
 
@@ -421,13 +423,18 @@ class _InstantArray(_Array):
         if self.data.ndim != 1:
             raise ValueError("Only an array with one dimension can be sorted")
         utc = self if isinstance(self, UTCDatetimeArray) else self.to_utc()
-        order = np.lexsort((utc.data["tai"]["attoseconds"], utc.data["tai"]["seconds"]))
+        middle = self.data["tai"]
+        if ((self.data["uncertainty"] == 0) & (self.data["precision"] != 99)).any():
+            # The TAI count of a whole unit, such as a day, is its start
+            middle = (_apply(_udt, "midpointOfUTCDatetime", self.data) if utc is self else
+                      _apply(_loc, "midpointOfLocalDatetime", self.data))
+        order = np.lexsort((middle["attoseconds"], middle["seconds"]))
         years = utc.year
         early = np.flatnonzero((years[order] >= 1960) & (years[order] <= 1972))
         if len(early):
             # UTC was set back several times in the 1960s, so the order of TAI is slightly different
             part = order[early[0]:early[-1] + 1]
-            keys = [value.sort_key for value in utc[part]]
+            keys = [value.sort_key for value in self[part]]
             order[early[0]:early[-1] + 1] = part[sorted(range(len(part)), key=keys.__getitem__)]
         return order
 
@@ -458,7 +465,9 @@ class _InstantArray(_Array):
     def __sub__(self, other):
         if isinstance(other, _PERIODS):
             return self._arithmetic("subtract%sFrom", other)
-        return _check(TAIRelDatetimeArray, _apply(_udt, "diffUTCDatetimes", self._utc(), other._utc()))
+        if isinstance(self, UTCDatetimeArray) and isinstance(other, UTCDatetimeArray):
+            return _check(TAIRelDatetimeArray, _apply(_udt, "diffUTCDatetimes", self.data, other.data))
+        return _check(TAIRelDatetimeArray, _apply(_loc, "diffLocalDatetimes", self._local(), other._local()))
 
     @_operation
     def __rsub__(self, other):
@@ -527,8 +536,9 @@ class UTCDatetimeArray(_InstantArray):
         """Create from an array of datetime64, which are times in UTC"""
         return cls(*_date_from_numpy(values), precision=precision, uncertainty=uncertainty, future_adjust=future_adjust)
 
-    def _utc(self):
-        return self.data
+    def _local(self):
+        """In a zone that is the same as UTC, to compare with a LocalDatetimeArray without changing the length of its days"""
+        return self.to_zone("Etc/UTC").data
 
     @property
     def _future_adjust(self):
@@ -578,8 +588,8 @@ class LocalDatetimeArray(_InstantArray):
         return cls(*_date_from_numpy(values), zone=zone, occurrence=occurrence, precision=precision, uncertainty=uncertainty,
                    future_adjust=future_adjust)
 
-    def _utc(self):
-        return self.to_utc().data
+    def _local(self):
+        return self.data
 
     def to_utc(self):
         """The same instants as a UTCDatetimeArray"""

@@ -38,10 +38,35 @@ class TestUTCDatetime(unittest.TestCase):
         self.assertEqual(str(UTCDatetime(-4_539_999_999, precision=12, uncertainty=5)),
                          "4,540,000,000 BCE ± 50 megayears UTC")
 
+    def test_whole_units(self):
+        day = UTCDatetime(2019, 7, 23, precision=Precision.DAY)
+        self.assertEqual([day.can_equal(UTCDatetime(2019, 7, d, h)) for d, h in ((22, 15), (23, 9), (23, 15), (24, 0))],
+                         [False, True, True, False])
+        self.assertLess(day, UTCDatetime(2019, 7, 24, precision=Precision.DAY))
+        self.assertEqual(day, day)
+        self.assertFalse(day.must_equal(day))
+        for change, expected in ((TAIRelDatetime(hours=24), "24-Jul-2019 UTC"), (TAIRelDatetime(hours=1), "23-Jul-2019 13h ± 12 hours UTC"),
+                                 (TAIRelDatetime(hours=1, precision=Precision.MINUTE, uncertainty=30), "23-Jul-2019 13h ± 13 hours UTC"),
+                                 (RelCalCoords(months=1), "23-Aug-2019 UTC")):
+            self.assertEqual(str(day + change), expected)
+        self.assertEqual(str(UTCDatetime(2019, 7, 25, precision=Precision.DAY) - day), "2d ± 1 day TAI")
+        self.assertEqual(str(UTCDatetime(2019, 7, 25, precision=Precision.DAY) - UTCDatetime(2019, 7, 23)), "2d 12h ± 12 hours TAI")
+        explicit = UTCDatetime(2019, 7, 23, precision=Precision.DAY, uncertainty=-12)
+        self.assertTrue(explicit.can_equal(UTCDatetime(2019, 7, 22, 15)))
+        self.assertNotEqual(explicit, day)
+        # A day when the clocks change
+        spring = LocalDatetime(2024, 3, 10, zone="America/New_York", precision=Precision.DAY)
+        self.assertEqual(str(spring + TAIRelDatetime(hours=23)), "11-Mar-2024 11h ± 12 hours America/New_York")
+        self.assertEqual(str(spring + RelCalCoords(days=1)), "11-Mar-2024 America/New_York")
+        self.assertTrue(spring.can_equal(LocalDatetime(2024, 3, 10, 23, 30, zone="America/New_York")))
+        self.assertFalse(spring.can_equal(LocalDatetime(2024, 3, 11, zone="America/New_York")))
+        midnight = UTCDatetime(2024, 3, 11, 4)
+        self.assertEqual((spring.can_equal(midnight), midnight.can_equal(spring), spring < midnight, midnight > spring), (False, False, True, True))
+
     def test_precision(self):
-        self.assertEqual(str(UTCDatetime(2019, 7, 23, precision=Precision.DAY)), "23-Jul-2019 ± 12 hours UTC")
+        self.assertEqual(str(UTCDatetime(2019, 7, 23, precision=Precision.DAY)), "23-Jul-2019 UTC")
         self.assertEqual(str(UTCDatetime(2019, precision=-15)),
-                         "01-Jan-2019 00:00:00.000000000 000000 ± 500 attoseconds UTC")
+                         "01-Jan-2019 00:00:00.000000000 000000 UTC")
         self.assertEqual(UTCDatetime(2019, precision=0, uncertainty=-8).uncertainty_seconds(), 0.8)
 
     def test_errors(self):

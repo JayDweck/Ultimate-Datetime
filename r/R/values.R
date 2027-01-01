@@ -486,7 +486,7 @@ xtfrm.ultimate_datetime <- function(x) {
   kind <- kind_of(x)
   if (kind == "local_cal_coords") return(xtfrm(as_utc(x)))
   f <- fields(x)
-  columns <- switch(kind, utc_datetime = , local_datetime = f[tick_names],
+  columns <- switch(kind, utc_datetime = .Call(C_utcMidpoints, x), local_datetime = .Call(C_localMidpoints, x),
                     tai_rel_datetime = lapply(f[c("gigaseconds", "seconds", "nanoseconds", "attoseconds")], `*`, 1 - 2 * f$is_negative),
                     uncertain = f["value"], date_coords = fields(to_julian(x))[date_names],
                     cal_coords = fields(to_julian(x))[c(date_names, time_names)],
@@ -549,7 +549,10 @@ Ops.ultimate_datetime <- function(e1, e2) {
   # Put the date first
   lengths_ <- c("tai_rel_datetime", "rel_cal_coords", "utc_offset")
   if (op == "+" && a %in% lengths_ && !b %in% lengths_) return(e2 + e1)
-  if (op == "-" && a %in% instants && b %in% instants) return(binary(C_utcMinusUtc, as_utc(e1), as_utc(e2), "tai_rel_datetime"))
+  if (op == "-" && a %in% instants && b %in% instants) {
+    if (a == "utc_datetime" && b == a) return(binary(C_utcMinusUtc, e1, e2, "tai_rel_datetime"))
+    return(binary(C_localMinusLocal, as_local(e1), as_local(e2), "tai_rel_datetime"))
+  }
   if (op == "-" && a == b) {
     if (a == "cal_coords") return(binary(C_calMinusCal, e1, e2, "rel_cal_coords"))
     if (a == "local_cal_coords") return(binary(C_lccMinusLcc, e1, e2, "tai_rel_datetime"))
@@ -593,8 +596,13 @@ as.double.uncertain <- function(x, ...) x$value
 
 # The comparisons that consider uncertainty -----------------------------------------------------------------------
 
+# A local time must not be converted to UTC to compare it.  E.g., a whole day with 23 hours would become 24 hours.  Instead,
+# put a UTC time in a zone that is the same as UTC.
+as_local <- function(x) if (inherits(x, "local_datetime")) x else to_zone(x, "Etc/UTC")
+
 compare <- function(x, y, name) {
-  if (inherits(x, instants) && inherits(y, instants)) return(.Call(C_compare, as_utc(x), as_utc(y), name))
+  if (inherits(x, "utc_datetime") && inherits(y, "utc_datetime")) return(.Call(C_compare, x, y, name))
+  if (inherits(x, instants) && inherits(y, instants)) return(.Call(C_compare, as_local(x), as_local(y), name))
   a <- as_uncertain_or_null(x)
   b <- as_uncertain_or_null(y)
   if (is.null(a) || is.null(b)) stop("Cannot compare a ", kind_of(x), " with a ", kind_of(y), call. = FALSE)

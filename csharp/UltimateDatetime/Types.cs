@@ -437,6 +437,11 @@ namespace UltimateDatetime
         public static UTCDatetime operator -(UTCDatetime a, RelCalCoords b) => new UTCDatetime(Native.subtractRelCalFromUTCDatetime(a.Value, b.C, a.NextAdjust));
         /// <summary>The time between two instants.  A LocalDatetime can be used too.</summary>
         public static TAIRelDatetime operator -(UTCDatetime a, UTCDatetime b) => new TAIRelDatetime(Native.diffUTCDatetimes(a.Value, b.Value));
+        /// <summary>
+        /// In a zone that is the same as UTC, to compare with a LocalDatetime.  A LocalDatetime must not be converted to UTC
+        /// instead.  E.g., a whole day with 23 hours would become 24 hours.
+        /// </summary>
+        internal LocalDatetime InUtcZone => ToZone("Etc/UTC");
         /// <summary>The same instant in UTC</summary>
         public static implicit operator UTCDatetime(LocalDatetime value) => value?.ToUtc()!;
 
@@ -545,15 +550,16 @@ namespace UltimateDatetime
         public static LocalDatetime operator -(LocalDatetime a, RelCalCoords b) => new LocalDatetime(Native.subtractRelCalFromLocalDatetime(a.Value, b.C, a.NextAdjust));
 
         /// <summary>The time between two instants, which can be in different time zones</summary>
-        public static TAIRelDatetime operator -(LocalDatetime a, LocalDatetime b) => a.ToUtc() - b.ToUtc();
-        public static TAIRelDatetime operator -(LocalDatetime a, UTCDatetime b) => a.ToUtc() - b;
+        public static TAIRelDatetime operator -(LocalDatetime a, LocalDatetime b) => new TAIRelDatetime(Native.diffLocalDatetimes(a.Value, b.Value));
+        public static TAIRelDatetime operator -(LocalDatetime a, UTCDatetime b) => a - b.InUtcZone;
+        public static TAIRelDatetime operator -(UTCDatetime a, LocalDatetime b) => a.InUtcZone - b;
 
         public bool Equals(LocalDatetime? other) => this == other;
         public override bool Equals(object? other) => other is UTCDatetime utc ? this == utc : Equals(other as LocalDatetime);
         public override int GetHashCode() => (Value.Tai.Seconds, Value.Tai.Attoseconds).GetHashCode();
         /// <summary>Compare by midpoint, to sort</summary>
         public int CompareTo(LocalDatetime? other) => other is null ? 1 : IsLessMidpoint(other) ? -1 : IsGreaterMidpoint(other) ? 1 : 0;
-        int IComparable.CompareTo(object? other) => other is UTCDatetime utc ? ToUtc().CompareTo(utc) : CompareTo((LocalDatetime?)other);
+        int IComparable.CompareTo(object? other) => other is UTCDatetime utc ? CompareTo(utc.InUtcZone) : CompareTo((LocalDatetime?)other);
         /// <summary>The value as 48 bytes, to save.  Load it with FromBytes on the same kind of computer.</summary>
         public byte[] ToBytes() => Native.ToBytes(Value);
         public static LocalDatetime FromBytes(byte[] bytes) => new LocalDatetime(Native.FromBytes<CLocal>(bytes));

@@ -292,8 +292,8 @@ class TestOperations(ArrayTest):
         pairs = list(zip(utc, local)) + list(zip(local, near)) + list(zip(utc, utc))
         for name in COMPARISONS:
             for x, y in ((0, 1), (1, 0)):
-                part = [(p[x], p[y]) for p in pairs]
-                a, b = (UTCDatetimeArray.from_values([v.to_utc() if isinstance(v, LocalDatetime) else v for v in side]) for side in zip(*part))
+                part = [tuple(v.to_utc() if isinstance(v, LocalDatetime) else v for v in (p[x], p[y])) for p in pairs]
+                a, b = (UTCDatetimeArray.from_values(side) for side in zip(*part))
                 self.assertEqual(getattr(a, name)(b).tolist(), [getattr(p, name)(q) for p, q in part], name)
             self.assertEqual(getattr(local, name)(utc).tolist(), [getattr(p, name)(q) for p, q in zip(local, utc)], name)
             self.assertEqual(getattr(utc, name)(local[7]).tolist(), [getattr(p, name)(local[7]) for p in utc], name)
