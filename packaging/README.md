@@ -1,6 +1,6 @@
 # Making the downloads
 
-The **Downloads** workflow on GitHub builds everything in a release, and tests the files as a user would. It runs when something in this folder changes, but only a tag creates a release.
+The **Downloads** workflow on GitHub builds everything in a release, and tests the files as a user would. It runs when something in this folder changes, except a document, but only a tag creates a release.
 
 To make a new version:
 

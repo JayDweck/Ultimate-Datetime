@@ -277,7 +277,7 @@ The period and segment searches compare dates with `isBeforeCoords`, which requi
 
 ### Automatic tests
 
-`.github/workflows/test.yml` runs on GitHub after every push, on Windows x64, Linux x64 and ARM, and macOS Intel and Apple silicon. Each one builds the library, then runs the C tests, `assets/run_checks.sh`, the Julia tests and the JuliaCon demo. A last job requires the check results to be the same on every platform.
+`.github/workflows/test.yml` runs on GitHub after every push, on Windows x64, Linux x64 and ARM, and macOS Intel and Apple silicon. Each one builds the library, then runs the C tests, `assets/run_checks.sh`, the Julia tests and the JuliaCon demo. A last job requires the check results to be the same on every platform. A push that only changes `.md` files or `Documents/` does not start any of the workflows, so run `assets/check_manual.py` yourself after you change an example in the manual. A tag always starts them.
 
 To run the Windows part on your own computer, close any Julia session that uses the library, then:
 
