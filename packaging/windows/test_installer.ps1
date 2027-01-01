@@ -14,7 +14,8 @@ function Invoke-Installer([string[]]$Answers) {
     $output = $Answers | & cmd.exe /d /c (Join-Path $PSScriptRoot 'Install-Ultimate-Datetime.bat') 2>&1 | ForEach-Object { Write-Host $_; [string]$_ }
     return [pscustomobject]@{ Code = $LASTEXITCODE; Text = $output -join "`n" }
 }
-# Hide Python and R, so that it must install them.  Julia and PostgreSQL are used as they are.
+# Remove R, and hide Python, which did not come from an installer here.  So it must install both.  Julia and PostgreSQL stay.
+& winget.exe uninstall --id RProject.R -e --all-versions --silent --accept-source-agreements --disable-interactivity | Out-Host
 foreach ($hive in 'HKCU:', 'HKLM:') { foreach ($name in 'Python\PythonCore', 'R-core\R') { if (Test-Path "$hive\SOFTWARE\$name") { Remove-Item "$hive\SOFTWARE\$name" -Recurse -Force } } }
 # The demonstrations, Python, R, Julia, the libraries, PostgreSQL, and start.  These computers have the compilers.
 $everything = 'y', 'y', 'y', 'y', 'y', 'y', 'y', ''

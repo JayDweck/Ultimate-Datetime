@@ -210,7 +210,7 @@ find_postgres() {
 	for config in /usr/lib/postgresql/*/bin/pg_config /usr/pgsql-*/bin/pg_config /opt/homebrew/opt/postgresql@*/bin/pg_config /usr/local/opt/postgresql@*/bin/pg_config "$(command -v pg_config 2>/dev/null)"; do
 		[ -x "$config" ] || continue
 		number=$("$config" --version 2>/dev/null | sed -n 's/^PostgreSQL \([0-9]*\).*/\1/p')
-		[ "${number:-0}" -ge 16 ] 2>/dev/null && [ -f "$("$config" --pgxs)" ] && [ -x "$("$config" --bindir)/postgres" ] || continue
+		[ "${number:-0}" -ge 16 ] 2>/dev/null && [ -f "$("$config" --pgxs)" ] && [ -f "$("$config" --includedir-server)/postgres.h" ] && [ -x "$("$config" --bindir)/postgres" ] || continue
 		case "$POSTGRES" in *" $number="*) continue ;; esac
 		POSTGRES="$POSTGRES $number=$config"
 	done
@@ -623,7 +623,7 @@ developer() {
 		echo "Install Homebrew, from https://brew.sh, to install the others" >> "$WORK/choices"
 	fi
 	if [ -e "$CLONE/.git" ]; then echo "Use the copy of the project in $CLONE"; else echo "Copy the project to $CLONE"; fi >> "$WORK/choices"
-	echo "Build it, and run the tests for c cpp$WANT" >> "$WORK/choices"
+	echo "Build it, and run the tests for C and C++, and for what you chose" >> "$WORK/choices"
 	echo
 	echo "This will:"
 	sed 's/^/  - /' "$WORK/choices"
@@ -631,7 +631,10 @@ developer() {
 	[ $WANT_BREW = n ] || install_homebrew
 	if part "The project" get_clone && part C test_c; then
 		part C++ test_cpp
-		for language in $WANT; do part "$language" "test_$language"; done
+		for language in $WANT; do
+			case "$language" in csharp) title='C#' ;; python) title=Python ;; r) title=R ;; julia) title=Julia ;; *) title=PostgreSQL ;; esac
+			part "$title" "test_$language"
+		done
 	fi
 	# Only keep an uninstaller if there is something to remove.  It never deletes the project.
 	if [ -f "$PROGRAMS" ] && [ ! -f "$LIST" ]; then
