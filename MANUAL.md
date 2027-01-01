@@ -2884,7 +2884,7 @@ You are unlikely to need these.
 
 - **Leap seconds and drift:** `cumLeapSecondsUnadj`, `cumLeapSecondsAdj`, `adjustRelTicks`, `unAdjustRelTicks`.
 - **Formatting:** `asStringDatetime`, `readableNumberString`, `sprintfComma`, `sprintfDoubleComma`, `sprintfUncertaintyUTCDatetime`, `sprintfUncertaintyTAIRelDatetime`, `sprintfYear`, `sprintfDays`, `rightTrim`, `underscoreToBlank`.
-- **Whole units and comparisons:** `nextUnit`, `endOfUnit`, `createUncertainTime`, `uncertainTimeOfUTCDatetime`, `uncertainTimeOfLocalDatetime`, `compareUncertainTimes`, `diffUncertainTimes`, `halfLengthInSeconds`
+- **Whole units and comparisons:** `nextUnit`, `endOfUnit`, `createUncertainTime`, `uncertainTimeOfUTCDatetime`, `uncertainTimeOfLocalDatetime`, `compareUncertainTimes`, `diffUncertainTimes`, `halfLengthInSeconds`, `secondsMoved`, `isUTCSumBeforeCreation`
 - **Zone tables:** `outputTimeZonePeriods`, `findRuleIndex`, `findRuleSetIndex`, `lastApplicableYearBeforeUntil`, `setPeriodFieldsNoDSTR`, `setPeriodBeginFieldsWithPrevPeriod`, `setPeriodBeginFieldsWithoutPrevPeriod`, `getUntilYear`, `createAtLocalCalCoords`, `pBegNoPeriodTZArray`, `createBracketingSegments`, `computeTZFields`, `julianUntilCoords`, `gregorianFromCoords`, `getMaxTZNameLength`.
 - **Arithmetic:** `max`, `min`, `power`, `uInt32Mult`.
 
