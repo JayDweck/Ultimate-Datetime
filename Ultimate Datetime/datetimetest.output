@@ -820,4 +820,6 @@ PASSED A calendar code with 1 or 2 billion added is not valid
 PASSED The day of the year of a date that does not exist
 PASSED A day of the year after the end of time
 PASSED There is no text for an error code of 0
+PASSED Add an offset to the last Julian date of a calendar
+PASSED Subtract an offset from the first Gregorian date of a calendar
 PASSED Multiply 32 bit integers

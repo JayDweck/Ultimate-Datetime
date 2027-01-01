@@ -451,6 +451,16 @@ static void regressionChecks(FILE *ofp)
 		reportCheck(ofp, correct == 3, "There is no text for an error code of 0");
 	}
 
+	// Add an offset to a date and time just before or after a change of calendar
+	{
+		UTCOffset later = createUTCOffset(0, 0, 3, 0, 0, 0, "u-s"), earlier = createUTCOffset(1, 0, 3, 0, 0, 0, "u-s");
+		CalCoords evening = createCalCoords(0, 1752, 9, 2, 23, 0, 0, 0, 0, 17520902), night = offsetCalCoords(evening, later);
+		reportCheck(ofp, night.ccInit == 0 && night.date.dayOfMonth == 14 && night.time.hour == 2 && night.date.calendar == 17520902 &&
+			isEqualCalCoords(convertCalToUTCGregorian(night), offsetCalCoords(convertCalToUTCGregorian(evening), later)),
+			"Add an offset to the last Julian date of a calendar");
+		reportCheck(ofp, isEqualCalCoords(offsetCalCoords(night, earlier), evening), "Subtract an offset from the first Gregorian date of a calendar");
+	}
+
 	// Multiply 32 bit integers
 	{
 		static const uint32_t factors[] = { 0, 1, 3, 65535, 65536, 100000, 1000000000, 2147483648u, 4294967295u };

@@ -646,6 +646,15 @@ It also works out whether the time *would* be repeated in the other frames. Thes
 
 A country changes its calendar at midnight **local** time. So near that moment, the UTC date can be one that the local calendar skipped. The Julian calendar skips nothing. When a translation lands on a skipped date, the code does it again on the Julian calendar, and then converts the result. Look for `isSkippedCalCoords` and `skippedOrValidToJulian`.
 
+`offsetCalCoords`, which adds an offset to a `CalCoords`, does the same:
+
+```python
+>>> evening = CalCoords(1752, 9, 2, 23, calendar=Calendar.BRITAIN)
+>>> night = evening + UTCOffset(3)
+>>> night.month, night.day, night.hour
+(9, 14, 2)
+```
+
 ### Updating stored values
 
 `adjustLocalDatetime` works out the local time again from the ticks. If it is the same as the stored one, nothing changes. Otherwise `futureAdjust` decides whether the time or the instant is kept, as for UTC. There are two special cases:
@@ -995,18 +1004,6 @@ Follow `packaging/README.md`. The version is in four files. Tag only after the t
 - **`dateInit` can't be trusted alone.** A program can set the fields of a `DateCoords` itself and leave that one with any value. See `isInvalidDate`.
 - **Comparing `LocalCalCoords` in different zones or frames calls `abort()`.** This is deliberate. It is an internal type, and such a comparison is always a mistake in the code.
 - **`alignmentInstant` is wrong**, but nothing uses it.
-
-**A known fault near changes of calendar.** Adding an offset to a `CalCoords` can give a date that its calendar skipped. Going back gives a date that converts correctly, but going forward does not:
-
-```python
->>> evening = CalCoords(1752, 9, 2, 23, calendar=Calendar.BRITAIN)
->>> print((evening + UTCOffset(3)).to_gregorian())
-03-Sep-1752 02:00:00.000000000 000000000
->>> print(evening.to_gregorian() + UTCOffset(3))
-14-Sep-1752 02:00:00.000000000 000000000
-```
-
-The second is right. Until this is fixed, convert to the Gregorian calendar before adding an offset. `LocalDatetime` is not affected, since it handles this case itself.
 
 ## 18. Open questions
 

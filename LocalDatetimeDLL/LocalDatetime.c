@@ -1492,7 +1492,16 @@ CalCoords offsetCalCoords(CalCoords cc, UTCOffset off)
 		return cc;
 	}
 	lcc.cc = cc;
-	return offsetLocalCalCoords(lcc, off).cc;
+	cc = offsetLocalCalCoords(lcc, off).cc;
+	if (cc.ccInit == 0 && isSkippedCalCoords(cc))
+	{
+		// The offset crossed a change of calendar, and landed on a date that the calendar skipped.  The Julian calendar has no
+		//	skipped dates, so add the offset on that calendar, then convert to the calendar that was given.
+		uint32_t calendar = cc.date.calendar;
+		lcc.cc = convertCalToJulian(lcc.cc);
+		cc = convertCalToCalendar(offsetLocalCalCoords(lcc, off).cc, calendar);
+	}
+	return cc;
 }
 
 int compareLocalCalCoordsDT(LocalCalCoordsDT lcc1, LocalCalCoordsDT lcc2)
