@@ -2,12 +2,12 @@
 #
 # Double-click Install-Ultimate-Datetime.bat, which runs this.  It asks what to install, shows the list, and then asks again
 # before it changes anything.  Run it again to update or remove Ultimate Datetime.  "Uninstall" in the Start menu, and Windows'
-# own list of apps, run a copy of this with -Remove.
+# own list of apps, run a copy of this with -Remove.  Set-Up-Ultimate-Datetime-Developer.bat runs it with -Developer.
 #
 # It works with Windows PowerShell 5.1, which is part of Windows.  Keep this file in ASCII, as 5.1 misreads anything else.
 # To test a release before it is published, set ULTIMATE_DATETIME_FILES to a folder with its files.
 
-param([switch]$Remove)
+param([switch]$Remove, [switch]$Developer)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue' # Downloads are many times slower with it
@@ -494,12 +494,16 @@ function Install-UltimateDatetime {
     if ($wantCompiler) { Invoke-Part 'Visual Studio' 'Install-Compiler' }
     if ($wantPostgres) { Invoke-Part 'PostgreSQL' 'Install-Postgres' }
 
+    Show-Results
+    if ($wantDemos -and -not (Find-Python)) { Write-Host '  The demonstrations of every language in one window need Python.  The one in C# does not.' }
+}
+
+function Show-Results {
     Write-Step 'The results'
     foreach ($result in $Results) {
         if ($result.Works) { Write-Host "  OK      $($result.Name): $($result.Note)" -ForegroundColor Green }
         else { Write-Host "  FAILED  $($result.Name): $($result.Note)" -ForegroundColor Yellow }
     }
-    if ($wantDemos -and -not (Find-Python)) { Write-Host '  The demonstrations of every language in one window need Python.  The one in C# does not.' }
     if (@($Results | Where-Object { -not $_.Works }).Count) { $script:ExitCode = 1; Write-Host ''; Write-Host 'To try again, run this again.  It keeps what already works.' }
 }
 
@@ -515,6 +519,179 @@ function Install-Compiler {
     return 'Installed'
 }
 
+# ---- For developers
+
+$Project = ''
+
+function Invoke-Test([string]$Name, [string]$Program, [string[]]$Arguments) {
+    # Run something in the project folder, and only show the end of what it says if it fails
+    Write-Step $Name
+    $ErrorActionPreference = 'Continue'
+    Push-Location -LiteralPath $Project
+    try { $output = & $Program @Arguments 2>&1 | ForEach-Object { [string]$_ } }
+    finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) { $output | Select-Object -Last 25 | ForEach-Object { Write-Host "  $_" }; throw "This failed: $Name" }
+    $output | Where-Object { $_ } | Select-Object -Last 2 | ForEach-Object { Write-Host "  $_" }
+}
+
+function Get-VisualStudio {
+    $finder = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    return Get-Output $finder @('-latest', '-products', '*', '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath')
+}
+
+function Get-Project {
+    if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) {
+        Install-Program 'Git' 'Git.Git' 'https://git-scm.com'
+        if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) { throw 'Git was not installed' }
+    }
+    if (Test-Path -LiteralPath (Join-Path $Project '.git')) { return "$Project, which was there already and was not changed" }
+    Write-Step 'Copying the project from GitHub'
+    $from = if ($env:ULTIMATE_DATETIME_REPOSITORY) { $env:ULTIMATE_DATETIME_REPOSITORY } else { 'https://github.com/JayDweck/Ultimate-Datetime.git' }
+    if ((Invoke-Program 'git.exe' @('clone', '--quiet', $from, $Project)) -ne 0) { throw 'Git could not copy the project' }
+    return $Project
+}
+
+function Test-C {
+    if (-not (Test-CCompiler)) { [void](Install-Compiler) }
+    Invoke-Test 'Building the libraries, and running the C tests' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', '.\build.bat', 'test')
+    return 'build.bat test'
+}
+
+function Test-Cpp {
+    $cmake = Join-Path (Get-VisualStudio) 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
+    if (-not (Test-Path -LiteralPath $cmake)) { $cmake = (Get-Command cmake.exe -ErrorAction SilentlyContinue).Source }
+    if (-not $cmake) { throw 'Add "C++ CMake tools for Windows" in the Visual Studio Installer' }
+    Invoke-Test 'Preparing the C++ tests' $cmake @('-S', 'cpp', '-B', 'build/cpp')
+    Invoke-Test 'Building the C++ tests' $cmake @('--build', 'build/cpp', '--config', 'Release')
+    Invoke-Test 'Running the C++ tests' (Join-Path (Split-Path $cmake) 'ctest.exe') @('--test-dir', 'build/cpp', '-C', 'Release', '--output-on-failure')
+    return 'the tests are in cpp'
+}
+
+function Test-CSharp {
+    if (-not (Test-DotNet)) { [void](Install-DotNet) }
+    Invoke-Test 'Running the C# tests' 'dotnet.exe' @('run', '--project', 'csharp/Tests', '-c', 'Release')
+    return 'dotnet run --project csharp/Tests -c Release'
+}
+
+function Get-NewestPython { return Get-Pythons | Where-Object { $_.Version -ge [version]'3.9' } | Sort-Object Version -Descending | Select-Object -First 1 }
+
+function Test-Python {
+    $python = Get-NewestPython
+    if (-not $python) {
+        Install-Program 'Python 3.13' 'Python.Python.3.13' 'https://www.python.org' @('--silent', '--scope', 'user')
+        $python = Get-NewestPython
+        if (-not $python) { throw 'Python was not installed' }
+    }
+    # Its own environment, so that the packages of the computer's Python do not change
+    Invoke-Test 'Making a Python environment in build\venv' $python.Program @('-m', 'venv', 'build\venv')
+    $program = Join-Path $Project 'build\venv\Scripts\python.exe'
+    Invoke-Test 'Adding NumPy and the time zones that the tests compare with' $program @('-m', 'pip', 'install', '-q', '--disable-pip-version-check', 'numpy', 'tzdata')
+    Invoke-Test 'Building the Python package' $program @('-m', 'pip', 'install', '-q', '--disable-pip-version-check', '--force-reinstall', '--no-deps', './python')
+    Invoke-Test 'Running the Python tests' $program @('python\tests\test_ultimate_datetime.py')
+    return 'build\venv\Scripts\python python\tests\test_ultimate_datetime.py'
+}
+
+function Test-R {
+    $r = Find-R
+    if (-not $r) {
+        Install-Program 'R' 'RProject.R' 'https://cran.r-project.org'
+        $r = Find-R
+        if (-not $r) { throw 'R was not installed' }
+    }
+    if (-not (Test-Path 'C:\rtools4*')) { Install-Program 'Rtools' 'RProject.Rtools' 'https://cran.r-project.org/bin/windows/Rtools' }
+    [void](New-Item -ItemType Directory -Force (Join-Path $Project 'build\rlib'))
+    Invoke-Test 'Building the R package, which takes about a minute' (Join-Path (Split-Path $r.Program) 'R.exe') @('CMD', 'INSTALL', '--no-multiarch', '--library=build/rlib', 'r')
+    $before = $env:R_LIBS
+    $env:R_LIBS = Join-Path $Project 'build\rlib'
+    try { Invoke-Test 'Running the R tests' $r.Program @('-e', "setwd('r/tests');source('test.R')") } finally { $env:R_LIBS = $before }
+    return 'the tests are in r\tests'
+}
+
+function Test-Julia {
+    $julia = Find-Julia
+    if (-not $julia) {
+        Install-Program 'Julia' 'Julialang.Julia' 'https://julialang.org'
+        $julia = Find-Julia
+        if (-not $julia) { throw 'Julia was not installed' }
+    }
+    $script = Join-Path $Work 'install.jl'
+    Set-Content -LiteralPath $script -Encoding Ascii -Value 'using Pkg', 'Pkg.add(["Nullables", "UnicodePlots"])'
+    Invoke-Test 'Adding the packages Nullables and UnicodePlots to Julia' $julia.Program @($script)
+    Invoke-Test 'Running the Julia tests, which takes about a minute' $julia.Program @('Julia Integration/UltimateDT.jl')
+    return 'julia "Julia Integration/UltimateDT.jl"'
+}
+
+function Test-Postgres {
+    $servers = @(Find-Postgres)
+    if (-not $servers.Count) {
+        Write-Host ''
+        Write-Host 'The PostgreSQL installer will open.  It asks for a password for the database: choose one, and keep it.'
+        Install-Program 'PostgreSQL 18' 'PostgreSQL.PostgreSQL.18' 'https://www.postgresql.org/download/windows' @('--interactive')
+        $servers = @(Find-Postgres)
+        if (-not $servers.Count) { throw 'PostgreSQL was not installed' }
+    }
+    $server = $servers[0]
+    Invoke-Test "Building the extension for PostgreSQL $($server.Version)" "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', '.\postgres\build.bat', $server.Folder)
+    return "built, but not installed or tested.  As administrator: postgres\build.bat `"$($server.Folder)`" test"
+}
+
+function Install-Developer {
+    Write-Host 'Set up a computer to change Ultimate Datetime' -ForegroundColor Cyan
+    Write-Host 'This copies the whole project, installs what it needs, builds it, and runs its tests.'
+    Write-Host 'You do not need a GitHub account, except to send changes.  To only use the library, run Install-Ultimate-Datetime.bat.'
+    Write-Host ''
+    # If this is already in a copy of the project, use that
+    $above = Split-Path (Split-Path $PSScriptRoot)
+    if ($above -and (Test-Path -LiteralPath (Join-Path $above '.git')) -and (Test-Path -LiteralPath (Join-Path $above 'build.bat'))) { $script:Project = $above }
+    else {
+        $default = Join-Path $env:USERPROFILE 'Ultimate-Datetime'
+        $answer = (Read-Host "Which folder should it go in? [$default]")
+        $script:Project = if ($answer -and $answer.Trim()) { [IO.Path]::GetFullPath($answer.Trim().Trim('"')) } else { $default }
+        if (-not (Test-Path -LiteralPath (Join-Path $Project '.git')) -and (Test-Path -LiteralPath $Project) -and (Get-ChildItem -LiteralPath $Project -Force | Select-Object -First 1)) {
+            throw "$Project has other files.  Choose a new folder."
+        }
+    }
+    $git = Get-Command git.exe -ErrorAction SilentlyContinue
+    $parts = @(
+        [pscustomobject]@{ Name = 'C#'; Needs = '.NET SDK'; Found = Test-DotNet; Function = 'Test-CSharp' }
+        [pscustomobject]@{ Name = 'Python'; Needs = 'Python 3.9 or later'; Found = [bool](Get-NewestPython); Function = 'Test-Python' }
+        [pscustomobject]@{ Name = 'R'; Needs = 'R, with Rtools'; Found = [bool](Find-R) -and (Test-Path 'C:\rtools4*'); Function = 'Test-R' }
+        [pscustomobject]@{ Name = 'Julia'; Needs = 'Julia 1.10 or later'; Found = [bool](Find-Julia); Function = 'Test-Julia' }
+        [pscustomobject]@{ Name = 'PostgreSQL'; Needs = 'PostgreSQL 16, 17 or 18'; Found = [bool]@(Find-Postgres).Count; Function = 'Test-Postgres' }
+    )
+    Write-Host 'The C library is always needed.  Which others will you work on?'
+    $chosen = @(foreach ($part in $parts) {
+        Write-Host "  ($($part.Needs) $(if ($part.Found) { 'is on this computer' } else { 'was not found, so this will install it' }))"
+        if (Read-YesNo "$($part.Name)?" $part.Found) { $part }
+    })
+    Write-Host ''
+    Write-Host 'This will:'
+    if (-not $git) { Write-Host '  - Install Git' }
+    if (-not (Test-CCompiler)) { Write-Host '  - Install Visual Studio Community with C++, which is several gigabytes' }
+    foreach ($part in $chosen) { if (-not $part.Found) { Write-Host "  - Install $($part.Needs)" } }
+    if (Test-Path -LiteralPath (Join-Path $Project '.git')) { Write-Host "  - Use the copy of the project in $Project" } else { Write-Host "  - Copy the project to $Project" }
+    Write-Host "  - Build it, and run the tests for $((@('C', 'C++') + @($chosen | ForEach-Object { $_.Name })) -join ', ')"
+    if (-not (Read-YesNo 'Start?')) { Write-Host 'Nothing was changed.'; return }
+
+    [void](New-Item -ItemType Directory -Force $Target)
+    Invoke-Part 'The project' 'Get-Project'
+    if ($Results[0].Works) {
+        Invoke-Part 'C' 'Test-C'
+        if ($Results[1].Works) {
+            Invoke-Part 'C++' 'Test-Cpp'
+            foreach ($part in $chosen) { Invoke-Part $part.Name $part.Function }
+        }
+    }
+    # Only keep an uninstaller if there is something to remove.  It never deletes the project.
+    if (Test-Path -LiteralPath $ProgramList) { if (-not (Test-Path -LiteralPath $AppEntry)) { Add-Uninstaller } }
+    elseif (-not (Get-ChildItem -LiteralPath $Target -Force | Select-Object -First 1)) { Remove-Item -LiteralPath $Target }
+    Show-Results
+    Write-Host ''
+    Write-Host "Start with DEVELOPER_GUIDE.md in $Project"
+    if (-not (Get-Output 'git.exe' @('config', 'user.email'))) { Write-Host 'Before your first commit, tell Git who you are: git config --global user.name "Your Name", and the same for user.email.' }
+    Write-Host 'To send changes, fork the project on GitHub, and push to your fork.'
+}
+
 $ExitCode = 0
 try {
     if (-not [Environment]::Is64BitOperatingSystem) { throw 'Ultimate Datetime needs 64-bit Windows' }
@@ -522,6 +699,7 @@ try {
     if ($Remove) {
         if (Read-YesNo 'Remove Ultimate Datetime from this computer?' $false) { Uninstall-UltimateDatetime } else { Write-Host 'Nothing was changed.' }
     }
+    elseif ($Developer) { $Version = 'for developers'; Install-Developer }
     else {
         $file = Join-Path $Work 'SHA256SUMS.txt'
         if ($env:ULTIMATE_DATETIME_FILES) { Copy-Item -LiteralPath (Join-Path $env:ULTIMATE_DATETIME_FILES 'SHA256SUMS.txt') $file }

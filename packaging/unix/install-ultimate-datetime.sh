@@ -7,6 +7,9 @@
 # It asks what to install, shows the list, and then asks again before it changes anything.  Run it again to update or remove
 # Ultimate Datetime.  Do not run it with sudo: it asks for your password if it needs to install a program.
 #
+# For people who will change Ultimate Datetime, set-up-ultimate-datetime-developer.sh runs this with --developer.  It copies the
+# whole project from GitHub, installs what it needs, builds it, and runs its tests.
+#
 # It is for any POSIX shell, not only bash.  To test a release before it is published, set ULTIMATE_DATETIME_FILES to a folder
 # with its files, and ULTIMATE_DATETIME_SOURCE to an archive of the source.
 
@@ -272,7 +275,7 @@ install_python() {
 	NOTE="run: '$place/bin/python'"
 }
 
-install_r() {
+get_r() {
 	install_compiler || return 1
 	if ! find_r; then
 		! have Rscript || { problem "This computer has an older R than 4.2.  Get a new one from https://cran.r-project.org."; return 1; }
@@ -283,6 +286,10 @@ install_r() {
 		esac || return 1
 		find_r || { problem "The R of this system is older than 4.2.  Get a new one from https://cran.r-project.org."; return 1; }
 	fi
+}
+
+install_r() {
+	get_r || return 1
 	step "Building the R package, which takes about a minute"
 	package=$(name_of '^ultimatedatetime_.*[.]tar[.]gz$')
 	get_file "$package" || return 1
@@ -299,20 +306,25 @@ END
 	NOTE="in R: library(ultimatedatetime)"
 }
 
-install_julia() {
+get_julia() {
 	if ! find_julia; then
 		step "Installing Julia, with Julia's own installer"
 		fetch https://install.julialang.org "$WORK/julia.sh" && sh "$WORK/julia.sh" --yes < /dev/null || { problem "Julia could not be installed"; return 1; }
 		echo "Julia|juliaup|" >> "$PROGRAMS"
 		find_julia || { problem "Julia was not installed"; return 1; }
 	fi
-	step "Adding packages to Julia, and running the Julia tests, which takes a minute or two"
+	step "Adding the packages Nullables and UnicodePlots to Julia"
 	"$JULIA" -e 'using Pkg; Pkg.add(["Nullables", "UnicodePlots"])' > "$WORK/julia.txt" 2>&1 || { tail -n 15 "$WORK/julia.txt"; problem "Julia could not install its packages"; return 1; }
+}
+
+install_julia() {
+	get_julia || return 1
+	step "Running the Julia tests, which takes a minute or two"
 	"$JULIA" "$FOLDER/Julia Integration/UltimateDT.jl" < /dev/null > "$WORK/julia.txt" 2>&1 || { tail -n 15 "$WORK/julia.txt"; problem "The Julia tests failed"; return 1; }
 	NOTE="in Julia: include(\"$FOLDER/Julia Integration/UltimateDT.jl\")"
 }
 
-install_postgres() {
+get_postgres() {
 	install_compiler || return 1
 	if ! find_postgres; then
 		case "$MANAGER" in
@@ -328,6 +340,10 @@ install_postgres() {
 		esac || return 1
 		find_postgres || { problem "The extension needs PostgreSQL 16 or later.  See https://www.postgresql.org/download."; return 1; }
 	fi
+}
+
+install_postgres() {
+	get_postgres || return 1
 	numbers=
 	for server in $POSTGRES; do
 		step "Building the extension for PostgreSQL ${server%%=*}"
@@ -453,13 +469,7 @@ choose() {
 	echo "The files go in $TARGET"
 	ask "Start?" y || { echo "Nothing was changed."; exit 0; }
 
-	if [ $WANT_BREW = y ]; then
-		step "Installing Homebrew"
-		fetch https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh "$WORK/brew.sh" && /bin/bash "$WORK/brew.sh" <&3
-		for folder in /opt/homebrew/bin /usr/local/bin; do [ ! -x "$folder/brew" ] || PATH="$folder:$PATH"; done
-		export PATH
-		MANAGER=$(manager)
-	fi
+	[ $WANT_BREW = n ] || install_homebrew
 	if part "Ultimate Datetime" install_project; then
 		[ $WANT_COMPILER = n ] || part "Compiler" install_compiler
 		[ $WANT_DEMOS = n ] || part "Demonstrations" install_demonstrations
@@ -468,10 +478,171 @@ choose() {
 		[ $WANT_JULIA = n ] || part "Julia" install_julia
 		[ $WANT_POSTGRES = n ] || part "PostgreSQL" install_postgres
 	fi
+	show_results
+}
+
+show_results() {
 	step "The results"
 	cat "$RESULTS"
-	echo "To remove it later, run: '$TARGET/Uninstall.$ENDING'"
+	[ ! -f "$TARGET/Uninstall.$ENDING" ] || echo "To remove what this installed, run: '$TARGET/Uninstall.$ENDING'"
 	if grep -q "^  FAILED" "$RESULTS"; then CODE=1; echo "To try again, run this again.  It keeps what already works."; fi
+}
+
+install_homebrew() {
+	step "Installing Homebrew"
+	fetch https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh "$WORK/brew.sh" && /bin/bash "$WORK/brew.sh" <&3
+	for folder in /opt/homebrew/bin /usr/local/bin; do [ ! -x "$folder/brew" ] || PATH="$folder:$PATH"; done
+	export PATH
+	MANAGER=$(manager)
+}
+
+# ---- For developers
+
+try() { # NAME PROGRAM...  Run something in the project folder, and only show the end of what it says if it fails
+	title=$1
+	shift
+	step "$title"
+	if (cd "$CLONE" && "$@") > "$WORK/log" 2>&1; then grep . "$WORK/log" | tail -n 2 | sed 's/^/  /'; return 0; fi
+	tail -n 25 "$WORK/log" | sed 's/^/  /'
+	problem "This failed: $title"
+}
+
+get_clone() {
+	have git || install_packages Git git || return 1
+	if [ -e "$CLONE/.git" ]; then NOTE="$CLONE, which was there already and was not changed"; return 0; fi
+	step "Copying the project from GitHub"
+	git clone --quiet "${ULTIMATE_DATETIME_REPOSITORY:-$PROJECT.git}" "$CLONE" || { problem "Git could not copy the project"; return 1; }
+	NOTE="$CLONE"
+}
+
+test_c() { install_compiler && try "Building the libraries, and running the C tests" sh build.sh test && NOTE="sh build.sh test"; }
+
+test_cpp() {
+	have cmake || install_packages CMake cmake || return 1
+	try "Preparing the C++ tests" cmake -S cpp -B build/cpp -DCMAKE_BUILD_TYPE=Release && try "Building the C++ tests" cmake --build build/cpp &&
+		try "Running the C++ tests" ctest --test-dir build/cpp --output-on-failure && NOTE="the tests are in cpp"
+}
+
+test_csharp() {
+	if ! have dotnet; then
+		case "$MANAGER" in
+			apt) apt-cache show dotnet-sdk-10.0 > /dev/null 2>&1 || $SUDO apt-get update -q > /dev/null
+				apt-cache show dotnet-sdk-10.0 > /dev/null 2>&1 || { problem "This system does not have the .NET SDK.  Get it from https://dotnet.microsoft.com/download."; return 1; }
+				install_packages ".NET SDK" dotnet-sdk-10.0 ;;
+			dnf) install_packages ".NET SDK" dotnet-sdk-10.0 ;;
+			pacman) install_packages ".NET SDK" dotnet-sdk ;;
+			*) install_packages ".NET SDK" dotnet ;;
+		esac || return 1
+	fi
+	try "Running the C# tests" dotnet run --project csharp/Tests -c Release && NOTE="dotnet run --project csharp/Tests -c Release"
+}
+
+find_any_python() {
+	for PYTHON in python3 python3.15 python3.14 python3.13 python3.12 python3.11 python3.10 python3.9; do
+		have "$PYTHON" && "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null && return 0
+	done
+	PYTHON=
+	return 1
+}
+
+test_python() {
+	if ! find_any_python; then
+		case "$MANAGER" in brew) install_packages Python python@3.13 ;; pacman) install_packages Python python ;; *) install_packages Python python3 ;; esac || return 1
+		find_any_python || { problem "Python 3.9 or later was not installed"; return 1; }
+	fi
+	# The package has a part in C, which needs Python's files for developers
+	case "$MANAGER" in
+		apt) install_packages "Python's files for developers" python3-venv python3-dev ;;
+		dnf) install_packages "Python's files for developers" python3-devel ;;
+	esac || return 1
+	try "Making a Python environment in build/venv" "$PYTHON" -m venv build/venv &&
+		try "Adding NumPy and the time zones that the tests compare with" build/venv/bin/python -m pip install -q --disable-pip-version-check numpy tzdata &&
+		try "Building the Python package" build/venv/bin/python -m pip install -q --disable-pip-version-check --force-reinstall --no-deps ./python &&
+		try "Running the Python tests" build/venv/bin/python python/tests/test_ultimate_datetime.py &&
+		NOTE="build/venv/bin/python python/tests/test_ultimate_datetime.py"
+}
+
+test_r() {
+	get_r && mkdir -p "$CLONE/build/rlib" && try "Building the R package, which takes about a minute" R CMD INSTALL --library=build/rlib r &&
+		try "Running the R tests" env R_LIBS="$CLONE/build/rlib" "$R" -e 'setwd("r/tests"); source("test.R")' && NOTE="the tests are in r/tests"
+}
+
+test_julia() {
+	get_julia && try "Running the Julia tests, which takes a minute or two" "$JULIA" "Julia Integration/UltimateDT.jl" && NOTE='julia "Julia Integration/UltimateDT.jl"'
+}
+
+test_postgres() {
+	get_postgres || return 1
+	config=${POSTGRES##* }
+	config=${config#*=}
+	try "Building the extension for PostgreSQL" make -C postgres PG_CONFIG="$config" &&
+		NOTE="built in postgres, but not installed or tested.  Then: sudo make install PG_CONFIG=$config"
+}
+
+yes_if() { if [ "$1" = 0 ]; then echo y; else echo n; fi; }
+
+developer() {
+	echo "Set up a computer to change Ultimate Datetime"
+	echo "This copies the whole project, installs what it needs, builds it, and runs its tests."
+	echo "You do not need a GitHub account, except to send changes.  To only use the library, run install-ultimate-datetime.sh."
+	echo
+	# If this is already in a copy of the project, use that
+	CLONE=$(cd "$(dirname "$SCRIPT")/../.." 2>/dev/null && pwd)
+	if [ ! -e "$CLONE/.git" ] || [ ! -f "$CLONE/build.sh" ]; then
+		printf 'Which folder should it go in? [%s] ' "$HOME/Ultimate-Datetime"
+		read -r CLONE <&3
+		case "$CLONE" in '') CLONE="$HOME/Ultimate-Datetime" ;; "~/"*) CLONE="$HOME/${CLONE#"~/"}" ;; /*) ;; *) CLONE="$(pwd)/$CLONE" ;; esac
+		if [ ! -e "$CLONE/.git" ] && [ -d "$CLONE" ] && [ -n "$(ls -A "$CLONE")" ]; then echo "$CLONE has other files.  Choose a new folder."; exit 1; fi
+	fi
+	WANT=
+	: > "$WORK/choices"
+	have git || echo "Install Git" >> "$WORK/choices"
+	find_compiler || echo "Install a C and C++ compiler" >> "$WORK/choices"
+	have cmake || echo "Install CMake" >> "$WORK/choices"
+	echo "The C library is always needed.  Which others will you work on?"
+	have dotnet; found=$?
+	about $found "The .NET SDK"
+	if ask "C#?" "$(yes_if $found)"; then WANT="$WANT csharp"; [ $found = 0 ] || echo "Install the .NET SDK" >> "$WORK/choices"; fi
+	find_any_python; found=$?
+	about $found "Python 3.9 or later"
+	if ask "Python?" "$(yes_if $found)"; then WANT="$WANT python"; [ $found = 0 ] || echo "Install Python" >> "$WORK/choices"; fi
+	find_r; found=$?
+	about $found "R 4.2 or later"
+	if ask "R?" "$(yes_if $found)"; then WANT="$WANT r"; [ $found = 0 ] || echo "Install R" >> "$WORK/choices"; fi
+	find_julia; found=$?
+	about $found "Julia 1.10 or later"
+	if ask "Julia?" "$(yes_if $found)"; then WANT="$WANT julia"; [ $found = 0 ] || echo "Install Julia" >> "$WORK/choices"; fi
+	find_postgres; found=$?
+	about $found "PostgreSQL 16 or later, with its files for developers,"
+	if ask "PostgreSQL?" "$(yes_if $found)"; then WANT="$WANT postgres"; [ $found = 0 ] || echo "Install PostgreSQL" >> "$WORK/choices"; fi
+	WANT_BREW=n
+	if [ "$SYSTEM" = Darwin ] && [ -z "$MANAGER" ] && grep -vqE 'compiler|Julia' "$WORK/choices"; then
+		WANT_BREW=y
+		echo "Install Homebrew, from https://brew.sh, to install the others" >> "$WORK/choices"
+	fi
+	if [ -e "$CLONE/.git" ]; then echo "Use the copy of the project in $CLONE"; else echo "Copy the project to $CLONE"; fi >> "$WORK/choices"
+	echo "Build it, and run the tests for c cpp$WANT" >> "$WORK/choices"
+	echo
+	echo "This will:"
+	sed 's/^/  - /' "$WORK/choices"
+	ask "Start?" y || { echo "Nothing was changed."; exit 0; }
+	[ $WANT_BREW = n ] || install_homebrew
+	if part "The project" get_clone && part C test_c; then
+		part C++ test_cpp
+		for language in $WANT; do part "$language" "test_$language"; done
+	fi
+	# Only keep an uninstaller if there is something to remove.  It never deletes the project.
+	if [ -f "$PROGRAMS" ] && [ ! -f "$LIST" ]; then
+		cp "$SCRIPT" "$TARGET/install-ultimate-datetime.sh"
+		printf '#!/bin/sh\nexec sh "$(dirname "$0")/install-ultimate-datetime.sh" --remove\n' > "$TARGET/Uninstall.$ENDING"
+		chmod +x "$TARGET/Uninstall.$ENDING"
+		printf '%s\n' install-ultimate-datetime.sh "Uninstall.$ENDING" "installed files.txt" > "$LIST"
+	fi
+	show_results
+	echo
+	echo "Start with DEVELOPER_GUIDE.md in $CLONE"
+	[ -n "$(git config user.email 2>/dev/null)" ] || echo 'Before your first commit, tell Git who you are: git config --global user.name "Your Name", and the same for user.email.'
+	echo "To send changes, fork the project on GitHub, and push to your fork."
 }
 
 CODE=0
@@ -481,6 +652,7 @@ if [ "${1:-}" = --remove ]; then
 	if ask "Remove Ultimate Datetime from this computer?" n; then uninstall; else echo "Nothing was changed."; fi
 	exit $CODE
 fi
+if [ "${1:-}" = --developer ]; then developer; exit $CODE; fi
 if [ -n "${ULTIMATE_DATETIME_FILES:-}" ]; then cp "$ULTIMATE_DATETIME_FILES/SHA256SUMS.txt" "$WORK/"
 else
 	have curl || have wget || { echo "This needs curl or wget.  Install one, then run this again."; exit 1; }
