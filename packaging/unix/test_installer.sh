@@ -28,8 +28,15 @@ run() { # CODE ANSWERS PROGRAM...
 	fact "the exit code is $code" [ "$result" = "$code" ]
 }
 # The demonstrations, Python, R, Julia, PostgreSQL, and start
-run 0 "y y y y y y" sh "$HERE/install-ultimate-datetime.sh"
-for part in "Ultimate Datetime" Demonstrations Python R Julia PostgreSQL; do fact "$part works" says "OK      $part:"; done
+if [ "$(uname -sm)" = "Darwin x86_64" ]; then
+	# The installer cannot add PostgreSQL here, and says where to get it.  R came from its own web site.
+	run 1 "y y y y y y" sh "$HERE/install-ultimate-datetime.sh"
+	fact "it says where to get PostgreSQL" says "FAILED  PostgreSQL: .*https://www.postgresql.org"
+else
+	run 0 "y y y y y y" sh "$HERE/install-ultimate-datetime.sh"
+	fact "PostgreSQL works" says "OK      PostgreSQL:"
+fi
+for part in "Ultimate Datetime" Demonstrations Python R Julia; do fact "$part works" says "OK      $part:"; done
 fact "the manual" [ -f "$TARGET/Ultimate Datetime manual.pdf" ]
 echo "Programs that it installed:"; cat "$TARGET/installed programs.txt" 2>/dev/null
 cp "$TARGET/installed programs.txt" "$LOG.programs" 2>/dev/null || : > "$LOG.programs"

@@ -38,6 +38,8 @@ trap 'rm -rf "$WORK"' EXIT
 trap 'exit 1' INT TERM HUP
 RESULTS="$WORK/results"
 : > "$RESULTS"
+# Homebrew has no ready-made programs for these Macs, and building some of them takes hours.  Use those from their own web sites.
+if [ "$SYSTEM-$MACHINE" = Darwin-x86_64 ]; then INTEL_MAC=y; else INTEL_MAC=n; fi
 if [ "$(id -u)" = 0 ]; then SUDO=; else SUDO=sudo; fi
 
 # Questions.  If the script itself came through a pipe, get the answers from the terminal.
@@ -141,7 +143,8 @@ install_project() {
 # ---- Other programs
 
 manager() {
-	if [ "$SYSTEM" = Darwin ]; then have brew && echo brew
+	if [ $INTEL_MAC = y ]; then :
+	elif [ "$SYSTEM" = Darwin ]; then have brew && echo brew
 	elif have apt-get; then echo apt
 	elif have dnf; then echo dnf
 	elif have pacman; then echo pacman
@@ -165,9 +168,21 @@ all_packages() {
 	esac | sort
 }
 
+site() { # NAME
+	case "$1" in
+		Python*) echo https://www.python.org ;;
+		R*) echo https://cran.r-project.org/bin/macosx ;;
+		PostgreSQL*) echo https://www.postgresql.org/download/macosx ;;
+		*CMake*) echo https://cmake.org/download ;;
+		*NET*) echo https://dotnet.microsoft.com/download ;;
+		*) echo "its web site" ;;
+	esac
+}
+
 install_packages() { # NAME PACKAGE...  Install those that are missing, and remember them
 	title=$1
 	shift
+	if [ $INTEL_MAC = y ]; then problem "On a Mac with an Intel processor, get $title from $(site "$title") and install it.  Then run this again."; return 1; fi
 	[ -n "$MANAGER" ] || { problem "This does not know how to install programs on this system.  Install $title, then run this again."; return 1; }
 	new=
 	for package in "$@"; do installed "$package" || new="$new $package"; done
@@ -218,7 +233,8 @@ find_julia() {
 find_postgres() {
 	# Every PostgreSQL from 16 that has the files to build an extension
 	POSTGRES=
-	for config in /usr/lib/postgresql/*/bin/pg_config /usr/pgsql-*/bin/pg_config /opt/homebrew/opt/postgresql@*/bin/pg_config /usr/local/opt/postgresql@*/bin/pg_config "$(command -v pg_config 2>/dev/null)"; do
+	for config in /usr/lib/postgresql/*/bin/pg_config /usr/pgsql-*/bin/pg_config /opt/homebrew/opt/postgresql@*/bin/pg_config /usr/local/opt/postgresql@*/bin/pg_config \
+		/Library/PostgreSQL/*/bin/pg_config /Applications/Postgres.app/Contents/Versions/*/bin/pg_config "$(command -v pg_config 2>/dev/null)"; do
 		[ -x "$config" ] || continue
 		number=$("$config" --version 2>/dev/null | sed -n 's/^PostgreSQL \([0-9]*\).*/\1/p')
 		[ "${number:-0}" -ge 16 ] 2>/dev/null && [ -f "$("$config" --pgxs)" ] && [ -f "$("$config" --includedir-server)/postgres.h" ] && [ -x "$("$config" --bindir)/postgres" ] || continue
@@ -467,8 +483,11 @@ uninstall() {
 # ---- The questions
 
 about() { # FOUND NAME
-	if [ "$1" = 0 ]; then echo "  ($2 is on this computer)"; else echo "  ($2 was not found, so this will install it too)"; fi
+	if [ "$1" = 0 ]; then echo "  ($2 is on this computer)"
+	elif [ $INTEL_MAC = y ] && [ "${2#Julia}" = "$2" ]; then echo "  ($2 was not found.  Get it from $(site "${2#The }") first, as this cannot install it on a Mac with an Intel processor)"; else echo "  ($2 was not found, so this will install it too)"; fi
 }
+
+also() { [ "$1" = 0 ] || [ $INTEL_MAC = y ] || printf '%s' "$2"; } # FOUND TEXT.  What this will install too
 
 choose() {
 	echo "What would you like to install?  Press Enter for the answer in capitals."
@@ -496,15 +515,15 @@ choose() {
 	{
 		echo "Ultimate Datetime, with the libraries for C, C++ and C#, and the manual"
 		[ -z "$need" ] || echo "A C and C++ compiler"
-		[ $WANT_DEMOS = n ] || echo "The demonstrations$(have cmake || echo ', and CMake to build those in C and C++')"
-		[ $WANT_PYTHON = n ] || echo "$([ $found = 0 ] || echo 'Python, and ')Ultimate Datetime and NumPy in a separate Python environment"
-		[ $WANT_R = n ] || echo "$([ $found_r = 0 ] || echo 'R, and ')Ultimate Datetime for R"
-		[ $WANT_JULIA = n ] || echo "$([ $found_julia = 0 ] || echo 'Julia, and ')the Julia packages Nullables and UnicodePlots"
-		[ $WANT_POSTGRES = n ] || echo "$([ $found_postgres = 0 ] || echo 'PostgreSQL, and ')the PostgreSQL extension"
+		[ $WANT_DEMOS = n ] || echo "The demonstrations$(have cmake || also 1 ', and CMake to build those in C and C++')"
+		[ $WANT_PYTHON = n ] || echo "$(also $found 'Python, and ')Ultimate Datetime and NumPy in a separate Python environment"
+		[ $WANT_R = n ] || echo "$(also $found_r 'R, and ')Ultimate Datetime for R"
+		[ $WANT_JULIA = n ] || echo "$(also $found_julia 'Julia, and ')the Julia packages Nullables and UnicodePlots"
+		[ $WANT_POSTGRES = n ] || echo "$(also $found_postgres 'PostgreSQL, and ')the PostgreSQL extension"
 	} > "$WORK/choices"
 	# On a Mac, other programs come from Homebrew
 	WANT_BREW=n
-	if [ "$SYSTEM" = Darwin ] && [ -z "$MANAGER" ]; then
+	if [ "$SYSTEM" = Darwin ] && [ $INTEL_MAC = n ] && [ -z "$MANAGER" ]; then
 		if [ $WANT_PYTHON$found = y1 ] || [ $WANT_R$found_r = y1 ] || [ $WANT_POSTGRES$found_postgres = y1 ]; then
 			WANT_BREW=y
 			echo "Homebrew, from https://brew.sh, to install the other programs" >> "$WORK/choices"
@@ -664,7 +683,7 @@ developer() {
 	about $found "PostgreSQL 16 or later, with its files for developers,"
 	if ask "PostgreSQL?" "$(yes_if $found)"; then WANT="$WANT postgres"; [ $found = 0 ] || echo "Install PostgreSQL" >> "$WORK/choices"; fi
 	WANT_BREW=n
-	if [ "$SYSTEM" = Darwin ] && [ -z "$MANAGER" ] && grep -vqE 'compiler|Julia' "$WORK/choices"; then
+	if [ "$SYSTEM" = Darwin ] && [ $INTEL_MAC = n ] && [ -z "$MANAGER" ] && grep -vqE 'compiler|Julia' "$WORK/choices"; then
 		WANT_BREW=y
 		echo "Install Homebrew, from https://brew.sh, to install the others" >> "$WORK/choices"
 	fi

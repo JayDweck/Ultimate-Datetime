@@ -78,7 +78,7 @@ curl -fsSLO https://github.com/JayDweck/Ultimate-Datetime/releases/latest/downlo
 sh install-ultimate-datetime.sh
 ```
 
-It asks the same kind of questions. It needs Debian, Ubuntu, Fedora, Arch Linux or a system like them, or a Mac. Programs come from the system itself, or from [Homebrew](https://brew.sh) on a Mac. Do not run it with `sudo`: it asks for your password if it needs it. Python gets its own environment, as new systems do not let other packages into theirs. To remove everything, run the `Uninstall` file that it names at the end.
+It asks the same kind of questions. It needs Debian, Ubuntu, Fedora, Arch Linux or a system like them, or a Mac. Programs come from the system itself, or from [Homebrew](https://brew.sh) on a Mac with Apple silicon. On a Mac with an Intel processor, it installs Julia, but you must install Python, R or PostgreSQL yourself first. Do not run it with `sudo`: it asks for your password if it needs it. Python gets its own environment, as new systems do not let other packages into theirs. To remove everything, run the `Uninstall` file that it names at the end.
 
 Or get the files yourself. The [latest release](https://github.com/JayDweck/Ultimate-Datetime/releases/latest) has these, so you don't need to build anything. `1.0.0` stands for the version.
 

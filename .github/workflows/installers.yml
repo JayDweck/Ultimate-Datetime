@@ -89,6 +89,9 @@ jobs:
         with:
           path: files
           merge-multiple: true
+      # Homebrew has no R for these, so the installer expects one from R's own web site
+      - uses: r-lib/actions/setup-r@v2
+        if: matrix.os == 'macos-26-intel'
       - name: Check the scripts
         if: matrix.name == 'Ubuntu'
         run: shellcheck -s sh -S warning packaging/unix/*.sh
