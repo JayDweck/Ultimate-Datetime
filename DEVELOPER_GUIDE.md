@@ -664,13 +664,13 @@ flowchart LR
 |---|---|
 | The version has no rule | When the previous version ended |
 | It has a rule, but none of its lines apply that year | On 1 January after the last year with one, or when the previous version ended |
-| A rule set applies | At the first change in the first year of that set, or when the previous version ended |
+| A rule set applies | At the first change in the first year of that set, or on 1 January of that year if no line applied the year before, or when the previous version ended |
 
 It works backwards because the end of a version is known, while its start depends on the version before. Each period has the wall clock time at both ends, `fromCoords` and `untilCoords`, and the jump between it and the one before, `beginJump`.
 
 The function then checks itself. The end of each period plus the jump must equal the start of the next, and both must be the same instant in universal time. If not, **it calls `abort()`**, so a mistake in new data is found at once and can't give wrong answers.
 
-Some zones have empty periods, which start and end at the same moment. They are harmless. New York has 19 periods in total. You can see them all in `Ultimate Datetime/timezoneperiods.output`.
+Some zones have empty periods, which start and end at the same moment. They are harmless. [New York](#an-example-new-york) has three. The periods of every zone are in `Ultimate Datetime/timezoneperiods.output`.
 
 ### Finding the offset
 
@@ -708,6 +708,107 @@ It also works out whether the time *would* be repeated in the other frames. Thes
 ### Segments
 
 `createBracketingSegments` divides a year at each change of saving. It adds 31 December of the year before and 1 January of the year after, because a time near midnight on 1 January can be in another year in another frame. A year can have up to `maxPeriodSegments` segments.
+
+### An example: New York
+
+This follows New York from IANA's file to the offset for one date.
+
+**1. IANA's lines.** The zone has six versions. Each is in effect until the date at its end:
+
+```text
+Zone America/New_York	-4:56:02 -	LMT	1883 Nov 18 17:00u
+			-5:00	US	E%sT	1920
+			-5:00	NYC	E%sT	1942
+			-5:00	US	E%sT	1946
+			-5:00	NYC	E%sT	1967
+			-5:00	US	E%sT
+```
+
+So New York first used its own solar time, and then followed either the national rule or its own. These are some of the lines of the two rules:
+
+```text
+Rule	US	1918	1919	-	Mar	lastSun	2:00	1:00	D
+Rule	US	1918	1919	-	Oct	lastSun	2:00	0	S
+Rule	US	1942	only	-	Feb	9	2:00	1:00	W # War
+Rule	US	1945	only	-	Aug	14	23:00u	1:00	P # Peace
+Rule	US	1945	only	-	Sep	30	2:00	0	S
+Rule	US	2007	max	-	Mar	Sun>=8	2:00	1:00	D
+Rule	US	2007	max	-	Nov	Sun>=1	2:00	0	S
+Rule	NYC	1921	1966	-	Apr	lastSun	2:00	1:00	D
+Rule	NYC	1921	1954	-	Sep	lastSun	2:00	0	S
+Rule	NYC	1955	1966	-	Oct	lastSun	2:00	0	S
+```
+
+**2. The generator's output.** Each zone line becomes one row of `timezones.h`. Solar time is 4:56:01.60, not 4:56:02, because the generator [takes the exact offset from a comment](#its-steps) in the file. The last version has the year 1,000,000,000, which means that it does not end.
+
+The lines of a rule are grouped into sets. A new set begins in each year when the lines that apply are different. So `NYC` has three: 1920, 1921 to 1954, and 1955 to 1966. `US` has ten, including one for 1943 and 1944, which comes from a [line that the generator added](#rules-for-1-january).
+
+**3. The periods.** The six versions become 19 periods. The first column is the version, and times are wall clock times:
+
+| Version | Period | From | Until | Lines of the set |
+|---|---|---|---|---|
+| 1 | 1 | The Big Bang | 18 Nov 1883 12:03:58.40 | None. Solar time |
+| 2, `US` | 2 | 18 Nov 1883 12:00 | 1 Jan 1918 | None yet |
+| | 3 | 1 Jan 1918 | 1 Jan 1920 | March and October |
+| 3, `NYC` | 4 | 1 Jan 1920 | 1 Jan 1920 | Empty |
+| | 5 | 1 Jan 1920 | 24 Apr 1921 02:00 | March and October |
+| | 6 | 24 Apr 1921 03:00 | 1 Jan 1942 | April and September |
+| 4, `US` | 7 | 1 Jan 1942 | 1 Jan 1942 | Empty |
+| | 8 | 1 Jan 1942 | 1 Jan 1943 | January (added) and February |
+| | 9 | 1 Jan 1943 | 14 Aug 1945 19:00 | January (added). Saving all year |
+| | 10 | 14 Aug 1945 19:00 | 1 Jan 1946 | August and September |
+| 5, `NYC` | 11 | 1 Jan 1946 | 24 Apr 1955 02:00 | April and September |
+| | 12 | 24 Apr 1955 03:00 | 1 Jan 1967 | April and October |
+| 6, `US` | 13 | 1 Jan 1967 | 1 Jan 1967 | Empty |
+| | 14 | 1 Jan 1967 | 6 Jan 1974 02:00 | April and October |
+| | 15 | 6 Jan 1974 03:00 | 23 Feb 1975 02:00 | January and October |
+| | 16 | 23 Feb 1975 03:00 | 25 Apr 1976 02:00 | February and October |
+| | 17 | 25 Apr 1976 03:00 | 5 Apr 1987 02:00 | Last Sunday in April, and October |
+| | 18 | 5 Apr 1987 03:00 | 11 Mar 2007 02:00 | First Sunday in April, and October |
+| | 19 | 11 Mar 2007 03:00 | The end of time | March and November |
+
+Some things to see in it:
+
+- **Most sets begin at a change of the clocks.** So one period ends at 02:00 and the next begins at 03:00, and `beginJump` is 1 hour.
+- **A set begins on 1 January if no line applied the year before.** `US` has no lines for 1917, 1941 or 1966, and `NYC` has none for 1919.
+- **That is why three periods are empty.** In 1920, 1942 and 1967, the set begins on 1 January, which is also when the version began. The code still adds the part of the version before the set, and nothing is left for it. In 1946 the `NYC` lines already applied the year before, so there is no empty period.
+- **The first two overlap.** At noon on 18 November 1883, the clocks went back by 3 minutes and 58.4 seconds. The times between happened twice:
+
+```python
+>>> for n in (1, 2):
+...     print(LocalDatetime(1883, 11, 18, 12, 2, zone="America/New_York", occurrence=n).to_utc())
+18-Nov-1883 16:58:01.600000000 000000000 UTC
+18-Nov-1883 17:02:00.000000000 000000000 UTC
+```
+
+**4. The offset for a date.** This finds it for 09:30 on 4 July 2026:
+
+1. **The period.** The binary search finds the first period that ends after the time. That is 19.
+2. **The segments of 2026.** Its set has two lines. The second Sunday in March is 8 March, and the first Sunday in November is 1 November:
+
+   | From | Until | Saving |
+   |---|---|---|
+   | 1 January | 8 March 02:00 | 0 |
+   | 8 March 03:00 | 1 November 02:00 | 1 hour |
+   | 1 November 01:00 | The end of the year | 0 |
+
+3. **The segment.** The first that ends after the time is the second. The time is after its start, so it was not skipped. It is before the start of the third, so it is not repeated.
+4. **The offset.** -5 hours and 1 hour of saving is -4 hours, so universal time is 13:30:
+
+```python
+>>> t = LocalDatetime(2026, 7, 4, 9, 30, zone="America/New_York")
+>>> t.daylight_saving_minutes
+60
+>>> print(t.to_utc())
+04-Jul-2026 13:30:00.000000000 000000000 UTC
+```
+
+The same steps show that the clocks stayed forward in the winter of 1943. The time is in period 9, which has saving all year:
+
+```python
+>>> [LocalDatetime(year, 1, 15, 12, zone="America/New_York").daylight_saving_minutes for year in (1942, 1943, 1944, 1974, 2026)]
+[0, 60, 60, 60, 0]
+```
 
 ### Changes of calendar
 
