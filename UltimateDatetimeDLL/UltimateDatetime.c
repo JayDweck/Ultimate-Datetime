@@ -1,29 +1,4 @@
 #include "UltimateDatetime.h"
-//#include <Windows.h> // Necessary to implement DllMain
-
-//BOOL APIENTRY DllMain(
-//HANDLE hModule,	// Handle to DLL module
-//	DWORD ul_reason_for_call,
-//	LPVOID lpReserved ) // Reserved
-//{
-//	switch ( ul_reason_for_call )
-//	{
-//		case DLL_PROCESS_ATTACH:
-//		// A process is loading the DLL.
-//			initLeapSeconds();
-//		break;
-//		case DLL_THREAD_ATTACH:
-//		// A process is creating a new thread.
-//		break;
-//		case DLL_THREAD_DETACH:
-//		// A thread exits normally.
-//		break;
-//		case DLL_PROCESS_DETACH:
-//		// A process unloads the DLL.
-//		break;
-//	}
-//	return TRUE;
-//}
 
 // Get number of Tick bits
 int getTickBits()
@@ -4343,16 +4318,6 @@ UTCDatetime calcTicks(UTCDatetime utcIn, uint32_t nanosecond, uint32_t attosecon
 			the last known leap second was 31 Dec 2016.  Thus, the last block of 400 years
 			to have discontinuities is from 2000 - 2399.  Treat the period after that
 			separately.  */
-			// Check for the invalid period
-			//if (utc.year == 1582 && utc.month == 10 && utc.dayOfMonth > 4 && utc.dayOfMonth < 15
-			//		&& utc.calendar != 1)
-			//{
-			//	// Invalid date - calendar skips from Oct 4 to Oct 15, 1582.  Set to zero.
-			//	u2.tai = createTicks(0, 0, 0, 0);
-			//	u2.taiInit = 1; // Indicate tai has been initialized to avoid needless recalcs
-			//	return u2;
-			//}
-
 			//  Handle the end of 1582
 			if (utc.year == 1582)
 			{
@@ -7807,12 +7772,6 @@ TAIRelDatetime doubleMultRelDatetime(UncertainDouble rr, TAIRelDatetime re1)
 			//	precision of the 2 factors
 			// However, there is no need to compute the precision, as it will be derived
 			//	from the uncertainty
-			//***
-			//fracprec1 = rr.precision / fabs(rr.value);
-			//fracprec2 = 1.e9 * precSecondsTAIRelDatetime[re1.precision + poff] / gigasecs;
-			//fracprec = (fracprec1 > fracprec2 ? fracprec1 : fracprec2);
-			//prec = fracprec * gigaprod; // Absolute precision in gigaseconds
-			//***
 			//
 			// The fractional uncertainty is the sum of the 2 fractional uncertainties
 			//	Bound the uncertainty of the TAIRelDatetime, since the multiplication
@@ -7994,9 +7953,7 @@ UTCDatetime deriveUTCDatetimeNearJump(TAITicks t1, int8_t precision, int8_t unce
 	int isLeapSec;
 
 	static const int32_t bbYear = -826151188; // Big Bang year + 13e9
-//	int32_t oct4 = monthDayToDayOfYear(10, 4, 0);
 	static const uint32_t secondsIn4JulianYears = 126230400; // 1461 * secondsPerDay; 
-//	static const uint32_t lengthOfCreation = 561600; // 6 * secondsPerDay + secondsPerDay / 2;
 
 	// Julian year initializations - 4 year cycle with one leap year every 4 years
 	//   There are 2 different year lengths, but every 4 year cycle is the same length
@@ -8735,166 +8692,6 @@ UTCDatetime deriveUTCDatetimeNearJump(TAITicks t1, int8_t precision, int8_t unce
 	// Should never get here
 	return utc;
 }
-
-//uint8_t dayOfTheWeek(int8_t gigayear, int32_t year, uint8_t month, uint8_t dayOfMonth, uint32_t calendar)
-//{
-//	// Calculate the day of the week, where 0 = Sunday, for a local or UTC date.
-//	//	Return an initializaiton bit field incremented by 8 if the date is invalid.
-//	/* Use an algorithm based only on these elements.  An alternative, which is to create a
-//		UTCDatetime, then calculate the number of days since the Big Bang would be
-//		complicated when applied to local datetimes as, for example, part of Thursday UTC is
-//		Wednesday EST. */
-//
-//	// Perfomr error checking.  Need to allow dates from Dec 24 13,826,151,189 BCE through
-//	//	1 Jan 100,000,000,000 to allow for local dates
-//
-//	/* The potential errors involve the first 6 bits of the flag.
-//		Since the valid return values are 0 - 6, by adding 8 to init,
-//		and returning init, we can identify the errors. */
-//
-//	int borrow, dayOfWeekJan1, nLeapYears, yearsIntoCycle;
-//	uint32_t remYears, fullGigaYears;
-//	DateCoords date1, date2;
-//
-//	// Estalish reference points
-//	int dayOfWeekCreation = 4; // 25 Dec 13,826,151,189 BCE is a Thursday
-//	int dayOfWeekPrehistoric = 4; // 1 Jan 13,826,151,188 BCE is a Thursday
-//	int dayOfWeekGregorian = 5; // 15 Oct 1582 is a Friday 
-//	int dayOfWeek1583 = 6; // 1 Jan 1583 is a Saturday 
-//	int dayOfWeek1600 = 6; // 1 Jan 1600 is a Saturday 
-//
-//	// Check datetime elements
-//	uint16_t init = checkDatetimeElements(gigayear, year, month, dayOfMonth, 0, 0,
-//						   0, 0, 0, 99, 0, calendar, 0);
-//
-//	// Expand the valid date range by one day on either side to support local dates
-//	if (gigayear == 100 && year == 0 && month == 1 && dayOfMonth == 1) 
-//					init &= ~TimeGtMax; // 1 Jan 100,000,000,000 is a valid local date
-//	if (gigayear == -13 && year == bbYear && month == 12 && dayOfMonth == 24)
-//					init &= ~NegativeTime; // 24 Dec 13,826,151,189 BCE is a valid local date
-//
-//	// If any of the above tests have failed, return
-//	if (init != 0)
-//	{
-//		return 8 + (uint8_t)init;
-//	}
-//	// Convert to a UTC Gregorian date, if necessary
-//	if (calendar != 0)
-//	{
-//		// Create a DateCoords with the year, month and dayOfMonth
-//		date1.gigayear = gigayear;
-//		date1.year = year;
-//		date1.month = month;
-//		date1.dayOfMonth = dayOfMonth;
-//		date1.calendar = calendar;
-//		date1.dateInit = 0;
-//		// Convert to a UTC Gregorian
-//		date2 = convertToUTCGregorian(date1);
-//		gigayear = date2.gigayear;
-//		year = date2.year;
-//		month = date2.month;
-//		dayOfMonth = date2.dayOfMonth;
-//	}
-//	//  Detemine the period
-//	if (gigayear == -13 && year == bbYear)
-//	{
-//		// Within the Creation period
-//		//	The 25th is a Thursday
-//		return (dayOfMonth - 25 + dayOfWeekCreation) % 7;
-//	}
-//	if  ((gigayear < 0) || 
-//		(gigayear == 0 && year < 1582) || // Before 1582
-//		(gigayear == 0 && year == 1582 && monthDayToDayOfYear(month, dayOfMonth, 0) <= monthDayToDayOfYear(10, 4, 0)) || // Before change to Gregorian calendar
-//		(gigayear == 0 && year < 1923 && calendar == 1) ) // Latest usage of Julian calendar
-//	{
-//		/*  In the determination of day of the week, we observe there are 14 types of years:
-//			Non-leap years beginning on Sunday, Monday,...Saturday, respecitvely and
-//			leap years beginning on Sunday, Monday,...Saturday, respectively.  During the
-//			Julian period, leap years appear in a regular, 4 year cycle.  As such, the
-//			types of year from a day of the week, perspective repeat in a 28 year cycle.
-//			E.g., If 1 Jan in year x is a Thursday, then 1 Jan in year 28 + x is also a
-//			Thursday.*/
-//		fullGigaYears = gigayear + 13;
-//		borrow = 0;
-//		if (year <= bbYear) // Period starts 1 Jan -13,826,151,187.
-//		{						//   To be a full billion years, must be
-//				fullGigaYears --;	// at least within -12,826,151,187.
-//				borrow = e9;
-//		}
-//		//				    # of 10 year periods < 1.3e9
-//		remYears = 10 * (((e9/10) * fullGigaYears) % 28); // < 280 years
-//		remYears = (remYears + year + borrow - bbYear - 1) % 28; // < 28 years
-//		/* The first year in a 28 year cycle begins on a Thursday.  The fourth
-//			year in the cycle is the first leap year. 
-//			
-//			If 1 Jan in the first year (year 0) of the cycle is the ith day of the week,
-//			 1 Jan in year n is i + [n + (number of leap years through year n - 1)] % 7.
-//			 Number of leap years through year n - 1 is (n - 1) / 4   */
-//
-//		dayOfWeekJan1 =  (dayOfWeekPrehistoric + remYears + (remYears / 4)) % 7;
-//		return (monthDayToDayOfYear(month, dayOfMonth, numLeapDays(gigayear, year, calendar)) - 1 + dayOfWeekJan1) % 7;
-//	}
-//	if (gigayear == 0 && year == 1582)
-//	{
-//		// At the end of 1582
-//		return (dayOfWeekGregorian + monthDayToDayOfYear(month, dayOfMonth,0) - monthDayToDayOfYear(10,15,0)) % 7;
-//	}
-//	if (gigayear == 0 && year > 1582 && year < 1600)
-//	{
-//		// At the end of the 16th century - 2nd year is a leap year
-//		remYears = year - 1583;
-//		dayOfWeekJan1 =  (dayOfWeek1583 + remYears + ( (remYears + 2) / 4)) % 7;
-//		return (monthDayToDayOfYear(month, dayOfMonth, numLeapDays(gigayear, year, calendar)) - 1 + dayOfWeekJan1) % 7;
-//	}
-//	if (gigayear > 0 || (gigayear == 0 && year >= 1600)) 
-//	{
-//		// The years in this period have 400 year cycles, so the day of the week of 1 Jan
-//		//	has a 2800 year cycle.
-//		fullGigaYears = gigayear;
-//		borrow = 0;
-//		if (fullGigaYears > 0 && year < 1600) // Period starts 1 Jan 1600.
-//		{						//   To be a full billion years, must be
-//				fullGigaYears --;	// at least after 1,000,001,600.
-//				borrow = e9;
-//		}
-//		//				    # of 100 year periods < 1.3e8
-//		remYears = 100 * (((e9/100) * fullGigaYears) % 28); // < 2800 years
-//		remYears = (remYears + year + borrow - 1600) % 2800; // < 2800 years
-//		yearsIntoCycle = remYears;
-//		/* The first year in a 2800 year cycle begins on the same day as 1 Jan 1600.
-//			The first year in the cycle is the first leap year on centuries that
-//			are multiples of 400.  In other centuries, the fifth year in the cycle is
-//			the first leap year.
-//			
-//			If 1 Jan in the first year (year 0) of the cycle is the ith day of the week,
-//			 1 Jan in year n is i + [n + (number of leap years through year n - 1)] % 7.
-//
-//			 In order to compute the number of leap years through a given year, observe:
-//			 - There are 97 leap years in every 400 year period
-//			 - Centuries beginning with years that are not a multiple of 400 have 24 leap years
-//			 - Centuries beginning with years that are multiples of 400 have 25 leap years */
-//		
-//		nLeapYears = (remYears / 400) * 97;
-//		remYears = remYears % 400;
-//
-//		nLeapYears += (remYears / 100) * 24;
-//		if (remYears >= 100) nLeapYears++;
-//
-//		remYears = remYears % 100;
-//		nLeapYears += (remYears + 3) / 4; // First year in the cycle is a leap year
-//
-//		/* If the century preceding the date is not a multiple of 400,
-//			the first four year period does not have a leap year.
-//			Be sure not to subtract a leap year unless one was added
-//			in the previous calculation. */
-//		if ( ((year / 100) % 4 != 0 ) && (remYears >= 1) ) nLeapYears--;
-//
-//		dayOfWeekJan1 =  (dayOfWeek1600 + yearsIntoCycle + nLeapYears) % 7;
-//		return (monthDayToDayOfYear(month, dayOfMonth, numLeapDays(gigayear, year, calendar)) - 1 + dayOfWeekJan1) % 7;
-//	}
-//	// Can't get here
-//	return 0;
-//}
 
 uint8_t dayOfTheWeek(DateCoords date)
 {
@@ -9884,7 +9681,6 @@ uint8_t numDaysToSkip(uint32_t calendar)
 
 	*/
 
-//	static const DateCoords skip10 = { 0, 1582, 10, 4, 0, 0 };
 	static const DateCoords skip11 = { 0, 1700, 03, 01, 0, 0 };
 
 	DateCoords date1;
