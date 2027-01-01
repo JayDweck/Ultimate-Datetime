@@ -36,10 +36,15 @@ function Read-YesNo([string]$Question, [bool]$Default = $true) {
 
 function Write-Step([string]$Text) { Write-Host ''; Write-Host $Text -ForegroundColor Cyan }
 
+filter ConvertTo-Line {
+    # An empty line on the error output would be shown as the name of an exception
+    if ($_ -is [Management.Automation.ErrorRecord]) { [string]$_.TargetObject } else { [string]$_ }
+}
+
 function Invoke-Program([string]$Program, [string[]]$Arguments) {
     # Run a program and show what it says.  PowerShell 5.1 would treat anything on the error output as a failure.
     $ErrorActionPreference = 'Continue'
-    & $Program @Arguments 2>&1 | ForEach-Object { Write-Host ('  ' + $_) }
+    & $Program @Arguments 2>&1 | ConvertTo-Line | ForEach-Object { Write-Host ('  ' + $_) }
     return $LASTEXITCODE
 }
 
@@ -528,7 +533,7 @@ function Invoke-Test([string]$Name, [string]$Program, [string[]]$Arguments) {
     Write-Step $Name
     $ErrorActionPreference = 'Continue'
     Push-Location -LiteralPath $Project
-    try { $output = & $Program @Arguments 2>&1 | ForEach-Object { [string]$_ } }
+    try { $output = & $Program @Arguments 2>&1 | ConvertTo-Line }
     finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { $output | Select-Object -Last 25 | ForEach-Object { Write-Host "  $_" }; throw "This failed: $Name" }
     $output | Where-Object { $_ } | Select-Object -Last 2 | ForEach-Object { Write-Host "  $_" }
