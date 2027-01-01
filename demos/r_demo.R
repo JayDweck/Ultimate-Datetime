@@ -206,7 +206,7 @@ demonstration <- function(options) {
   }
 
   stop_at <- Inf
-  files <- c("/" = "index.html", "/style.css" = "style.css", "/app.js" = "app.js", "/text.json" = "text.json")
+  files <- c("/" = "index.html", "/style.css" = "style.css", "/app.js" = "app.js", "/code.js" = "code.js", "/text.json" = "text.json")
   types <- c(html = "text/html", css = "text/css", js = "text/javascript", json = "application/json")
   handler <- function(path, query, body, headers) {
     path <- sub("^/custom/ultimate_datetime", "", path)

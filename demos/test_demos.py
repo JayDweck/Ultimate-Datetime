@@ -162,7 +162,7 @@ def main():
             assert len(events) == len(TEXT["events"]) and now[8] == "Asia/Tokyo" and abs(now[0] - time.gmtime().tm_year) <= 1
             assert [round(e["years"]) for e in events[:3]] == [round(e["years"]) for e in demos[0].question("timeline")["events"][:3]]
             assert [(e["text"], e["tai"]) for e in events] == [(e["text"], e["tai"]) for e in demos[0].question("timeline")["events"]]
-            for name in ("index.html", "style.css", "app.js", "text.json"):
+            for name in ("index.html", "style.css", "app.js", "code.js", "text.json"):
                 with urllib.request.urlopen(demo.address + name.replace("index.html", ""), timeout=60) as reply:
                     if reply.read() != (HERE / "web" / name).read_bytes():
                         failures += 1

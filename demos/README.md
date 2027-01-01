@@ -60,4 +60,6 @@ The switch below the languages changes between the compiled and `ctypes` version
 python demos/test_demos.py
 ```
 
+Most pages also show the code for what you just did, in the chosen language. `web/code.js` writes it, for all of the languages, from the values on the page. It is an illustration: the pages never run it. After a change to it, run `python demos/test_code.py`, which runs the code for some examples and checks the results beside it.
+
 This asks every language the same questions, checks that the answers are the same, then presses every button on every page.

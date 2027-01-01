@@ -319,7 +319,7 @@ decode(value) = String(let bytes = UInt8[], i = 1, raw = codeunits(replace(value
 end)
 
 const WEB = joinpath(@__DIR__, "web")
-const FILES = Dict("/" => ("index.html", "text/html"), "/style.css" => ("style.css", "text/css"), "/app.js" => ("app.js", "text/javascript"),
+const FILES = Dict("/" => ("index.html", "text/html"), "/style.css" => ("style.css", "text/css"), "/app.js" => ("app.js", "text/javascript"), "/code.js" => ("code.js", "text/javascript"),
     "/text.json" => ("text.json", "application/json"))
 const ONE_AT_A_TIME = ReentrantLock() # Since check changes where Julia prints
 const STOP_AT = Ref(Inf)
