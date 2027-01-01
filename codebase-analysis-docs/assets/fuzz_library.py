@@ -273,6 +273,8 @@ static void showSum(double want, double sum, RelCalCoords r, const char * result
 	printf("  period %s, precision %d uncertainty %d end of month %d, result %s\n  TAI %llu %018llu, uncertainty %.17g, not %.17g\n", asStringRelCalCoords(r, text), r.precision,
 		r.uncertainty, r.endOfMonth, result, (unsigned long long)ticks.seconds, (unsigned long long)ticks.attoseconds, sum, want);
 }
+/* Nothing is after the last year, so a month or year that would end after it is shorter */
+static int atEnd(int gigayear, int64_t year) { return gigayear == 99 && year == 999999999; }
 static void checkAddCalendar(UTCDatetime u, LocalDatetime t, RelCalCoords r)
 {
 	char text[200];
@@ -285,7 +287,7 @@ static void checkAddCalendar(UTCDatetime u, LocalDatetime t, RelCalCoords r)
 	if (a.taiInit == 0)
 	{
 		want = length + secondsUncertainty(u.uncertainty, u.precision, 0); sum = secondsUncertainty(a.uncertainty, a.precision, 0);
-		if (want > 1e-17 && (sum < least * want || sum > most * want + (a.gigayear == 0 && a.year >= 1961 && a.year <= 1972 ? 0.25 : 0))) { wrong("a time plus a calendar length has another uncertainty"); showSum(want, sum, r, asStringUTCDatetime(a, text, 0), a.tai); }
+		if (want > 1e-17 && ((sum < least * want && !atEnd(a.gigayear, a.year)) || sum > most * want + (a.gigayear == 0 && a.year >= 1961 && a.year <= 1972 ? 0.25 : 0))) { wrong("a time plus a calendar length has another uncertainty"); showSum(want, sum, r, asStringUTCDatetime(a, text, 0), a.tai); }
 	}
 	/* The first hour of a local time can be shorter, and so can a month or year when a calendar changed */
 	if (b.ldtInit == 0 && !(t.gigayear == -13 && t.year == bbYear) && !(t.calendar != 0 && t.precision >= 4 && t.uncertainty == 0))
@@ -294,7 +296,9 @@ static void checkAddCalendar(UTCDatetime u, LocalDatetime t, RelCalCoords r)
 		if (b.gigayear == 0 && b.year >= 1960 && b.year <= 1972) jump = 0.25;
 		/* These days were repeated in Alaska, Samoa and Kwajalein, so they had 48 hours */
 		if (b.gigayear == 0 && (b.year == 1867 || b.year == 1892 || b.year == 1969) && t.precision == 3) jump = 86400;
-		if (want > 1e-17 && (sum < least * want || sum > most * want + jump)) { wrong("a local time plus a calendar length has another uncertainty"); showSum(want, sum, r, asStringLocalDatetime(b, text), b.tai); }
+		/* These days were skipped in Manila, Guam, Kwajalein, Kiribati, Samoa and Tokelau, so a day that ends in one is shorter */
+		if (b.gigayear == 0 && (b.year == 1844 || b.year == 1845 || b.year == 1993 || b.year == 1994 || b.year == 1995 || b.year == 2011) && t.precision == 3) least = 0;
+		if (want > 1e-17 && ((sum < least * want && !atEnd(b.gigayear, b.year)) || sum > most * want + jump)) { wrong("a local time plus a calendar length has another uncertainty"); showSum(want, sum, r, asStringLocalDatetime(b, text), b.tai); }
 	}
 }
 static void checkRel(TAIRelDatetime r)
