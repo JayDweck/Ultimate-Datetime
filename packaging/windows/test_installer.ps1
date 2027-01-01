@@ -20,7 +20,12 @@ $first = Invoke-Installer $everything
 Test-Fact ($first.Code -eq 0) 'everything was installed'
 foreach ($part in 'Manual', 'Libraries', 'Demonstrations', 'Python', 'R', 'Julia', 'PostgreSQL') { Test-Fact ($first.Text -match "OK +${part}:") "$part works" }
 foreach ($file in 'Demonstrations\launcher.bat', 'Demonstrations\demos\wpf\UltimateDatetimeDemo.exe', 'Libraries\x64\Release\LocalDatetimeDLL.dll', 'Manual\Ultimate Datetime.pdf') { Test-Fact (Test-Path (Join-Path $target $file)) $file }
-Test-Fact (@(Get-ChildItem $menu).Count -eq 3) 'three shortcuts'
+Test-Fact (@(Get-ChildItem $menu).Count -eq 4) 'four shortcuts'
+$entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ultimate Datetime'
+Test-Fact ((Get-ItemProperty $entry).UninstallString -match '-Remove$') 'it is in the list of apps'
+$record = Join-Path $target 'installed programs.txt'
+$programs = @(if (Test-Path $record) { Get-Content $record })
+Write-Host "Programs that it installed: $($programs -join ', ')"
 $server = Get-ChildItem 'HKLM:\SOFTWARE\PostgreSQL\Installations' | Select-Object -First 1
 Test-Fact (Test-Path (Join-Path $server.GetValue('Base Directory') 'lib\ultimate_datetime.dll')) 'the extension is in PostgreSQL'
 
@@ -44,8 +49,21 @@ Test-Fact ($third.Code -eq 1 -and $third.Text -match 'damaged') 'a damaged file 
 Test-Fact ((Test-Path (Join-Path $target 'Libraries\x64\Release\LocalDatetimeDLL.dll'))) 'the earlier libraries are still there'
 $env:ULTIMATE_DATETIME_FILES = $good
 
-$fourth = Invoke-Installer ('y', '')
+# Uninstall, as Windows does from its list of apps.  The first time, do not go on.
+function Invoke-Uninstaller([string[]]$Answers) {
+    $ErrorActionPreference = 'Continue'
+    $command = (Get-ItemProperty $entry).UninstallString
+    $output = $Answers | & cmd.exe /d /c "`"$command`"" 2>&1 | ForEach-Object { Write-Host $_; [string]$_ }
+    return [pscustomobject]@{ Code = $LASTEXITCODE; Text = $output -join "`n" }
+}
+$none = Invoke-Uninstaller ('n', '')
+Test-Fact ($none.Text -match 'Nothing was changed' -and (Test-Path (Join-Path $target 'Demonstrations\launcher.bat'))) 'nothing is removed without a yes'
+# Remove the programs that it installed, but no others
+$fourth = Invoke-Uninstaller (@('y') * (1 + $programs.Count) + '')
 Test-Fact ($fourth.Code -eq 0 -and $fourth.Text -match 'was removed') 'it was removed'
+foreach ($program in $programs) { Test-Fact ($fourth.Text -match [regex]::Escape("Removing $($program.Split('|')[0])")) "$program was removed" }
+Test-Fact (-not (Test-Path $entry)) 'it is not in the list of apps'
+Test-Fact ($fourth.Text -notmatch 'could not be removed') 'nothing was left behind'
 Test-Fact (-not (Test-Path $menu)) 'the shortcuts are gone'
 Test-Fact ((@(Get-ChildItem $target -Recurse -File).Name -join ',') -eq 'mine.txt') 'only the file of the user is left'
 Write-Host 'The installer works'

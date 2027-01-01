@@ -1,10 +1,13 @@
 # Install Ultimate Datetime on Windows, and the programs that it can be used from.
 #
 # Double-click Install-Ultimate-Datetime.bat, which runs this.  It asks what to install, shows the list, and then asks again
-# before it changes anything.  Run it again to update or remove Ultimate Datetime.
+# before it changes anything.  Run it again to update or remove Ultimate Datetime.  "Uninstall" in the Start menu, and Windows'
+# own list of apps, run a copy of this with -Remove.
 #
 # It works with Windows PowerShell 5.1, which is part of Windows.  Keep this file in ASCII, as 5.1 misreads anything else.
 # To test a release before it is published, set ULTIMATE_DATETIME_FILES to a folder with its files.
+
+param([switch]$Remove)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue' # Downloads are many times slower with it
@@ -13,6 +16,10 @@ $ProgressPreference = 'SilentlyContinue' # Downloads are many times slower with 
 $Releases = 'https://github.com/JayDweck/Ultimate-Datetime/releases'
 $Target = Join-Path $env:LOCALAPPDATA 'Programs\Ultimate Datetime'
 $List = Join-Path $Target 'installed files.txt'
+$ProgramList = Join-Path $Target 'installed programs.txt' # The other programs that this installed
+$ThisScript = $PSCommandPath
+$AppEntry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ultimate Datetime'
+$ShortcutNames = 'Demonstrations', 'Demonstration in C#', 'Manual', 'Uninstall'
 $Shortcuts = Join-Path ([Environment]::GetFolderPath('Programs')) 'Ultimate Datetime'
 $Work = Join-Path ([IO.Path]::GetTempPath()) ('Ultimate Datetime ' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 $Results = New-Object System.Collections.ArrayList
@@ -49,19 +56,24 @@ function Update-Path {
 
 # ---- What is on the computer
 
-function Find-Python {
-    # The newest 64-bit Python that the release has a package for
-    $found = foreach ($key in Get-ChildItem 'HKCU:\SOFTWARE\Python\PythonCore', 'HKLM:\SOFTWARE\Python\PythonCore' -ErrorAction SilentlyContinue) {
+function Get-Pythons {
+    # Every 64-bit Python 3
+    foreach ($key in Get-ChildItem 'HKCU:\SOFTWARE\Python\PythonCore', 'HKLM:\SOFTWARE\Python\PythonCore' -ErrorAction SilentlyContinue) {
         $name = $key.PSChildName
         if ($name -notmatch '^3\.\d+$' -or $key.GetValue('SysArchitecture') -ne '64bit') { continue }
         $install = Get-Item ($key.PSPath + '\InstallPath') -ErrorAction SilentlyContinue
         if (-not $install) { continue }
         $program = $install.GetValue('ExecutablePath')
         if (-not $program -and $install.GetValue('')) { $program = Join-Path $install.GetValue('') 'python.exe' }
-        $wheel = Get-FileName ('^ultimate_datetime-.*-cp' + $name.Replace('.', '') + '-win_amd64\.whl$')
-        if ($program -and (Test-Path -LiteralPath $program) -and $wheel) {
-            [pscustomobject]@{ Version = [version]$name; Program = $program; Wheel = $wheel }
-        }
+        if ($program -and (Test-Path -LiteralPath $program)) { [pscustomobject]@{ Version = [version]$name; Program = $program; Wheel = '' } }
+    }
+}
+
+function Find-Python {
+    # The newest Python that the release has a package for
+    $found = foreach ($python in Get-Pythons) {
+        $python.Wheel = Get-FileName ('^ultimate_datetime-.*-cp' + "$($python.Version)".Replace('.', '') + '-win_amd64\.whl$')
+        if ($python.Wheel) { $python }
     }
     return $found | Sort-Object Version -Descending | Select-Object -First 1
 }
@@ -171,11 +183,12 @@ function Remove-Files([string]$Folder) {
     if ($keep.Count) { [IO.File]::WriteAllLines($List, [string[]]$keep) } else { Remove-Item -LiteralPath $List }
 }
 
-function New-Shortcut([string]$Name, [string]$Path) {
+function New-Shortcut([string]$Name, [string]$Path, [string]$Arguments = '') {
     [void](New-Item -ItemType Directory -Force $Shortcuts)
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $Shortcuts "$Name.lnk"))
     $shortcut.TargetPath = $Path
-    $shortcut.WorkingDirectory = Split-Path $Path
+    $shortcut.Arguments = $Arguments
+    $shortcut.WorkingDirectory = $(if ($Arguments) { $env:USERPROFILE } else { Split-Path $Path }) # Not a folder that it deletes
     $shortcut.Save()
 }
 
@@ -185,7 +198,10 @@ function Install-Program([string]$Name, [string]$Id, [string]$Page, [string[]]$M
     if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) { throw "This computer does not have winget.  Install $Name from $Page, then run this again." }
     $code = Invoke-Program 'winget.exe' (@('install', '--id', $Id, '-e', '--source', 'winget', '--accept-source-agreements', '--accept-package-agreements') + $More)
     Update-Path
-    if ($code -ne 0) { Write-Host "  winget ended with code $code" }
+    if ($code -ne 0) { Write-Host "  winget ended with code $code"; return }
+    # Remember it, to ask about it when Ultimate Datetime is removed
+    if (-not (Test-Path -LiteralPath $ProgramList)) { [IO.File]::AppendAllText($List, (Split-Path $ProgramList -Leaf) + "`r`n") }
+    [IO.File]::AppendAllText($ProgramList, "$Name|$Id`r`n")
 }
 
 # ---- Each part
@@ -352,27 +368,70 @@ function Invoke-Part([string]$Name, [string]$Function) {
 # ---- Removing it
 
 function Uninstall-UltimateDatetime {
+    # Ask everything first.  Only offer to remove programs that this installed, and not those that were here before.
+    $chosen = @()
+    $programs = @(if (Test-Path -LiteralPath $ProgramList) { [IO.File]::ReadAllLines($ProgramList) | Where-Object { $_ -match '\|' } | Select-Object -Unique })
+    if ($programs.Count) {
+        Write-Host ''
+        Write-Host 'These programs were installed with Ultimate Datetime.  Something else could be using them by now.'
+        foreach ($line in $programs) {
+            $name, $id = $line.Split('|')
+            if ($name -like 'PostgreSQL*') { Write-Host '  (Its databases stay in its data folder, but you need PostgreSQL to read them)' }
+            if (Read-YesNo "Remove $name too?" $false) { $chosen += [pscustomobject]@{ Name = $name; Id = $id } }
+        }
+    }
     Write-Step 'Removing Ultimate Datetime'
-    Remove-Files ''
-    foreach ($name in 'Demonstrations', 'Demonstration in C#', 'Manual') {
-        $path = Join-Path $Shortcuts "$name.lnk"
-        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
+    foreach ($python in Get-Pythons) {
+        if (Get-Output $python.Program @('-m', 'pip', 'show', '--disable-pip-version-check', 'ultimate-datetime')) {
+            [void](Invoke-Program $python.Program @('-m', 'pip', 'uninstall', '--disable-pip-version-check', '-y', 'ultimate-datetime'))
+        }
     }
-    foreach ($folder in $Shortcuts, $Target) {
-        if (-not (Test-Path -LiteralPath $folder)) { continue }
-        if (Get-ChildItem -LiteralPath $folder -Force | Select-Object -First 1) { Write-Host "  Your own files are still in $folder" } else { Remove-Item -LiteralPath $folder }
-    }
-    $python = Find-Python
-    if ($python) { [void](Invoke-Program $python.Program @('-m', 'pip', 'uninstall', '--disable-pip-version-check', '-y', 'ultimate-datetime')) }
     $r = Find-R
     if ($r) {
         $script = Join-Path $Work 'remove.R'
         Set-Content -LiteralPath $script -Encoding Ascii -Value 'if (nzchar(system.file(package = "ultimatedatetime"))) remove.packages("ultimatedatetime", dirname(find.package("ultimatedatetime")))'
         [void](Invoke-Program $r.Program @($script))
     }
+    Remove-Files ''
+    foreach ($name in $ShortcutNames) {
+        $path = Join-Path $Shortcuts "$name.lnk"
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
+    }
+    if (Test-Path -LiteralPath $AppEntry) { Remove-Item -LiteralPath $AppEntry }
+    foreach ($folder in $Shortcuts, $Target) {
+        if (-not (Test-Path -LiteralPath $folder)) { continue }
+        if (Get-ChildItem -LiteralPath $folder -Force | Select-Object -First 1) { Write-Host "  Your own files are still in $folder" } else { Remove-Item -LiteralPath $folder }
+    }
+    foreach ($program in $chosen) {
+        Write-Step "Removing $($program.Name)"
+        $code = Invoke-Program 'winget.exe' @('uninstall', '--id', $program.Id, '-e', '--silent', '--accept-source-agreements')
+        if ($code -ne 0) { $script:ExitCode = 1; Write-Host "  $($program.Name) could not be removed.  Use Settings, Apps, Installed apps." -ForegroundColor Yellow }
+    }
     Write-Host ''
-    Write-Host 'Ultimate Datetime was removed.  Python, R, Julia and the other programs are still installed.'
-    if (@(Find-Postgres).Count) { Write-Host 'The PostgreSQL extension is also still there, as your databases could need it to read their data.' }
+    Write-Host 'Ultimate Datetime was removed.'
+    $kept = @($programs | ForEach-Object { $_.Split('|')[0] } | Where-Object { @($chosen | ForEach-Object { $_.Name }) -notcontains $_ })
+    if ($kept.Count) { Write-Host "Still installed: $($kept -join ', ')." }
+    if (@(Find-Postgres | Where-Object { Test-Path -LiteralPath (Join-Path $_.Folder 'lib\ultimate_datetime.dll') }).Count) {
+        Write-Host 'The PostgreSQL extension is still there, as your databases could need it to read their data.'
+    }
+}
+
+function Add-Uninstaller {
+    # Keep a copy of this script, for the Start menu and for the list of apps in Settings
+    $copy = Join-Path $Target 'Setup\Install-Ultimate-Datetime.ps1'
+    if ($ThisScript -ne $copy) {
+        [void](New-Item -ItemType Directory -Force (Split-Path $copy))
+        [IO.File]::AppendAllText($List, "Setup\Install-Ultimate-Datetime.ps1`r`n")
+        Copy-Item -LiteralPath $ThisScript $copy -Force
+    }
+    $powershell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+    $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$copy`" -Remove"
+    New-Shortcut 'Uninstall' $powershell $arguments
+    [void](New-Item -Path $AppEntry -Force)
+    foreach ($value in @{ DisplayName = 'Ultimate Datetime'; DisplayVersion = $Version; Publisher = 'Jay Dweck'; InstallLocation = $Target; UninstallString = "`"$powershell`" $arguments"; URLInfoAbout = 'https://github.com/JayDweck/Ultimate-Datetime' }.GetEnumerator()) {
+        [void](New-ItemProperty -Path $AppEntry -Name $value.Key -Value $value.Value -Force)
+    }
+    foreach ($name in 'NoModify', 'NoRepair') { [void](New-ItemProperty -Path $AppEntry -Name $name -Value 1 -PropertyType DWord -Force) }
 }
 
 # ---- The questions
@@ -420,6 +479,7 @@ function Install-UltimateDatetime {
     if (-not (Read-YesNo 'Start?')) { Write-Host 'Nothing was changed.'; return }
 
     [void](New-Item -ItemType Directory -Force $Target)
+    Add-Uninstaller
     Invoke-Part 'Manual' 'Install-Manual'
     # Julia uses the same files
     if ($wantLibraries -or $wantJulia) { Invoke-Part 'Libraries' 'Install-Libraries' }
@@ -441,7 +501,7 @@ function Install-UltimateDatetime {
 }
 
 function Install-DotNet {
-    Install-Program 'the .NET SDK' 'Microsoft.DotNet.SDK.10' 'https://dotnet.microsoft.com'
+    Install-Program '.NET SDK' 'Microsoft.DotNet.SDK.10' 'https://dotnet.microsoft.com'
     if (-not (Test-DotNet)) { throw 'The .NET SDK was not installed' }
     return 'Installed'
 }
@@ -456,25 +516,33 @@ $ExitCode = 0
 try {
     if (-not [Environment]::Is64BitOperatingSystem) { throw 'Ultimate Datetime needs 64-bit Windows' }
     [void](New-Item -ItemType Directory $Work)
-    $file = Join-Path $Work 'SHA256SUMS.txt'
-    if ($env:ULTIMATE_DATETIME_FILES) { Copy-Item -LiteralPath (Join-Path $env:ULTIMATE_DATETIME_FILES 'SHA256SUMS.txt') $file }
-    else {
-        try { Invoke-WebRequest "$Releases/latest/download/SHA256SUMS.txt" -OutFile $file -UseBasicParsing }
-        catch { throw "Could not reach GitHub.  Check the connection to the internet.  ($($_.Exception.Message))" }
+    if ($Remove) {
+        if (Read-YesNo 'Remove Ultimate Datetime from this computer?' $false) { Uninstall-UltimateDatetime } else { Write-Host 'Nothing was changed.' }
     }
-    foreach ($line in Get-Content -LiteralPath $file) { if ($line -match '^([0-9a-f]{64}) [ *](\S.*)$') { $Sums[$Matches[2]] = $Matches[1] } }
-    if ((Get-FileName '-manual\.pdf$') -notmatch '^Ultimate-Datetime-(.+)-manual\.pdf$') { throw 'The release does not have the files that this needs' }
-    $Version = $Matches[1]
-    Write-Host "Ultimate Datetime $Version" -ForegroundColor Cyan
-    Write-Host 'Dates and times from the Big Bang to the year 100 billion.'
-    Write-Host ''
-    if ((Test-Path -LiteralPath $List) -and (Read-YesNo 'It is already installed.  Do you want to remove it?' $false)) { Uninstall-UltimateDatetime }
-    else { Install-UltimateDatetime }
+    else {
+        $file = Join-Path $Work 'SHA256SUMS.txt'
+        if ($env:ULTIMATE_DATETIME_FILES) { Copy-Item -LiteralPath (Join-Path $env:ULTIMATE_DATETIME_FILES 'SHA256SUMS.txt') $file }
+        else {
+            try { Invoke-WebRequest "$Releases/latest/download/SHA256SUMS.txt" -OutFile $file -UseBasicParsing }
+            catch { throw "Could not reach GitHub.  Check the connection to the internet.  ($($_.Exception.Message))" }
+        }
+        foreach ($line in Get-Content -LiteralPath $file) { if ($line -match '^([0-9a-f]{64}) [ *](\S.*)$') { $Sums[$Matches[2]] = $Matches[1] } }
+        if ((Get-FileName '-manual\.pdf$') -notmatch '^Ultimate-Datetime-(.+)-manual\.pdf$') { throw 'The release does not have the files that this needs' }
+        $Version = $Matches[1]
+        Write-Host "Ultimate Datetime $Version" -ForegroundColor Cyan
+        Write-Host 'Dates and times from the Big Bang to the year 100 billion.'
+        Write-Host ''
+        if ((Test-Path -LiteralPath $List) -and (Read-YesNo 'It is already installed.  Do you want to remove it?' $false)) { Uninstall-UltimateDatetime }
+        else { Install-UltimateDatetime }
+    }
 }
 catch {
     Write-Host ''
     Write-Host $_.Exception.Message -ForegroundColor Yellow
     $ExitCode = 1
 }
-finally { if (Test-Path -LiteralPath $Work) { Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue } }
+finally {
+    if (Test-Path -LiteralPath $Work) { Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($Remove) { [void](Read-Host 'Press Enter to close') }
+}
 exit $ExitCode
