@@ -174,6 +174,9 @@ function Remove-Files([string]$Folder) {
         $path = [IO.Path]::GetFullPath((Join-Path $Target $name))
         if ($path.StartsWith($Target + '\') -and (Test-Path -LiteralPath $path -PathType Leaf)) { Remove-Item -LiteralPath $path -Force }
     }
+    # Python makes these when the demonstrations run
+    $root = if ($Folder) { Join-Path $Target $Folder } else { $Target }
+    Get-ChildItem -LiteralPath $root -Recurse -Directory -Filter '__pycache__' -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
     $parents = $remove | ForEach-Object { $part = Split-Path $_; while ($part) { $part; $part = Split-Path $part } } | Select-Object -Unique | Sort-Object Length -Descending
     foreach ($part in $parents) {
         $path = Join-Path $Target $part

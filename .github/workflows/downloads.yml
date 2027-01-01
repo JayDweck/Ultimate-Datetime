@@ -209,10 +209,43 @@ jobs:
         shell: powershell
         run: packaging/windows/test_installer.ps1 files
 
+  installer-unix:
+    name: Installer, ${{ matrix.name }}
+    needs: [libraries, python, r, manual]
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Ubuntu, os: ubuntu-24.04 }
+          - { name: macOS Apple silicon, os: macos-26 }
+          - { name: macOS Intel, os: macos-26-intel }
+          # These have almost nothing installed, so the installer must do it
+          - { name: Debian, os: ubuntu-24.04, container: 'debian:13', prepare: 'apt-get update -q && apt-get install -y -q curl git' }
+          - { name: Fedora, os: ubuntu-24.04, container: 'fedora:latest', prepare: 'dnf install -y -q git tar gzip findutils diffutils' }
+          - { name: Arch Linux, os: ubuntu-24.04, container: 'archlinux:latest', prepare: 'pacman -Syu --noconfirm git' }
+    steps:
+      - if: matrix.prepare
+        run: ${{ matrix.prepare }}
+      - uses: actions/checkout@v7
+      - run: git config --global --add safe.directory '*'
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - name: Check the scripts
+        if: matrix.name == 'Ubuntu'
+        run: shellcheck -s sh packaging/unix/*.sh
+      - run: cd files && { if command -v sha256sum > /dev/null; then sha256sum -- *; else shasum -a 256 -- *; fi; } > ../sums && mv ../sums SHA256SUMS.txt
+      - name: Install everything, update it, and remove it
+        run: sh packaging/unix/test_installer.sh files
+
   release:
     name: Draft release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [libraries, demonstrations, python, r, postgres, manual, installer]
+    needs: [libraries, demonstrations, python, r, postgres, manual, installer, installer-unix]
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -231,6 +264,6 @@ jobs:
           merge-multiple: true
       - name: Create the draft
         run: |
-          cp packaging/windows/Install-Ultimate-Datetime.* files
+          cp packaging/windows/Install-Ultimate-Datetime.* packaging/unix/install-ultimate-datetime.sh files
           (cd files && sha256sum * > SHA256SUMS.txt)
           gh release create "$GITHUB_REF_NAME" files/* --draft --title "Ultimate Datetime ${GITHUB_REF_NAME#v}" --notes-file packaging/release_notes.md --verify-tag

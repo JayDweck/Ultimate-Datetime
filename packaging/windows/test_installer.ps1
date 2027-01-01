@@ -14,6 +14,8 @@ function Invoke-Installer([string[]]$Answers) {
     $output = $Answers | & cmd.exe /d /c (Join-Path $PSScriptRoot 'Install-Ultimate-Datetime.bat') 2>&1 | ForEach-Object { Write-Host $_; [string]$_ }
     return [pscustomobject]@{ Code = $LASTEXITCODE; Text = $output -join "`n" }
 }
+# Hide Python and R, so that it must install them.  Julia and PostgreSQL are used as they are.
+foreach ($hive in 'HKCU:', 'HKLM:') { foreach ($name in 'Python\PythonCore', 'R-core\R') { if (Test-Path "$hive\SOFTWARE\$name") { Remove-Item "$hive\SOFTWARE\$name" -Recurse -Force } } }
 # The demonstrations, Python, R, Julia, the libraries, PostgreSQL, and start.  These computers have the compilers.
 $everything = 'y', 'y', 'y', 'y', 'y', 'y', 'y', ''
 $first = Invoke-Installer $everything
@@ -26,6 +28,10 @@ Test-Fact ((Get-ItemProperty $entry).UninstallString -match '-Remove$') 'it is i
 $record = Join-Path $target 'installed programs.txt'
 $programs = @(if (Test-Path $record) { Get-Content $record })
 Write-Host "Programs that it installed: $($programs -join ', ')"
+Test-Fact ($programs.Count -eq 2 -and "$programs" -match 'Python' -and "$programs" -match 'RProject') 'it installed Python and R, and wrote that down'
+# The demonstrations leave these when they run
+[void](New-Item -ItemType Directory (Join-Path $target 'Demonstrations\demos\__pycache__'))
+Set-Content (Join-Path $target 'Demonstrations\demos\__pycache__\launcher.pyc') 'x'
 $server = Get-ChildItem 'HKLM:\SOFTWARE\PostgreSQL\Installations' | Select-Object -First 1
 Test-Fact (Test-Path (Join-Path $server.GetValue('Base Directory') 'lib\ultimate_datetime.dll')) 'the extension is in PostgreSQL'
 
@@ -52,8 +58,9 @@ $env:ULTIMATE_DATETIME_FILES = $good
 # Uninstall, as Windows does from its list of apps.  The first time, do not go on.
 function Invoke-Uninstaller([string[]]$Answers) {
     $ErrorActionPreference = 'Continue'
-    $command = (Get-ItemProperty $entry).UninstallString
-    $output = $Answers | & cmd.exe /d /c "`"$command`"" 2>&1 | ForEach-Object { Write-Host $_; [string]$_ }
+    $file = Join-Path $env:TEMP 'uninstall.bat'
+    Set-Content $file ('@' + (Get-ItemProperty $entry).UninstallString)
+    $output = $Answers | & cmd.exe /d /c $file 2>&1 | ForEach-Object { Write-Host $_; [string]$_ }
     return [pscustomobject]@{ Code = $LASTEXITCODE; Text = $output -join "`n" }
 }
 $none = Invoke-Uninstaller ('n', '')
