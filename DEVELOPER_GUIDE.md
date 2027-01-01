@@ -289,7 +289,7 @@ For example, 1 January 2027 is 19 December 2026 on the Julian calendar:
 | 1600 to 2399 | Centuries, corrected by a day for those that are a day short, then 4-year cycles, years, days |
 | From 2400 | Billions, 1,200 years, centuries, 4-year cycles, years, days |
 
-**Why the odd units?** The code was designed to work with only 32-bit numbers, and seconds in a century do not fit in those. The length of each unit is held as gigaseconds, megaseconds and kiloseconds, which are multiplied separately and then carried. The same idea explains 1,200 years: a unit must be a multiple of 400 years to have a constant length on the Gregorian calendar, and 1,200 is the smallest over 1,000.
+**Why the odd units?** The code was designed to work with 32-bit integers, to support the widest range of processors, and the seconds in a century do not fit in those. The length of each unit is held as gigaseconds, megaseconds and kiloseconds, which are multiplied separately and then carried. The same idea explains 1,200 years: a unit must be a multiple of 400 years to have a constant length on the Gregorian calendar, and 1,200 is the smallest over 1,000.
 
 There is a useful coincidence: **a billion years has as many gigaseconds as a year has seconds.** So 31,557,600 is used for both on the Julian calendar, and 31,556,952 on the Gregorian.
 
