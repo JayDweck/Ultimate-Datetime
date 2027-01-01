@@ -1,5 +1,7 @@
 # Ultimate Datetime: Codebase Knowledge
 
+To learn how the code works, start with [DEVELOPER_GUIDE.md](../DEVELOPER_GUIDE.md). This is the history of its defects, fixes and measurements.
+
 Written 2026-12-29 from the Git repository `Ultimate-Datetime`, branch `master`, commit `21fbeaa` (29 Nov 2019). Paths and line numbers refer to that commit. This replaces the earlier analysis of the September 2018 zip.
 
 **Status, 2026-12-30:** every defect in section 5 marked fixed, and the time zone and Julia speed work, is in `master` on GitHub (pull requests #2 and #3). The descriptions below record commit `21fbeaa` as it was.
@@ -311,14 +313,7 @@ From 1958 to 2399 the date-to-ticks check allows a range for drift and leap seco
 
 `TZ Database/tzdata-2026f-rearguard.zi` holds IANA release 2026f: 440 zones and 158 links. It is in "rearguard" form, because the generator does not support negative daylight saving or `%z` abbreviations. It includes the older history that IANA leaves out by default, which also keeps zones such as `Europe/Amsterdam` separate.
 
-To update it:
-1. Unpack a new `tzdata` release from iana.org and, in that folder, run:
-
-       awk -v DATAFORM=rearguard -v PACKRATDATA=backzone -v PACKRATLIST=zone.tab -f ziguard.awk africa antarctica asia australasia europe northamerica southamerica etcetera factory backward backzone > tzdata-NEW-rearguard.zi
-
-2. Put the result in `TZ Database/` and change `TZFile` in `TZFileReader.jl`.
-3. Run `julia TZFileReader.jl SOME_FOLDER` to review the headers, or without a folder to replace them in `LocalDatetimeDLL`.
-4. Rebuild and run the checks below. The library checks its own zone tables when it loads, and calls `abort()` if they are inconsistent.
+To update it, follow [the steps in the developer guide](../DEVELOPER_GUIDE.md#update-the-time-zones). The library checks its own zone tables when it loads, and calls `abort()` if they are inconsistent.
 
 `maxTimeZonePeriods` is now 127, the most that `LocalDatetime` can pack. Gaza uses the most periods, over 100, because its rules are predicted to 2086.
 

@@ -174,7 +174,8 @@ In these three and in [Python](MANUAL.md#15-python), `==` means the same value, 
 ## More information
 
 - [MANUAL.md](MANUAL.md): the user manual: the ideas, a chapter for each language, and every function
-- `codebase-analysis-docs/CODEBASE_KNOWLEDGE.md`: how the code works, how it was checked, and how to update the time zones
+- `DEVELOPER_GUIDE.md`: how the code works, and how to change it, such as to add a leap second or update the time zones
+- `codebase-analysis-docs/CODEBASE_KNOWLEDGE.md`: the history of defects and fixes, and how the code was checked
 - `UltimateDatetimeDLL/UltimateDatetime.h`: the history of UTC and TAI, and the design
 - `Documents/`: design notes and the JuliaCon 2019 presentation
 
