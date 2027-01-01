@@ -2,13 +2,17 @@
 # Install everything from a folder with the files of a release, update it, and remove it.  For GitHub's computers, not yours:
 # it installs and removes programs.
 #
-#   sh packaging/unix/test_installer.sh FOLDER
+#   sh packaging/unix/test_installer.sh FOLDER        With the files of a release
+#   sh packaging/unix/test_installer.sh FOLDER new    With new files, and the source in this folder
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 ULTIMATE_DATETIME_FILES=$(cd "$1" && pwd)
-ULTIMATE_DATETIME_SOURCE="$ULTIMATE_DATETIME_FILES/../source.tar.gz"
-export ULTIMATE_DATETIME_FILES ULTIMATE_DATETIME_SOURCE
-(cd "$HERE/../.." && git archive --prefix=source/ HEAD 2>/dev/null | gzip > "$ULTIMATE_DATETIME_SOURCE")
+export ULTIMATE_DATETIME_FILES
+if [ "${2:-}" = new ]; then # GitHub has no source for a version that is not released
+	ULTIMATE_DATETIME_SOURCE="$ULTIMATE_DATETIME_FILES/../source.tar.gz"
+	export ULTIMATE_DATETIME_SOURCE
+	(cd "$HERE/../.." && git archive --prefix=source/ HEAD | gzip > "$ULTIMATE_DATETIME_SOURCE") || exit 1
+fi
 if [ "$(uname)" = Darwin ]; then TARGET="$HOME/Applications/Ultimate Datetime" ENDING=command; else TARGET="$HOME/.local/share/ultimate-datetime" ENDING=sh; fi
 LOG=$(mktemp)
 fact() { name=$1; shift; if "$@"; then echo "ok: $name"; else echo "NOT TRUE: $name"; exit 1; fi; }
@@ -57,5 +61,9 @@ fact "nothing is removed without a yes" [ -d "$TARGET/project/demos" ]
 run 0 "y y y y y y y y y y y y" "$TARGET/Uninstall.$ENDING"
 fact "nothing was left behind" [ "$(cd "$TARGET" && find . -type f)" = ./project/mine.txt ]
 fact "every program could be removed" eval '! says "could not be removed"'
-while IFS='|' read -r title _; do fact "$title was removed" says "Removing $title"; done < "$LOG.programs"
+while IFS='|' read -r title _; do fact "$title was considered" says "Removing $title"; done < "$LOG.programs"
+# Nothing else here needs these, if the installer added them
+if grep -q "^R|" "$LOG.programs"; then fact "R was removed" eval '! command -v Rscript > /dev/null'; fi
+if grep -q "^PostgreSQL|" "$LOG.programs"; then fact "PostgreSQL was removed" eval '! says "So PostgreSQL was kept"'; fi
+if grep -q "^CMake|" "$LOG.programs"; then fact "CMake was removed" eval '! command -v cmake > /dev/null'; fi
 echo "The installer works"

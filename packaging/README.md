@@ -1,6 +1,8 @@
 # Making the downloads
 
-The **Downloads and installers** workflow on GitHub builds everything in a release, and tests the files as a user would. It runs when something in this folder changes, except a document, but only a tag creates a release.
+The **Downloads** workflow on GitHub builds everything in a release, and tests the files as a user would. It runs when something in this folder changes, except a document, but only a tag creates a release.
+
+The **Installers** workflow tests the installers on every system: when one of them changes, for each new version, and on the first day of each month, because winget, Homebrew and Linux change by themselves. GitHub stops the monthly test if the project has no changes for 60 days. To start it by hand, open **Actions**, **Installers**, **Run workflow**.
 
 To make a new version:
 
@@ -13,7 +15,7 @@ To make a new version:
    git push origin v1.0.0
    ```
 
-4. When the **Downloads and installers** workflow finishes, there is a draft on the [releases page](https://github.com/JayDweck/Ultimate-Datetime/releases). Only people who can change the project see it. Check it, then select **Publish release**.
+4. When the **Downloads** workflow finishes, there is a draft on the [releases page](https://github.com/JayDweck/Ultimate-Datetime/releases). Only people who can change the project see it. Check it, then select **Publish release**.
 
 | File | What it does |
 |---|---|

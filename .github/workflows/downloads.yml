@@ -1,12 +1,13 @@
 # Build the downloads.  For a tag such as v1.0.0, also put them in a draft release, which someone must then publish.
 # See packaging/README.md.
-name: Downloads and installers
+name: Downloads
 
 on:
   push:
     tags: ['v*']
     branches: ['**']
-    paths: ['packaging/**', 'demos/**', 'postgres/**', '.github/workflows/downloads.yml', '!**.md']
+    # installers.yml tests the installers
+    paths: ['packaging/**', 'demos/**', 'postgres/**', '.github/workflows/downloads.yml', '!packaging/windows/**', '!packaging/unix/**', '!**.md']
   workflow_dispatch:
 
 permissions:
@@ -14,7 +15,6 @@ permissions:
 
 env:
   PYTHONUTF8: 1
-  LC_ALL: C.UTF-8 # The containers have no language, and real computers do
 
 jobs:
   libraries:
@@ -193,98 +193,18 @@ jobs:
           path: build/downloads/*.pdf
           if-no-files-found: error
 
-  installer:
-    name: Installer for Windows
+  installers:
+    name: Installers
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: [libraries, demonstrations, python, r, postgres, manual]
-    runs-on: windows-2025 # It has winget
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          path: files
-          merge-multiple: true
-      - shell: bash
-        run: cd files && sha256sum * > SHA256SUMS.txt
-      - name: Install everything, update it, and remove it
-        shell: powershell
-        run: packaging/windows/test_installer.ps1 files
-
-  installer-unix:
-    name: Installer, ${{ matrix.name }}
-    needs: [libraries, python, r, manual]
-    runs-on: ${{ matrix.os }}
-    container: ${{ matrix.container }}
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Ubuntu, os: ubuntu-24.04 }
-          - { name: macOS Apple silicon, os: macos-26 }
-          - { name: macOS Intel, os: macos-26-intel }
-          # These have almost nothing installed, so the installer must do it
-          - { name: Debian, os: ubuntu-24.04, container: 'debian:13', prepare: 'apt-get update -q && apt-get install -y -q curl git' }
-          - { name: Fedora, os: ubuntu-24.04, container: 'fedora:latest', prepare: 'dnf install -y -q git tar gzip findutils diffutils' }
-          - { name: Arch Linux, os: ubuntu-24.04, container: 'archlinux:latest', prepare: 'pacman -Syu --noconfirm git' }
-    steps:
-      - if: matrix.prepare
-        run: ${{ matrix.prepare }}
-      - uses: actions/checkout@v7
-      - run: git config --global --add safe.directory '*'
-      - uses: actions/download-artifact@v8
-        with:
-          path: files
-          merge-multiple: true
-      - name: Check the scripts
-        if: matrix.name == 'Ubuntu'
-        run: shellcheck -s sh -S warning packaging/unix/*.sh
-      - run: cd files && { if command -v sha256sum > /dev/null; then sha256sum -- *; else shasum -a 256 -- *; fi; } > ../sums && mv ../sums SHA256SUMS.txt
-      - name: Install everything, update it, and remove it
-        run: sh packaging/unix/test_installer.sh files
-
-  developer:
-    name: Developer setup, ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    container: ${{ matrix.container }}
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Windows, os: windows-2025 }
-          - { name: Ubuntu, os: ubuntu-24.04 }
-          - { name: macOS, os: macos-26 }
-          - { name: Fedora, os: ubuntu-24.04, container: 'fedora:latest', prepare: 'dnf install -y -q git' }
-    steps:
-      - if: matrix.prepare
-        run: ${{ matrix.prepare }}
-      - uses: actions/checkout@v7
-      - run: git config --global --add safe.directory '*'
-      # Outside the project, so that it must copy it.  The answers are the folder, then every language, and start.
-      - name: Set up (Windows)
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          $env:ULTIMATE_DATETIME_REPOSITORY = (Get-Location).Path
-          $folder = Join-Path $env:RUNNER_TEMP 'a developer'
-          [void](New-Item -ItemType Directory $folder)
-          Copy-Item packaging/windows/Install-Ultimate-Datetime.ps1, packaging/windows/Set-Up-Ultimate-Datetime-Developer.bat $folder
-          "$folder\Ultimate-Datetime", 'y', 'y', 'y', 'y', 'y', 'y', '' | cmd.exe /d /c "`"$folder\Set-Up-Ultimate-Datetime-Developer.bat`""
-          exit $LASTEXITCODE
-      - name: Set up (Linux and macOS)
-        if: runner.os != 'Windows'
-        run: |
-          mkdir "$HOME/a developer"
-          cp packaging/unix/install-ultimate-datetime.sh packaging/unix/set-up-ultimate-datetime-developer.sh "$HOME/a developer"
-          ULTIMATE_DATETIME_REPOSITORY=$PWD
-          export ULTIMATE_DATETIME_REPOSITORY
-          printf '%s\n' "$HOME/a developer/Ultimate-Datetime" y y y y y y | sh "$HOME/a developer/set-up-ultimate-datetime-developer.sh"
+    uses: ./.github/workflows/installers.yml
+    with:
+      new-files: true
 
   release:
     name: Draft release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [libraries, demonstrations, python, r, postgres, manual, installer, installer-unix, developer]
+    needs: [libraries, demonstrations, python, r, postgres, manual, installers]
     runs-on: ubuntu-24.04
     permissions:
       actions: read

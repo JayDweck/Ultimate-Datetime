@@ -31,6 +31,7 @@ esac
 FOLDER="$TARGET/project"
 LIST="$TARGET/installed files.txt"
 PROGRAMS="$TARGET/installed programs.txt" # The other programs that this installed
+NEW="$TARGET/new packages.txt" # With everything that they needed
 MENU="${XDG_DATA_HOME:-$HOME/.local/share}/applications/ultimate-datetime.desktop"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/ultimate-datetime.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT
@@ -157,6 +158,13 @@ installed() { # PACKAGE
 	esac
 }
 
+all_packages() {
+	case "$MANAGER" in
+		apt) dpkg-query -W -f '${Package}\n' ;;
+		dnf) rpm -qa ;;
+	esac | sort
+}
+
 install_packages() { # NAME PACKAGE...  Install those that are missing, and remember them
 	title=$1
 	shift
@@ -165,6 +173,7 @@ install_packages() { # NAME PACKAGE...  Install those that are missing, and reme
 	for package in "$@"; do installed "$package" || new="$new $package"; done
 	[ -n "$new" ] || return 0
 	step "Installing $title"
+	all_packages > "$WORK/before"
 	# shellcheck disable=SC2086 # The names have no spaces
 	case "$MANAGER" in
 		apt)
@@ -176,6 +185,8 @@ install_packages() { # NAME PACKAGE...  Install those that are missing, and reme
 	esac < /dev/null || { problem "$title could not be installed"; return 1; }
 	mkdir -p "$TARGET"
 	echo "$title|$MANAGER|${new# }" >> "$PROGRAMS"
+	all_packages > "$WORK/after"
+	comm -13 "$WORK/before" "$WORK/after" >> "$NEW"
 }
 
 find_python() {
@@ -371,23 +382,44 @@ part() { # NAME FUNCTION.  One part that fails does not stop the others
 
 # ---- Removing it
 
-remove_program() { # TITLE MANAGER PACKAGES.  Never remove something that another program needs
+only_new() { # Succeed if this installed every package in the standard input, so that nothing of the user needs them
+	while read -r package; do grep -qxF -e "$package" "$WORK/new packages" || { echo "  $package needs it"; return 1; }; done
+}
+
+remove_program() { # TITLE MANAGER PACKAGES.  Returns 2 if something else needs it, so that it was kept
 	step "Removing $1"
 	# shellcheck disable=SC2086 # The names have no spaces
 	case "$2" in
 		apt)
-			extra=$(apt-get -s remove $3 2>/dev/null | sed -n 's/^Remv \([^ ]*\).*/\1/p' | while read -r package; do
-				case " $3 " in (*" $package "*) ;; (*) echo "$package" ;; esac; done | tr '\n' ' ')
-			if [ -n "$extra" ]; then echo "  Not removed, as these need it: $extra"; return 1; fi
+			apt-get -s remove $3 2>/dev/null | sed -n 's/^Remv \([^ ]*\).*/\1/p' > "$WORK/remove"
+			only_new < "$WORK/remove" || return 2
 			$SUDO env DEBIAN_FRONTEND=noninteractive apt-get remove -y -q $3 ;;
-		dnf) # rpm stops if another program needs it
-			$SUDO rpm -e $3 ;;
-		pacman) $SUDO pacman -R --noconfirm $3 ;;
-		brew) brew uninstall $3 ;;
-		juliaup) if have juliaup; then juliaup self uninstall; else "$HOME/.juliaup/bin/juliaup" self uninstall; fi <<-END
-			y
-			END
-			;;
+		dnf)
+			# dnf would also remove everything that needs these, so use rpm, and only add packages that this installed
+			names=$3
+			until rpm -e --test $names > "$WORK/rpm" 2>&1; do
+				sed -n 's/.*is needed by (installed) //p' "$WORK/rpm" | sed 's/-[0-9]*:/-/' | sort -u > "$WORK/remove"
+				[ -s "$WORK/remove" ] || { cat "$WORK/rpm"; return 1; }
+				only_new < "$WORK/remove" || return 2
+				names="$names $(tr '\n' ' ' < "$WORK/remove")"
+			done
+			$SUDO rpm -e $names ;;
+		pacman)
+			pacman -Rs --print $3 > /dev/null 2> "$WORK/remove" || { sed -n 's/^:: /  /p' "$WORK/remove"; return 2; }
+			$SUDO pacman -Rs --noconfirm $3 ;;
+		brew)
+			for package in $3; do
+				others=$(brew uses --installed "$package" 2>/dev/null | tr '\n' ' ')
+				[ -z "$others" ] || { echo "  These need it: $others"; return 2; }
+			done
+			brew uninstall $3 ;;
+		juliaup)
+			program="$HOME/.juliaup/bin/juliaup"
+			[ -x "$program" ] || program=juliaup
+			# It only asks in a terminal
+			if [ ! -t 3 ] || [ ! -t 1 ]; then echo "  Run this in a terminal: $program self uninstall"; return 2; fi
+			echo "  Julia's own program asks once more."
+			"$program" self uninstall <&3 ;;
 	esac
 }
 
@@ -396,12 +428,14 @@ uninstall() {
 	if [ -s "$PROGRAMS" ]; then
 		echo
 		echo "These programs were installed with Ultimate Datetime.  Something else could be using them by now."
-		sort -u "$PROGRAMS" > "$WORK/programs"
+		# The last first, as it can need the others
+		awk '!seen[$0]++' "$PROGRAMS" | sed '1!G;h;$!d' > "$WORK/programs"
 		while IFS='|' read -r title by packages <&4; do
 			[ "$title" != PostgreSQL ] || echo "  (Its databases stay in its data folder, but you need PostgreSQL to read them)"
 			if ask "Remove $title too?" n; then echo "$title|$by|$packages" >> "$WORK/chosen"; fi
 		done 4< "$WORK/programs"
 	fi
+	cat "$NEW" > "$WORK/new packages" 2>/dev/null || : > "$WORK/new packages"
 	step "Removing Ultimate Datetime"
 	if have Rscript; then
 		Rscript -e 'if (nzchar(system.file(package = "ultimatedatetime"))) remove.packages("ultimatedatetime", dirname(find.package("ultimatedatetime")))' > /dev/null 2>&1
@@ -409,10 +443,11 @@ uninstall() {
 	remove_files
 	# This made the folder for Python, and nothing else should be in it
 	if [ -f "$TARGET/python/pyvenv.cfg" ]; then rm -rf "$TARGET/python"; fi
-	rm -f "$PROGRAMS" "$MENU"
+	rm -f "$PROGRAMS" "$NEW" "$MENU"
 	if [ -d "$TARGET" ]; then rmdir "$TARGET" 2>/dev/null || echo "  Your own files are still in $TARGET"; fi
 	while IFS='|' read -r title by packages <&4; do
-		remove_program "$title" "$by" "$packages" || { CODE=1; echo "  $title could not be removed"; }
+		remove_program "$title" "$by" "$packages"
+		case $? in 0) ;; 2) echo "  So $title was kept." ;; *) CODE=1; echo "  $title could not be removed" ;; esac
 	done 4< "$WORK/chosen"
 	echo
 	echo "Ultimate Datetime was removed."
