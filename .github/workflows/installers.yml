@@ -36,7 +36,7 @@ jobs:
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download --repo "$GITHUB_REPOSITORY" --dir files
+        run: gh release download --repo "$GITHUB_REPOSITORY" --pattern '*' --dir files
       - uses: actions/upload-artifact@v7
         with:
           name: release
