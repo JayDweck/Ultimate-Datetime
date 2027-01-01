@@ -61,9 +61,9 @@ int main(void)
 	check(createDateCoordsFromDayOfYear(0, 2019, 1, 3).dateInit == InvalidCalendar, "day of year, calendar");
 	check(createDateCoordsFromDayOfYear(-13, -826151188, 361, 0).dateInit == 0, "day of year, Big Bang");
 
-	/* An uncertainty of 0 means half a unit */
+	/* An uncertainty of 0 means the whole unit, up to a year */
 	l = createLocalDatetime(0, 2019, 7, 4, 0, 0, 0, 0, 0, 3, 0, 0, "Asia/Tokyo", 'w', 0, 1);
-	check(strcmp(asStringLocalDatetime(l, s), "04-Jul-2019 +/- 12 hours Asia/Tokyo") == 0, "default uncertainty, LocalDatetime");
+	check(strcmp(asStringLocalDatetime(l, s), "04-Jul-2019 Asia/Tokyo") == 0, "default uncertainty, LocalDatetime");
 	check(!mustEqualLocalDatetimes(l, l) && isEqualRangeLocalDatetimes(l, l), "default uncertainty, comparison");
 	m = l;
 	m.uncertainty = 0; /* As saved by an earlier version */

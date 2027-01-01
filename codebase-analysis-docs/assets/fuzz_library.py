@@ -27,6 +27,8 @@ sprintfUncertaintyTAIRelDatetime sprintfYear sprintfDays adjustUTCDatetimeElemen
 subSecondPrecision addPrecisionUncertainty adjustZeroUncertainty power uInt32Mult cumLeapSecondsUnadj
 cumLeapSecondsAdj calcTicks julianUntilCoords gregorianFromCoords julianToUTCGregorian uTCGregorianToJulian convertFromUTCGregorian
 getTickBits getMaxTZNameLength adjustCalCoords addRelTicksAcrossJump
+nextUnit endOfUnit createUncertainTime uncertainTimeOfUTCDatetime uncertainTimeOfLocalDatetime compareUncertainTimes diffUncertainTimes
+halfLengthInSeconds
 deriveUTCDatetimeNearJump numLeapDays numDaysToSkip lastJulianDate firstGregorianDate""".split())
 
 # These stop the program, on purpose, if the time zones or frames are different
@@ -276,7 +278,7 @@ static void checkAddCalendar(UTCDatetime u, LocalDatetime t, RelCalCoords r)
 		want = length + secondsUncertainty(u.uncertainty, u.precision, 0); sum = secondsUncertainty(a.uncertainty, a.precision, 0);
 		if (want > 1e-17 && (sum < least * want || sum > most * want)) wrong("a time plus a calendar length has another uncertainty");
 	}
-	if (b.ldtInit == 0)
+	if (b.ldtInit == 0 && !(t.gigayear == -13 && t.year == bbYear)) /* The first hour of a local time can be shorter */
 	{
 		want = length + secondsUncertainty(t.uncertainty, t.precision, 0); sum = secondsUncertainty(b.uncertainty, b.precision, 0);
 		if (want > 1e-17 && (sum < least * want || sum > most * want)) wrong("a local time plus a calendar length has another uncertainty");

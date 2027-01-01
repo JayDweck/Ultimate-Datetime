@@ -4996,6 +4996,7 @@ static LocalDatetime withUncertainty(LocalDatetime ldt, double seconds)
 {
 	PrecisionUncertainty pu = precisionFromSecondsUncertainty(seconds, 0);
 	if (ldt.ldtInit != 0) return ldt;
+	if (!isValidUncertainty(pu.uncertainty, pu.precision, 0)) return invalidLocalDatetime(InvalidPrecision); // Too large
 	ldt.precision = pu.precision;
 	ldt.uncertainty = pu.uncertainty;
 	return ldt;
@@ -5125,11 +5126,10 @@ LocalDatetime addRelCalToLocalDatetime(LocalDatetime ldt, RelCalCoords rcc, uint
 		// As for a UTCDatetime
 		UncertainTime t;
 		LocalDatetime sum;
-		LocalCalCoordsDT start = createLocalCalCoordsDTFromLocalDatetime(ldt);
 		sum = packLocalDatetime(lcc, utc, ldt.precision, 0);
 		if (rcc.precision == 99 && isStartOfLocalUnit(lcc, utc.tai, ldt.precision)) return sum;
-		t = createUncertainTime(comparableUTCDatetime(sum), (ldt.precision > 2 ?
-			endFromLocalCalCoords(addRelCalToCalCoords(nextLocalUnit(start, ldt), rcc), lcc) : endOfLocalUnit(sum)));
+		// It is one unit long.  Adding the period to the end of the unit could give another length, as months are different.
+		t = uncertainTimeOfLocalDatetime(sum);
 		return withUncertainty(createLocalDatetimeFromTicks(t.midpoint, 0, ldt, futureAdjust),
 			halfLengthInSeconds(t) + secondsUncertainty(rcc.uncertainty, rcc.precision, 0));
 	}

@@ -7614,6 +7614,7 @@ static UTCDatetime withUncertainty(UTCDatetime utc, double seconds)
 	PrecisionUncertainty pu = precisionFromSecondsUncertainty(seconds, 0);
 	utc.precision = pu.precision;
 	utc.uncertainty = pu.uncertainty;
+	if (!isValidUncertainty(pu.uncertainty, pu.precision, 0)) utc.taiInit |= InvalidPrecision; // Too large
 	return utc;
 }
 
@@ -11170,6 +11171,7 @@ RelCalCoords diffUncertainCalCoords(CalCoords cc1, CalCoords cc2, double uncerta
 	pu = precisionFromSecondsUncertainty(uncertainty1 + uncertainty2, 0);
 	rcc.precision = pu.precision;
 	rcc.uncertainty = pu.uncertainty;
+	if (!isValidUncertainty(pu.uncertainty, pu.precision, 0)) rcc.rccInit |= InvalidRelPrecision;
 	return rcc;
 }
 
@@ -11222,8 +11224,8 @@ UTCDatetime addRelCalToUTCDatetime(UTCDatetime utc, RelCalCoords rcc, uint8_t fu
 		if (first.taiInit != 0) return first;
 		first.precision = utc.precision;
 		if (rcc.precision == 99 && isStartOfUnit(first, utc.precision)) return first;
-		cc = addRelCalToCalCoords(nextUnit(calCoordsOfUTCDatetime(utc), utc.precision), rcc);
-		t = createUncertainTime(first, endFromCalCoords(cc, first.tai, utc.precision));
+		// It is one unit long.  Adding the period to the end of the unit could give another length, as months are different.
+		t = uncertainTimeOfUTCDatetime(first);
 		sum = deriveUTCDatetime(t.midpoint, 99, 0, futureAdjust);
 		if (sum.taiInit != 0) return sum;
 		return withUncertainty(sum, halfLengthInSeconds(t) + secondsUncertainty(rcc.uncertainty, rcc.precision, 0));

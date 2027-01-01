@@ -829,6 +829,8 @@ PASSED A day when the clocks go forward has 23 hours
 PASSED A whole day + 24 hours is the next day
 PASSED A whole day + 1 hour is 13:00 +/- 12 hours
 PASSED A whole day + 1 month is a whole day
+PASSED A whole day + 10 months and 19 days
+PASSED An uncertainty that is too large is an error
 PASSED The difference of two whole days
 PASSED The calendar difference of uncertain times
 PASSED The calendar difference of whole days

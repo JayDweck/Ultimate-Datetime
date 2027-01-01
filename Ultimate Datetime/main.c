@@ -481,6 +481,12 @@ static void regressionChecks(FILE *ofp)
 		reportCheck(ofp, sum.dayOfMonth == 23 && sum.hour == 13 && sum.precision == 2 && sum.uncertainty == 12, "A whole day + 1 hour is 13:00 +/- 12 hours");
 		sum = addRelCalToUTCDatetime(day, createRelCalCoords(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 99, 0, 0), 1);
 		reportCheck(ofp, sum.month == 8 && sum.dayOfMonth == 23 && sum.precision == 3 && sum.uncertainty == 0, "A whole day + 1 month is a whole day");
+		// The sum is 1 day long, although adding 10 months and 19 days to September 30th and October 1st gives dates 2 days apart
+		sum = addRelCalToUTCDatetime(createUTCDatetime(0, 2019, 9, 30, 0, 0, 0, 0, 0, 3, 0, 0, 1), createRelCalCoords(0, 0, 10, 19, 0, 0, 0, 0, 0, 0, 2, 1, 0), 1);
+		reportCheck(ofp, sum.month == 8 && sum.dayOfMonth == 18 && sum.hour == 12 && sum.precision == 2 && sum.uncertainty == 13, "A whole day + 10 months and 19 days");
+		sum = addRelCalToUTCDatetime(day, createRelCalCoords(20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 9, 0), 1);
+		reportCheck(ofp, sum.taiInit == 0 && addRelCalToUTCDatetime(createUTCDatetime(0, 2019, 1, 1, 0, 0, 0, 0, 0, 15, 9, 0, 1),
+			createRelCalCoords(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 9, 0), 1).taiInit != 0, "An uncertainty that is too large is an error");
 		reportCheck(ofp, strcmp(asStringTAIRelDatetime(diffUTCDatetimes(createUTCDatetime(0, 2019, 7, 25, 0, 0, 0, 0, 0, 3, 0, 0, 1), day),
 			stringResult), "2d +/- 1 day TAI") == 0, "The difference of two whole days");
 		asStringRelCalCoords(calendarDifferenceUTCDatetimes(createUTCDatetime(0, 2020, 3, 15, 0, 0, 0, 0, 0, 3, 2, 0, 1),
