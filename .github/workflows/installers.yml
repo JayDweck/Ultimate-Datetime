@@ -25,7 +25,6 @@ permissions:
 
 env:
   PYTHONUTF8: 1
-  LC_ALL: C.UTF-8 # The containers have no language, and real computers do
 
 jobs:
   files:
@@ -67,6 +66,8 @@ jobs:
     if: ${{ !failure() && !cancelled() }}
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
+    env:
+      LC_ALL: C.UTF-8 # The containers have no language, and real computers do
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -102,6 +103,8 @@ jobs:
     name: Developer setup, ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
+    env:
+      LC_ALL: ${{ matrix.name != 'Windows' && 'C.UTF-8' || '' }} # R for Windows does not know this
     timeout-minutes: 40
     strategy:
       fail-fast: false
