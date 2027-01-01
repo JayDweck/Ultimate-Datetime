@@ -1276,6 +1276,8 @@ DLLExport UTCDatetime adjustUTCDatetime(UTCDatetime utc);
 
 // Determine whether adding relative ticks gives a time before the Big Bang
 DLLExport int isSumBeforeCreation(TAITicks t1, TAIRelTicks r1);
+DLLExport int isUTCSumBeforeCreation(TAITicks t1, TAIRelTicks r1, int beforeJump);
+DLLExport double secondsMoved(TAITicks t1, TAITicks t2);
 // Subtract UTCDatetimes
 DLLExport TAIRelDatetime diffUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
 

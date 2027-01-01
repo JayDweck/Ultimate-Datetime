@@ -38,6 +38,21 @@ class TestUTCDatetime(unittest.TestCase):
         self.assertEqual(str(UTCDatetime(-4_539_999_999, precision=12, uncertainty=5)),
                          "4,540,000,000 BCE ± 50 megayears UTC")
 
+    def test_whole_units_and_gaps(self):
+        # In Scoresbysund the clocks skip from 23:00 to midnight, so the month that begins at 23:32:25 ends at midnight
+        month = LocalDatetime(4100, 3, 1, zone="America/Scoresbysund", precision=Precision.MONTH)
+        change = RelCalCoords(years=-1, minutes=-27, seconds=-35, precision=Precision.SECOND, uncertainty=1)
+        self.assertEqual((month + change).year, 4099)
+        # Samoa skipped all of 30 December 2011
+        day = LocalDatetime(2011, 12, 28, zone="Pacific/Apia", precision=Precision.DAY)
+        self.assertEqual(str(day + RelCalCoords(days=1, hours=12)), "29-Dec-2011 18h ± 6 hours Pacific/Apia")
+        # UTC jumped over 0.1 second before 1965, so the uncertainty covers the sum and the end of the jump
+        last = UTCDatetime(1964, 12, 31, 23, 59, 59, 999999999, 999999999, precision=Precision.ATTOSECOND)
+        self.assertEqual(str(last + RelCalCoords(precision=Precision.FEMTOSECOND, uncertainty=5)), "01-Jan-1965 00:00:00.0 ± 100 milliseconds UTC")
+        # UTC was set back 0.05 second on 1 August 1961
+        first, b = UTCDatetime(-13826151188, 12, 25, 12), UTCDatetime(1961, 8, 1)
+        self.assertEqual(b + (first - b), first)
+
     def test_whole_units(self):
         day = UTCDatetime(2019, 7, 23, precision=Precision.DAY)
         self.assertEqual([day.can_equal(UTCDatetime(2019, 7, d, h)) for d, h in ((22, 15), (23, 9), (23, 15), (24, 0))],

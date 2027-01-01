@@ -41,12 +41,14 @@ Two C libraries do all of the calculations. Every language interface calls them,
 
 ```mermaid
 flowchart TD
-  A["Python, C++, C#, Julia"] -->|call| LOC["LocalDatetimeDLL<br>time zones and local times"]
-  A -->|call| UDT["UltimateDatetimeDLL<br>ticks, UTC, calendars, uncertainty"]
-  LOC -->|calls| UDT
+  A["Python, C++, C#, Julia"] -->|call the DLLs| LIB
+  B["R, PostgreSQL"] -->|call their own copy| LIB
+  subgraph LIB["The C library"]
+    LOC["LocalDatetime.c<br>time zones and local times"] -->|calls| UDT["UltimateDatetime.c<br>ticks, UTC, calendars, uncertainty"]
+  end
 ```
 
-R and PostgreSQL do not use the two DLLs. Each compiles the same C source into its own package, and calls that.
+Every language calls functions in both files. Python, C++, C# and Julia call them in the two DLLs, `LocalDatetimeDLL` and `UltimateDatetimeDLL`. R and PostgreSQL compile the same C source into their own package, and call them there.
 
 **Where the time zones come from, when the library is built:**
 
@@ -54,7 +56,7 @@ R and PostgreSQL do not use the two DLLs. Each compiles the same C source into i
 flowchart LR
   IANA["IANA time zone file"] -.->|is read by| GEN["TZFileReader.jl"]
   GEN -.->|writes| HDR["rules.h<br>timezones.h"]
-  HDR -.->|are compiled into| LOC["LocalDatetimeDLL"]
+  HDR -.->|are compiled into| LOC["LocalDatetime.c"]
 ```
 
 The generator only runs when IANA changes the time zones, so the two headers are kept in Git. No program reads them, or the IANA file, when it runs.
@@ -395,7 +397,7 @@ The drift is continuous, so it also applies within a second. `earlyUTCToTicks` a
 
 ### Jumps forward
 
-UTC jumped forward at the start of seven of the periods, and at the start of 1972. Some TAI times then have no UTC time. They become the first moment after the jump.
+UTC jumped forward at the start of seven of the periods, and at the start of 1972. Some TAI times then have no UTC time. They become the first moment after the jump. If the sum of a whole unit and a period is one of these, its uncertainty grows by the distance it moved (`secondsMoved`), so that it still includes the true sum.
 
 ### Jumps back
 
@@ -475,7 +477,7 @@ The ticks are the start of the unit. Its end is found from the calendar when it 
 
 - `nextUnit` gives the start of the next unit on a calendar.
 - `endOfUnit` does it for a `UTCDatetime`, including a leap second.
-- `endOfLocalUnit` does it in a time zone. An hour or less is measured in universal time, as the clocks can repeat part of it. A day or more ends at the first local time that exists.
+- `endOfLocalUnit` does it in a time zone. An hour or less is measured in universal time, as the clocks can repeat part of it. A day or more ends at the first local time that exists. That can be the next day: clocks in Scoresbysund go from 23:00 to midnight, and Samoa skipped all of 30 December 2011.
 
 `UncertainTime` has what a comparison needs: the range, the midpoint and the ticks. The range of a whole unit ends one attosecond before the next unit, so neighbors do not touch. `uncertainTimeOfUTCDatetime` and `uncertainTimeOfLocalDatetime` create it.
 
@@ -992,11 +994,22 @@ The IERS announces these about six months before, in Bulletin C.
    (436320212, 349988800)
    ```
 
-4. Build, and run the C tests. Constants such as `PostLeapSecond` and `EndOfTime` change by themselves. Tests with the ticks of a time after the new leap second need new values, as each is a second later.
-5. Delete `build/independent` and run `independent/run.sh`. It downloads the new tables of the IERS, and `utc.py` compares the dates with them.
-6. Update the number of leap seconds in `MANUAL.md`, and say in the release notes that saved values after the new one need `adjust`.
+4. Build, and run the C tests. `PostLeapSecond`, `EndOfTime` and the other constants change by themselves. About 14 tests fail, and should: those that count the leap seconds or go across the new one, and those whose answer is `EndOfTime`. Check that each answer is exactly one second or one leap second more, then correct the expected answers.
+5. Build and test the other languages:
 
-The language interfaces need no change, but must be built again.
+   | Language | What changes |
+   |---|---|
+   | Python, C++, C#, R | Nothing |
+   | Julia | The ticks of the year 99,999,999,999 in "UTCDatetime construction with truncation" are a second more (23 tests) |
+   | PostgreSQL | One line of `postgres/expected/uncertain.out`. The binary form has the number of leap seconds that the library knew, so `1b` (27) becomes `1c` (28) |
+
+   For Python, set `PYTHONPATH=python` and `ULTIMATE_DATETIME_IMPLEMENTATION=ctypes`. Otherwise, the tests could use an installed package, which has the old leap seconds.
+6. Delete `build/independent/tai-utc.dat` and `build/independent/leap-seconds.list`, if they are there, and run `sh codebase-analysis-docs/independent/run.sh`. It downloads the new tables, and `utc.py` compares every date with them.
+7. Update the number of leap seconds in `MANUAL.md`, and say in the release notes that saved values after the new one need `adjust`.
+
+**What happens to saved values.** A time after the new leap second that was saved by the old library still has the old ticks, so it is a second early. `adjust` corrects it. With the usual `futureAdjust`, 10:00 stays 10:00 and the ticks change by a second. With a `futureAdjust` of 2, the ticks stay and the time becomes 09:59:59. Times before the leap second do not change.
+
+These steps were tried on a copy of the project, with an invented leap second at the end of June 2027.
 
 ### Update the time zones
 
@@ -1011,7 +1024,7 @@ The language interfaces need no change, but must be built again.
 4. Run it again without a folder, to replace the headers and add new zone numbers.
 5. Build. If a program stops as soon as it loads the library, the periods failed their checks.
 6. Run the C tests. `timezoneperiods.output` should only differ for zones that changed in this release. Check that, then replace the stored copy.
-7. Change the version in `independent/run.sh` and run it. It compares every zone with IANA's own compiler.
+7. Change the version in `codebase-analysis-docs/independent/run.sh` and run it. It compares every zone with IANA's own compiler.
 8. Commit `zone-numbers.txt` with the headers.
 
 **If the longest name changes**, `maxTZNameLength` does too. It is now 33. Change the size of the name in `_native.py`, `ultimate_datetime.hpp` and `Native.cs`. Python and C# refuse to start if it is wrong.

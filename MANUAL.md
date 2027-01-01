@@ -534,7 +534,7 @@ Two kinds of older values need attention:
 
 ### Add a leap second
 
-In `UltimateDatetimeDLL/UltimateDatetime.h`, increase `numLeapSeconds`, and add the date to `UTCLeapDates` and the count to `leapTicks`. All three must change together. Then rebuild and run the tests.
+In `UltimateDatetimeDLL/UltimateDatetime.h`, increase `numLeapSeconds`, and add the date to `UTCLeapDates` and its ticks to `leapTicks`. All three must change together. Then rebuild and run the tests. The [developer guide](DEVELOPER_GUIDE.md#add-a-leap-second) has the steps, and the tests whose answers change.
 
 ### Update the time zones
 

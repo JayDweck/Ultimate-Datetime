@@ -538,7 +538,8 @@ TAITicks addRelTicksAcrossJump(TAITicks t1, TAIRelTicks r1, int * beforeJump)
 		}
 		else if (!*beforeJump && position <= 1)
 		{
-			t2 = addRelTicksToTicks(t2, jumpTicks(region1));
+			// Add the jump first, as the sum without it could be before the Big Bang
+			t2 = addRelTicksToTicks(addRelTicksToTicks(t1, jumpTicks(region1)), r1);
 			*beforeJump = 1;
 		}
 	}
@@ -7609,6 +7610,28 @@ int isSumBeforeCreation(TAITicks t1, TAIRelTicks r1)
 	return isNegativeRelTicks(r1) && isLessRelTicks(diffTicks(t1, Creation), negateRelTicks(r1));
 }
 
+int isUTCSumBeforeCreation(TAITicks t1, TAIRelTicks r1, int beforeJump)
+{
+	// As isSumBeforeCreation, for the ticks of a UTC time.  If UTC was just set back, the sum is on the other side of the
+	//	jump, as in addRelTicksAcrossJump.
+	int region;
+	if (!isNegativeRelTicks(r1)) return 0;
+	for (region = numBackwardJumps; region > 0 && isEarlyUTC(t1); region--)
+	{
+		if (positionFromJump(t1, beforeJump, region) != 2) continue;
+		t1 = addRelTicksToTicks(t1, jumpTicks(region));
+		break;
+	}
+	return isSumBeforeCreation(t1, r1);
+}
+
+double secondsMoved(TAITicks t1, TAITicks t2)
+{
+	// Return the seconds between the ticks of a sum and those of the UTC time it became.  They are only different if UTC jumped
+	//	forward over the sum, by 0.1 second or less.  The uncertainty must then also include the sum.
+	return fabs(doubleSeconds(diffTicks(t1, t2)));
+}
+
 static UTCDatetime withUncertainty(UTCDatetime utc, double seconds)
 {
 	// Set the uncertainty of a sum, without rounding the sum
@@ -7649,7 +7672,7 @@ static UTCDatetime addRelTicksToWholeUnit(UTCDatetime u1, TAIRelTicks r1, TAIRel
 	sum = addRelTicksAcrossJump(t.midpoint, r1, &beforeJump);
 	utc = deriveUTCDatetimeNearJump(sum, 99, 0, futureAdjust, beforeJump);
 	if (utc.taiInit != 0) return utc;
-	return withUncertainty(utc, halfLengthInSeconds(t) + secondsUncertainty(re1.uncertainty, re1.precision, 1));
+	return withUncertainty(utc, halfLengthInSeconds(t) + secondsMoved(sum, utc.tai) + secondsUncertainty(re1.uncertainty, re1.precision, 1));
 }
 
 UTCDatetime addRelToUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8_t futureAdjust)
@@ -7666,7 +7689,7 @@ UTCDatetime addRelToUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8_t futu
 		return u1;
 	}
 
-	if (isSumBeforeCreation(u1.tai, re1.relTicks))
+	if (isUTCSumBeforeCreation(u1.tai, re1.relTicks, isBeforeBackwardJump(u1)))
 	{
 		u1.taiInit = NegativeTime;
 		return u1;
@@ -7702,7 +7725,7 @@ UTCDatetime subtractRelFromUTCDatetime(UTCDatetime u1, TAIRelDatetime re1, uint8
 		return u1;
 	}
 
-	if (isSumBeforeCreation(u1.tai, negateRelTicks(re1.relTicks)))
+	if (isUTCSumBeforeCreation(u1.tai, negateRelTicks(re1.relTicks), isBeforeBackwardJump(u1)))
 	{
 		u1.taiInit = NegativeTime;
 		return u1;
@@ -11229,7 +11252,7 @@ UTCDatetime addRelCalToUTCDatetime(UTCDatetime utc, RelCalCoords rcc, uint8_t fu
 		t = uncertainTimeOfUTCDatetime(first);
 		sum = deriveUTCDatetime(t.midpoint, 99, 0, futureAdjust);
 		if (sum.taiInit != 0) return sum;
-		return withUncertainty(sum, halfLengthInSeconds(t) + secondsUncertainty(rcc.uncertainty, rcc.precision, 0));
+		return withUncertainty(sum, halfLengthInSeconds(t) + secondsMoved(t.midpoint, sum.tai) + secondsUncertainty(rcc.uncertainty, rcc.precision, 0));
 	}
 	pu = addPrecisionUncertainty(utc.precision, utc.uncertainty, 0, rcc.precision, rcc.uncertainty, 2);
 	return createUTCDatetimeFromCalCoords(cc, pu.precision, pu.uncertainty, futureAdjust);

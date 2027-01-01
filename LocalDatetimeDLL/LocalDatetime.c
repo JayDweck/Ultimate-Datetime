@@ -1687,7 +1687,7 @@ LocalCalCoordsDT addRelToLocalCalCoordsDT(LocalCalCoordsDT u1, TAIRelDatetime re
 		return u1;
 	}
 
-	if (isSumBeforeCreation(utc1.tai, re1.relTicks))
+	if (isUTCSumBeforeCreation(utc1.tai, re1.relTicks, isBeforeBackwardJump(utc1)))
 	{
 		u1.lccInit = NegativeTime;
 		return u1;
@@ -1725,7 +1725,7 @@ LocalCalCoordsDT subtractRelFromLocalCalCoordsDT(LocalCalCoordsDT u1, TAIRelDate
 		return u1;
 	}
 
-	if (isSumBeforeCreation(utc1.tai, negateRelTicks(re1.relTicks)))
+	if (isUTCSumBeforeCreation(utc1.tai, negateRelTicks(re1.relTicks), isBeforeBackwardJump(utc1)))
 	{
 		u1.lccInit = NegativeTime;
 		return u1;
@@ -4781,7 +4781,18 @@ static TAITicks endFromLocalCalCoords(CalCoords cc, LocalCalCoordsDT lcc)
 	// Convert a local time at the end of a unit to ticks.  If the clocks skipped it, use the first time that exists.
 	LocalCalCoordsDT end = createFirstLocalCalCoordsDT(cc, lcc);
 	UTCDatetime utc;
-	if (end.lccInit == InvalidDatetime) end = findFirstLocalCalCoordsDT(cc, lcc, 86399);
+	if (end.lccInit == InvalidDatetime)
+	{
+		cc.time.nanosecond = cc.time.attosecond = 0;
+		end = findFirstLocalCalCoordsDT(cc, lcc, 86399);
+		// The clocks can skip the rest of the day, e.g., from 23:00 to midnight in Scoresbysund, or the whole day, e.g., in Samoa
+		if (end.lccInit == InvalidDatetime)
+		{
+			cc = nextUnit(setSecondOfDay(cc, 0), 3);
+			end = createFirstLocalCalCoordsDT(cc, lcc);
+			if (end.lccInit == InvalidDatetime) end = findFirstLocalCalCoordsDT(cc, lcc, 86399);
+		}
+	}
 	utc = createUTCDatetimeFromLocalCalCoordsDT(end, 99, 0);
 	return (cc.ccInit != 0 || utc.taiInit != 0 ? EndOfTimePlus : utc.tai);
 }
@@ -5021,8 +5032,8 @@ static LocalDatetime addRelTicksToWholeLocalUnit(LocalDatetime u1, TAIRelTicks r
 	}
 	beforeJump = t.isBeforeJump;
 	tai = addRelTicksAcrossJump(t.midpoint, relTicks, &beforeJump);
-	return withUncertainty(createLocalDatetimeFromTicks(tai, beforeJump, u1, futureAdjust),
-		halfLengthInSeconds(t) + secondsUncertainty(re1.uncertainty, re1.precision, 1));
+	sum = createLocalDatetimeFromTicks(tai, beforeJump, u1, futureAdjust);
+	return withUncertainty(sum, halfLengthInSeconds(t) + secondsMoved(tai, sum.tai) + secondsUncertainty(re1.uncertainty, re1.precision, 1));
 }
 
 static LocalDatetime createLocalDatetimeFromSum(LocalDatetime u1, TAIRelTicks relTicks, TAIRelDatetime re1, uint8_t futureAdjust)
@@ -5032,7 +5043,7 @@ static LocalDatetime createLocalDatetimeFromSum(LocalDatetime u1, TAIRelTicks re
 	//	  since a period of time, such as 1 day, does not always end at the same local time it began.
 	int beforeJump = ((u1.tzFields & beforeJumpMask) != 0);
 	TAITicks tai = addRelTicksAcrossJump(u1.tai, relTicks, &beforeJump);
-	if (isSumBeforeCreation(u1.tai, relTicks)) return invalidLocalDatetime(NegativeTime);
+	if (isUTCSumBeforeCreation(u1.tai, relTicks, (u1.tzFields & beforeJumpMask) != 0)) return invalidLocalDatetime(NegativeTime);
 	if (isWholeUnit(u1.precision, u1.uncertainty)) return addRelTicksToWholeLocalUnit(u1, relTicks, re1, futureAdjust);
 	UTCDatetime utc = deriveUTCDatetimeNearJump(tai, 99, 0, futureAdjust, beforeJump);
 	PrecisionUncertainty pu = addPrecisionUncertainty(u1.precision, u1.uncertainty, 0,
@@ -5130,8 +5141,8 @@ LocalDatetime addRelCalToLocalDatetime(LocalDatetime ldt, RelCalCoords rcc, uint
 		if (rcc.precision == 99 && isStartOfLocalUnit(lcc, utc.tai, ldt.precision)) return sum;
 		// It is one unit long.  Adding the period to the end of the unit could give another length, as months are different.
 		t = uncertainTimeOfLocalDatetime(sum);
-		return withUncertainty(createLocalDatetimeFromTicks(t.midpoint, 0, ldt, futureAdjust),
-			halfLengthInSeconds(t) + secondsUncertainty(rcc.uncertainty, rcc.precision, 0));
+		sum = createLocalDatetimeFromTicks(t.midpoint, 0, ldt, futureAdjust);
+		return withUncertainty(sum, halfLengthInSeconds(t) + secondsMoved(t.midpoint, sum.tai) + secondsUncertainty(rcc.uncertainty, rcc.precision, 0));
 	}
 	pu = addPrecisionUncertainty(ldt.precision, ldt.uncertainty, 0, rcc.precision, rcc.uncertainty, 2);
 	if (!isValidUncertainty(pu.uncertainty, pu.precision, 0)) return invalidLocalDatetime(InvalidPrecision);
