@@ -421,8 +421,10 @@ as.data.frame.ultimate_datetime <- function(x, row.names = NULL, optional = FALS
 
 # Text ------------------------------------------------------------------------------------------------------------
 
-raised <- function(text) {
-  # Use superscripts for powers of 10, and the plus or minus sign
+raised <- function(text, utf8 = isTRUE(l10n_info()[["UTF-8"]])) {
+  # Use superscripts for powers of 10, and the plus or minus sign.  Without UTF-8, R would leave out the superscripts, so that
+  # 10^-1 would look like 10.
+  if (!utf8) return(gsub("\\^(-?)0*([0-9]+)", "^\\1\\2", text))
   # Few values have a power, and changing them is slow, so only change those
   powers <- grepl("^", text, fixed = TRUE)
   if (any(powers)) {

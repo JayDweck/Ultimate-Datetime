@@ -67,3 +67,6 @@
 *.bat text eol=crlf
 postgres/sql/*.sql text eol=lf
 postgres/expected/*.out text eol=lf
+
+# The installer is downloaded as it is, and Windows needs these line endings
+packaging/windows/* text eol=crlf

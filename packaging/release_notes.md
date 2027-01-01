@@ -35,7 +35,10 @@ Please also read what [1.0.2](https://github.com/JayDweck/Ultimate-Datetime/rele
 
 | You want | Download |
 |---|---|
+| **The easiest way, on Windows** | `Install-Ultimate-Datetime.bat`. Double-click it, and it asks what you want. |
 | **To see what it does, on Windows** | `...-demonstrations-Windows-x64.zip`. Extract the whole folder, then read `READ ME FIRST.txt`. |
+| **The easiest way, on Linux or macOS** | `install-ultimate-datetime.sh`. Run `sh install-ultimate-datetime.sh` in a terminal. |
+| To change Ultimate Datetime | `Set-Up-Ultimate-Datetime-Developer.bat` on Windows, or `set-up-ultimate-datetime-developer.sh`. It copies the project, and installs what you need to build and test it. |
 | The manual, to print | `...-manual.pdf` |
 | C, C++, C# or Julia | `...-libraries-...` for your system |
 | PostgreSQL 16, 17 or 18 on Windows | `...-PostgreSQL-Windows-x64.zip`. Extract it, then read `READ ME FIRST.txt`. On other systems, [build it from the source](https://github.com/JayDweck/Ultimate-Datetime/blob/master/MANUAL.md#17-postgresql). |

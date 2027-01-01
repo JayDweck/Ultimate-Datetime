@@ -2,6 +2,8 @@
 
 The **Downloads** workflow on GitHub builds everything in a release, and tests the files as a user would. It runs when something in this folder changes, except a document, but only a tag creates a release.
 
+The **Installers** workflow tests the installers on every system: when one of them changes, for each new version, and on the first day of each month, because winget, Homebrew and Linux change by themselves. GitHub stops the monthly test if the project has no changes for 60 days. To start it by hand, open **Actions**, **Installers**, **Run workflow**.
+
 To make a new version:
 
 1. Change the version in `python/pyproject.toml`, `python/ultimate_datetime/__init__.py`, `csharp/UltimateDatetime/UltimateDatetime.csproj` and `r/DESCRIPTION`, and what is new in `release_notes.md` here.
@@ -22,4 +24,8 @@ To make a new version:
 | `get_postgres.py` | Gets the official Windows files of PostgreSQL 16, 17 and 18, to build the extension with. Update the versions there. |
 | `test_postgres.py` | Installs the extension from the download in each of those, and runs its tests |
 | `make_manual.py` | Makes a PDF of `MANUAL.md` to print, with page numbers in the contents. For A4 paper, run it with `a4`. |
+| `windows/Install-Ultimate-Datetime.bat` and `.ps1` | The installer for Windows, which is part of the release. It downloads the other files of the release. |
+| `windows/Set-Up-Ultimate-Datetime-Developer.bat` | Runs the same installer with `-Developer`, which copies the project, builds it and tests it |
+| `unix/install-ultimate-datetime.sh` and `set-up-ultimate-datetime-developer.sh` | The same two for Linux and macOS |
+| `windows/test_installer.ps1` and `unix/test_installer.sh` | Install everything on one of GitHub's computers, update it, and remove it. Do not run them on yours. |
 | `release_notes.md` | What the release page says |

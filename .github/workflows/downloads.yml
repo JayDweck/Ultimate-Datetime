@@ -6,7 +6,8 @@ on:
   push:
     tags: ['v*']
     branches: ['**']
-    paths: ['packaging/**', 'demos/**', 'postgres/**', '.github/workflows/downloads.yml', '!**.md']
+    # installers.yml tests the installers
+    paths: ['packaging/**', 'demos/**', 'postgres/**', '.github/workflows/downloads.yml', '!packaging/windows/**', '!packaging/unix/**', '!**.md']
   workflow_dispatch:
 
 permissions:
@@ -192,10 +193,18 @@ jobs:
           path: build/downloads/*.pdf
           if-no-files-found: error
 
+  installers:
+    name: Installers
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [libraries, demonstrations, python, r, postgres, manual]
+    uses: ./.github/workflows/installers.yml
+    with:
+      new-files: true
+
   release:
     name: Draft release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [libraries, demonstrations, python, r, postgres, manual]
+    needs: [libraries, demonstrations, python, r, postgres, manual, installers]
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -214,5 +223,6 @@ jobs:
           merge-multiple: true
       - name: Create the draft
         run: |
+          cp packaging/windows/*.bat packaging/windows/Install-Ultimate-Datetime.ps1 packaging/unix/*ultimate-datetime*.sh files
           (cd files && sha256sum * > SHA256SUMS.txt)
           gh release create "$GITHUB_REF_NAME" files/* --draft --title "Ultimate Datetime ${GITHUB_REF_NAME#v}" --notes-file packaging/release_notes.md --verify-tag
