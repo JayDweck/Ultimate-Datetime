@@ -518,7 +518,7 @@ choose() {
 		[ $WANT_DEMOS = n ] || echo "The demonstrations$(have cmake || also 1 ', and CMake to build those in C and C++')"
 		[ $WANT_PYTHON = n ] || echo "$(also $found 'Python, and ')Ultimate Datetime and NumPy in a separate Python environment"
 		[ $WANT_R = n ] || echo "$(also $found_r 'R, and ')Ultimate Datetime for R"
-		[ $WANT_JULIA = n ] || echo "$(also $found_julia 'Julia, and ')the Julia packages Nullables and UnicodePlots"
+		[ $WANT_JULIA = n ] || echo "$([ $found_julia = 0 ] || printf '%s' 'Julia, and ')the Julia packages Nullables and UnicodePlots"
 		[ $WANT_POSTGRES = n ] || echo "$(also $found_postgres 'PostgreSQL, and ')the PostgreSQL extension"
 	} > "$WORK/choices"
 	# On a Mac, other programs come from Homebrew
