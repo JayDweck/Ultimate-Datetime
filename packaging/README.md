@@ -1,6 +1,6 @@
 # Making the downloads
 
-The **Downloads** workflow on GitHub builds everything in a release, and tests the files as a user would. It runs when something in this folder changes, except a document, but only a tag creates a release.
+The **Downloads and installers** workflow on GitHub builds everything in a release, and tests the files as a user would. It runs when something in this folder changes, except a document, but only a tag creates a release.
 
 To make a new version:
 
@@ -13,7 +13,7 @@ To make a new version:
    git push origin v1.0.0
    ```
 
-4. When the **Downloads** workflow finishes, there is a draft on the [releases page](https://github.com/JayDweck/Ultimate-Datetime/releases). Only people who can change the project see it. Check it, then select **Publish release**.
+4. When the **Downloads and installers** workflow finishes, there is a draft on the [releases page](https://github.com/JayDweck/Ultimate-Datetime/releases). Only people who can change the project see it. Check it, then select **Publish release**.
 
 | File | What it does |
 |---|---|
@@ -23,5 +23,7 @@ To make a new version:
 | `test_postgres.py` | Installs the extension from the download in each of those, and runs its tests |
 | `make_manual.py` | Makes a PDF of `MANUAL.md` to print, with page numbers in the contents. For A4 paper, run it with `a4`. |
 | `windows/Install-Ultimate-Datetime.bat` and `.ps1` | The installer for Windows, which is part of the release. It downloads the other files of the release. |
-| `windows/test_installer.ps1` | Installs everything on one of GitHub's computers, updates it, and removes it. Do not run it on yours. |
+| `windows/Set-Up-Ultimate-Datetime-Developer.bat` | Runs the same installer with `-Developer`, which copies the project, builds it and tests it |
+| `unix/install-ultimate-datetime.sh` and `set-up-ultimate-datetime-developer.sh` | The same two for Linux and macOS |
+| `windows/test_installer.ps1` and `unix/test_installer.sh` | Install everything on one of GitHub's computers, update it, and remove it. Do not run them on yours. |
 | `release_notes.md` | What the release page says |

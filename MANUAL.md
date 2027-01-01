@@ -71,6 +71,15 @@ The times are the average of eight common operations on an Intel i7-11700. In C,
 
 To remove it, select **Uninstall** in the Start menu under Ultimate Datetime, or use the list of apps in Windows' settings. It asks whether to also remove each program that the installer added, such as R or Julia. It never offers to remove one that was there before, and it leaves your own files and databases.
 
+**On Linux and macOS, there is one too.** In a terminal:
+
+```sh
+curl -fsSLO https://github.com/JayDweck/Ultimate-Datetime/releases/latest/download/install-ultimate-datetime.sh
+sh install-ultimate-datetime.sh
+```
+
+It asks the same kind of questions. It needs Debian, Ubuntu, Fedora, Arch Linux or a system like them, or a Mac. Programs come from the system itself, or from [Homebrew](https://brew.sh) on a Mac. Do not run it with `sudo`: it asks for your password if it needs it. Python gets its own environment, as new systems do not let other packages into theirs. To remove everything, run the `Uninstall` file that it names at the end.
+
 Or get the files yourself. The [latest release](https://github.com/JayDweck/Ultimate-Datetime/releases/latest) has these, so you don't need to build anything. `1.0.0` stands for the version.
 
 | File | What it is |
@@ -86,6 +95,15 @@ Or get the files yourself. The [latest release](https://github.com/JayDweck/Ulti
 The programs are not signed. Windows may say that it protected your PC: select **More info**, then **Run anyway**. On macOS, run `xattr -dr com.apple.quarantine .` in the extracted folder to allow the libraries.
 
 ### Set it up from the source
+
+**There is a setup for developers** that does all of this: it copies the project from GitHub, installs what it needs, builds it, and runs the tests for the languages that you choose. On Windows, download [`Set-Up-Ultimate-Datetime-Developer.bat`](https://github.com/JayDweck/Ultimate-Datetime/releases/latest/download/Set-Up-Ultimate-Datetime-Developer.bat) and double-click it. On Linux and macOS:
+
+```sh
+curl -fsSLO https://github.com/JayDweck/Ultimate-Datetime/releases/latest/download/set-up-ultimate-datetime-developer.sh
+sh set-up-ultimate-datetime-developer.sh
+```
+
+Or do it yourself.
 
 These steps start with a new computer, and finish with the demonstrations.
 
