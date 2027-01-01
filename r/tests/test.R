@@ -222,6 +222,7 @@ check(rel_from_seconds(-2.5)$total_seconds == -2.5 && rel_from_days(1.5, precisi
 u <- uncertain(10, 1, 2)
 v <- uncertain(5, 0.1, 3)
 text(c(u + v, u * v, u / v, 3 * u + 1, -u), paste(c("15", "50", "2.0", "31", "-10"), "\u00b1", c("2", "10", "0.5", "6", "2")))
+check(ultimatedatetime:::raised("1.0 x 10^-01 +/- 2 x 10^-017", FALSE) == "1.0 x 10^-1 +/- 2 x 10^-17")
 text(uncertain(0.1), "1.000 000 000 000 000 x 10\u207b\u00b9 \u00b1 2 x 10\u207b\u00b9\u2077")
 check(uncertain(3) == 3 && uncertain(1.5)$value == 1.5 && u > 7 && can_equal(u, 12) && u != 10 && as.numeric(u) == 10)
 
