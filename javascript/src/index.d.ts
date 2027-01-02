@@ -264,3 +264,5 @@ export class LocalDatetime extends Instant {
 
 /** The names of the time zones, in order */
 export function timeZones(options?: { olderNames?: boolean }): string[];
+
+export {}; // So that only the names above with "export" are public
