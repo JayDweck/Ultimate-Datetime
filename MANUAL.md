@@ -90,7 +90,7 @@ Or get the files yourself. The [latest release](https://github.com/JayDweck/Ulti
 | `ultimate_datetime-1.0.0-cp313-....whl` | The Python package. Choose the one for your version of Python, where `cp313` is 3.13, and your system. Install it with `python -m pip install` and the name of the file. |
 | `Ultimate-Datetime-1.0.0-manual.pdf` | This manual, to print on Letter paper. |
 | `ultimatedatetime_1.0.0.zip` | The R package for Windows, and the version of R in the release notes. Install it with `install.packages("ultimatedatetime_1.0.0.zip", repos = NULL)`. |
-| `Ultimate-Datetime-2.1.0-PostgreSQL-Windows-x64.zip` | The [PostgreSQL extension](#17-postgresql) for Windows, from version 1.1.0. Extract it, then read `READ ME FIRST.txt`. |
+| `Ultimate-Datetime-2.2.0-PostgreSQL-Windows-x64.zip` | The [PostgreSQL extension](#17-postgresql) for Windows, from version 1.1.0. Extract it, then read `READ ME FIRST.txt`. |
 | `ultimatedatetime_1.0.0.tar.gz` | The R package for other systems and versions of R. Install it with `install.packages("ultimatedatetime_1.0.0.tar.gz", repos = NULL, type = "source")`. It needs R's tools for compiling packages. |
 
 The programs are not signed. Windows may say that it protected your PC: select **More info**, then **Run anyway**. On macOS, run `xattr -dr com.apple.quarantine .` in the extracted folder to allow the libraries.
@@ -268,6 +268,8 @@ These can all be read:
 **Without an uncertainty, the digits are the precision.** So `20190723` is the whole day, and `10:00` is the whole minute: see [Whole units](#whole-units). Add `± exact` for midnight exactly.
 
 With the name of a month, the year is as it is written, so `23-Jul-19` is in the year 19.
+
+[PostgreSQL](#dates-and-times-6) reads these too, with one difference: without an uncertainty, a time there is exact.
 
 **ISO 8601** is the standard form for other programs, such as `2019-07-23T10:00:00-04:00`. The library reads and writes it, but it has no place for an uncertainty or the name of a time zone. Dates before 15 October 1582 are on the Julian calendar, as everywhere in the library, and other programs can differ.
 
@@ -2619,6 +2621,29 @@ Output:
  4540000000-01-01 00:00:00Z BC +/- 50000000 years
 (1 row)
 ```
+
+PostgreSQL also reads [the text of the other languages](#dates-in-text):
+
+```sql
+SELECT '23-Jul-2019 10:00 ± 5 minutes UTC'::utc_datetime AS a, '20190723 10:00 America/New_York'::local_datetime AS b;
+SELECT '20190723'::utc_datetime AS midnight, '20190723 to the day'::utc_datetime AS whole_day;
+```
+
+Output:
+
+```text
+                 a                  |                     b
+------------------------------------+--------------------------------------------
+ 2019-07-23 10:00:00Z +/- 5 minutes | 2019-07-23 10:00:00-04:00 America/New_York
+(1 row)
+
+       midnight       |            whole_day
+----------------------+---------------------------------
+ 2019-07-23 00:00:00Z | 2019-07-23 00:00:00Z to the day
+(1 row)
+```
+
+**Without an uncertainty, a time here is exact.** So `20190723` and `2019-07-23` are midnight. In the other languages they are the whole day, for which you add `to the day` here. Eight digits are always a date, so write the year 20,190,723 as `20190723-01-01`. Avoid `07/23/2019` and `23.07.2019`, as everywhere.
 
 The number and its unit give both the [precision and the uncertainty](#3-precision-and-uncertainty). `0.01 seconds` is a precision of 0.01 second and an uncertainty of 1. So the number can only have one digit that is not 0, or two for minutes, hours, days, months, and seconds up to 59. Half a unit is written with both units, such as `+/- 30 seconds to the minute`.
 

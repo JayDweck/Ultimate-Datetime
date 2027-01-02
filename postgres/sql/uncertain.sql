@@ -30,6 +30,16 @@ SELECT '2019-07-23 10:00 Mars/Base'::local_datetime;
 SELECT '2019-07-23 10:00'::local_datetime;
 SELECT '1752-09-03 Europe/London (Julian to 1752-09-02)'::local_datetime;
 
+-- Text in the forms of the other languages
+SELECT x, x::utc_datetime FROM unnest(ARRAY['23-Jul-2019 10:00 +/- 5 minutes UTC', '23-Jul-2019 10:00 UTC', '20190304', '20190304 10:00 +/- 5 minutes', '20190304T100000Z', '03/04/2019', '03.04.2019',
+	'4,540,000,000 BCE +/- 50 megayears UTC', '20190304-01-01 +/- 1 year', '13800000 BC +/- 100000 years', 'Jul-2019 +/- 1 month', '23-Jun-1776 Julian', '23 July 2019 10:00-04:00 to the minute']) AS x;
+SELECT x, x::local_datetime FROM unnest(ARRAY['23-Jul-2019 10:00 +/- 5 minutes America/New_York', '03-Nov-2019 01:30 America/New_York (-)', '03-Nov-2019 01:30 America/New_York (+)',
+	'20190723 10:00 America/New_York', '03-Nov-2019 00:30 America/New_York Standard', '25-Oct-1917 21:40 +/- 5 minutes Europe/Moscow Julian', '23-Jul-2019 10:00 UTC']) AS x;
+SELECT x, x::tai_datetime FROM unnest(ARRAY['20190304', '23-Jul-2019 10:00:15.25 UTC', '03/04/2019 10:00-04:00']) AS x;
+SELECT x FROM unnest(ARRAY['23-Jul-2019 10:00 America/New_York', 'Jul-2019', '03/04/19', '20191345', '23-Jul-2019 +/- 5 parsecs', '30-Feb-2019', '23-Jul-2019 (-)']) AS x WHERE pg_input_is_valid(x, 'utc_datetime');
+SELECT x FROM unnest(ARRAY['23-Jul-2019', '23-Jul-2019 Mars/Base', '03-Nov-2019 01:30 America/New_York', '10-Mar-2019 02:30 America/New_York', 'Jul-2019 Asia/Tokyo']) AS x WHERE pg_input_is_valid(x, 'local_datetime');
+SELECT x FROM unnest(ARRAY['23-Jul-2019 +/- 5 minutes', '23-Jul-2019 Asia/Tokyo', '23-Jul-2019 Julian', '2019']) AS x WHERE pg_input_is_valid(x, 'tai_datetime');
+
 -- Create, convert and read
 SELECT utc_datetime('2019-07-23 14:00', '5 minutes'), utc_datetime('2019-07-23 14:00', 'exact', true), local_datetime('2019-07-23 14:00', 'America/New_York'),
 	local_datetime('2019-07-23 14:00', 'America/New_York', '0.001 seconds', 'standard, Julian');

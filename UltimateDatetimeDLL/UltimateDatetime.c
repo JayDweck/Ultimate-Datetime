@@ -11877,6 +11877,7 @@ uint16_t parseDatetimeText(const char text[], DatetimeText * result)
 	if (t.frame == 0 && t.timezone[0] == '\0' && !t.hasOffset) t.hasOffset = t.isUTC = 1;
 	// Without an uncertainty, the digits that were given are the precision: 23 July is the whole day, and 10:32 the whole minute.
 	//	With all 18 decimal places, it is exact.
+	t.hasUncertainty = (uint8_t)hasUncertainty;
 	if (!hasUncertainty && t.datePrecision > maxPrecision) t.precision = t.datePrecision;
 	if (!setYear(&t, year, era)) return UnreadableText;
 	setFirstDate(&t);

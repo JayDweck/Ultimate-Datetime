@@ -1527,6 +1527,7 @@ typedef struct
 	int8_t precision; // As in a UTCDatetime
 	int8_t uncertainty;
 	int8_t datePrecision; // The smallest part that was given, e.g., 3 for a date and -2 for hundredths of a second
+	uint8_t hasUncertainty; // Otherwise, precision is from datePrecision
 	uint8_t isISOYear; // The year had a sign or 4 digits, so 0 is 1 BCE
 	uint8_t hasOffset; // An offset from UTC, Z or UTC was given
 	uint8_t isUTC;

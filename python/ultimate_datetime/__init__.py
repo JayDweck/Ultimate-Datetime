@@ -22,7 +22,7 @@ for _name in (CalCoords, DateCoords, DateRangeError, DatetimeError, LocalCalCoor
     _name.__module__ = __name__
 del _name
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 __all__ = [
     "LAST", "LDOM", "NDONM", "CalCoords", "Calendar", "DateCoords", "DateRangeError", "DatetimeError", "EndOfMonth",
     "ErrorCode", "Frame", "FutureAdjust", "LocalCalCoordsDT", "LocalDatetime", "Occurrence", "Precision",
