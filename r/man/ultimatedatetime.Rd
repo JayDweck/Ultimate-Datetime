@@ -36,6 +36,20 @@
 \alias{to_iso}
 \alias{next_clock_change}
 \alias{previous_clock_change}
+\alias{rel_from_text}
+\alias{rel_cal_from_text}
+\alias{to_unix}
+\alias{utc_from_unix}
+\alias{to_julian_date}
+\alias{utc_from_julian_date}
+\alias{to_gps}
+\alias{utc_from_gps}
+\alias{round_to}
+\alias{round_down}
+\alias{round_up}
+\alias{zone_abbreviation}
+\alias{common_range}
+\alias{probability_before}
 \alias{library_version}
 \alias{time_zone_version}
 \alias{last_leap_second}
@@ -99,6 +113,21 @@
   \code{as.POSIXct}, \code{as.Date}, \code{as_difftime}, \code{utc_offset_of} and \code{adjust}.
   \code{to_iso} gives ISO 8601 text, and \code{next_clock_change} and \code{previous_clock_change} give when the clocks change
   in the time zone, or \code{NA} if they do not.
+  \code{zone_abbreviation} gives what the clocks are called, such as \code{"EST"}.
+
+  \code{rel_from_text} reads lengths of time, such as \code{"3d 4h +/- 5 minutes"} or \code{"90 min"}, and \code{rel_cal_from_text} reads
+  periods on the calendar, such as \code{"1 year 2 months"}. Without an uncertainty they are exact.
+
+  \code{to_unix(x, unit)} and \code{utc_from_unix(value, unit)} convert to and from Unix time, whose unit is \code{"second"},
+  \code{"millisecond"} or \code{"microsecond"}. \code{to_julian_date} and \code{utc_from_julian_date} do the same for Julian dates, and
+  \code{to_gps} and \code{utc_from_gps} for the GPS week and the seconds of the week.
+
+  \code{round_to(x, unit, count)}, \code{round_down} and \code{round_up} round to the start of a unit, such as \code{"hour"}, or of
+  several, such as \code{round_to(x, "minute", 15)}.
+
+  \code{common_range(...)} gives the earliest and latest times that are possible for all of the values, or \code{NA} if they do not agree.
+  \code{probability_before(x, y)} is from 0 to 1. It assumes that every time in a range is equally likely, and that the errors of x and
+  y are separate.
   \code{library_version()}, \code{time_zone_version()} and \code{last_leap_second()} are what the library has.
   Use \code{x$year} for one field, and \code{fields(x)} for all of them.
 }

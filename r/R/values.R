@@ -20,6 +20,10 @@ checked <- function(result, class, text = NULL) {
   code <- codes[bad[1L]]
   kind <- switch(class, tai_rel_datetime = , rel_cal_coords = 1L, utc_offset = 2L, 0L)
   if (code == -2L) message <- "Invalid end of month convention"
+  else if (!is.null(text) && code == 0x0003L && kind == 1L)
+    message <- paste0(dQuote(text[bad[1L]], FALSE), " is not a length of time that can be read.  Use a form such as ",
+                      if (class == "rel_cal_coords") "1 year 2 months, or 3 days 4h."
+                      else "3d 4h +/- 5 minutes, or 90 min.  Months and years need rel_cal_from_text.")
   else if (!is.null(text) && code == 0x0003L)
     message <- paste0(dQuote(text[bad[1L]], FALSE), " is not a date and time that can be read.  Use a form such as 20190304, ",
                       "2019-03-04 10:00 or 4-Mar-2019 10:00 +/- 5 minutes.")
@@ -342,6 +346,80 @@ local_from_text <- function(text, zone = "", future_adjust = "time") {
   args <- recycled(list(as_text(text), if (identical(zone, "")) zone else as_zone(zone), numbers(future_adjust = as_adjust(future_adjust))[[1L]]))
   checked(.Call(C_readLocal, args[3L], args[[1L]], args[[2L]]), "local_datetime", args[[1L]])
 }
+# Without an uncertainty, a length is exact
+rel_from_text <- function(text) {
+  text <- as_text(text)
+  checked(.Call(C_readRel, text), "tai_rel_datetime", text)
+}
+rel_cal_from_text <- function(text) {
+  text <- as_text(text)
+  checked(.Call(C_readRelCal, text), "rel_cal_coords", text)
+}
+
+# Other counts of time.  A number in R has about 16 digits, which is not enough for nanoseconds since 1970.
+unix_units <- c(second = 1, millisecond = 1e3, microsecond = 1e6)
+unix_unit <- function(unit) {
+  if (!is.character(unit) || length(unit) != 1L || !unit %in% names(unix_units))
+    stop("The unit must be \"second\", \"millisecond\" or \"microsecond\"", call. = FALSE)
+  unix_units[[unit]]
+}
+to_unix <- function(x, unit = "second") {
+  needs(x, instants)
+  units <- unix_unit(unit)
+  counts <- .Call(C_utcCounts, as_utc(x))
+  counts[[1L]] * units + counts[[2L]] %/% (1e9 / units)
+}
+utc_from_unix <- function(value, unit = "second", precision = "exact", uncertainty = 0, future_adjust = "time") {
+  units <- unix_unit(unit)
+  args <- numbers(value = value, rest = 0, precision = as_precision(precision), uncertainty = uncertainty,
+                  future_adjust = as_adjust(future_adjust), fractions = "value")
+  # A number such as 0.1 is not exact, so round it to the nearest microsecond
+  whole <- floor(args[[1L]] / units)
+  micro <- round((args[[1L]] - whole * units) * (1e6 / units))
+  args[[1L]] <- whole + micro %/% 1e6
+  args[[2L]] <- micro %% 1e6 * 1000
+  checked(.Call(C_newUtcUnix, args), "utc_datetime")
+}
+to_julian_date <- function(x) {
+  needs(x, instants)
+  .Call(C_utcCounts, as_utc(x))[[3L]]
+}
+# A number has room for about 0.00004 seconds, so round it to the nearest millisecond, unless there is a fraction to add
+utc_from_julian_date <- function(date, fraction = NULL, precision = "exact", uncertainty = 0, future_adjust = "time") {
+  args <- numbers(date = date, fraction = if (is.null(fraction)) 0 else fraction, precision = as_precision(precision),
+                  uncertainty = uncertainty, future_adjust = as_adjust(future_adjust), fractions = c("date", "fraction"))
+  day <- floor(args[[1L]])
+  rest <- args[[1L]] - day
+  args[[2L]] <- if (is.null(fraction)) round(rest * 86400000) / 86400000 else args[[2L]] + rest
+  args[[1L]] <- day
+  checked(.Call(C_newUtcJulian, args), "utc_datetime")
+}
+to_gps <- function(x) {
+  needs(x, instants)
+  counts <- .Call(C_utcCounts, as_utc(x))
+  data.frame(week = counts[[4L]], seconds = counts[[5L]])
+}
+utc_from_gps <- function(week, seconds = 0, precision = "exact", uncertainty = 0, future_adjust = "time") {
+  args <- numbers(week = week, seconds = seconds, precision = as_precision(precision), uncertainty = uncertainty,
+                  future_adjust = as_adjust(future_adjust), fractions = "seconds")
+  checked(.Call(C_newUtcGps, args), "utc_datetime")
+}
+
+# Round to the start of a unit.  count is how many units, such as 15 for a quarter of an hour.
+rounded <- function(x, unit, count, mode) {
+  needs(x, instants)
+  options <- numbers(unit = as_precision(unit), count = count, mode = mode)
+  if (length(options[[1L]]) != 1L || anyNA(unlist(options))) stop("Give one unit and one count", call. = FALSE)
+  unary(if (inherits(x, "utc_datetime")) C_utcRound else C_localRound, x, kind_of(x), pmax(pmin(unlist(options), 1000), -1000))
+}
+round_to <- function(x, unit, count = 1) rounded(x, unit, count, 0)
+round_down <- function(x, unit, count = 1) rounded(x, unit, count, 1)
+round_up <- function(x, unit, count = 1) rounded(x, unit, count, 2)
+
+zone_abbreviation <- function(x) {
+  needs(x, "local_datetime")
+  .Call(C_localAbbreviation, x, 0L)
+}
 to_iso <- function(x) {
   needs(x, instants)
   .Call(if (inherits(x, "utc_datetime")) C_utcISO else C_localISO, x, 0L)
@@ -646,6 +724,24 @@ calendar_difference <- function(x, y) {
 # put a UTC time in a zone that is the same as UTC.
 as_local <- function(x) if (inherits(x, "local_datetime")) x else to_zone(x, "Etc/UTC")
 
+# The earliest and latest times that are possible for all of the values, or NA if they do not agree
+common_range <- function(...) {
+  times <- list(...)
+  if (length(times) == 0L || !all(vapply(times, inherits, TRUE, instants))) stop("common_range needs utc_datetime or local_datetime values", call. = FALSE)
+  if (all(vapply(times, inherits, TRUE, "utc_datetime"))) return(value(.Call(C_utcCommon, do.call(c, times)), "utc_datetime"))
+  both <- value(.Call(C_localCommon, do.call(c, lapply(times, as_local))), "local_datetime")
+  if (inherits(times[[1L]], "utc_datetime")) as_utc(both) else both
+}
+# The probability that x is before y.  Every time in a range is equally likely, and the errors are separate.
+probability_before <- function(x, y) {
+  needs(x, instants)
+  needs(y, instants)
+  if (!inherits(x, "utc_datetime") || !inherits(y, "utc_datetime")) {
+    x <- as_local(x)
+    y <- as_local(y)
+  }
+  .Call(C_probability, x, y)
+}
 compare <- function(x, y, name) {
   if (inherits(x, "utc_datetime") && inherits(y, "utc_datetime")) return(.Call(C_compare, x, y, name))
   if (inherits(x, instants) && inherits(y, instants)) return(.Call(C_compare, as_local(x), as_local(y), name))

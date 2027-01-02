@@ -315,8 +315,8 @@ export function timeZones(options?: { olderNames?: boolean }): string[];
 /** The earliest and latest times that are possible for all of several uncertain times, or null if they do not agree.  E.g., 10:00 ± 10 minutes and
  * 10:15 ± 10 minutes have 10:05 to 10:10 in common.  The results are exact, and are in the time zone of the first one.  With one time, they are the
  * ends of its range. */
-export function commonRange(first: UTCDatetime, ...others: (UTCDatetime | LocalDatetime)[]): { earliest: UTCDatetime; latest: UTCDatetime } | null;
 export function commonRange(first: LocalDatetime, ...others: (UTCDatetime | LocalDatetime)[]): { earliest: LocalDatetime; latest: LocalDatetime } | null;
+export function commonRange(first: UTCDatetime, ...others: (UTCDatetime | LocalDatetime)[]): { earliest: UTCDatetime; latest: UTCDatetime } | null;
 
 /** The version of the C library, such as 2.2.0 */
 export const libraryVersion: string;

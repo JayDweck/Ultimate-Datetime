@@ -108,6 +108,64 @@ static SEXP readLocal(SEXP args, SEXP text, SEXP zone)
 			value = readLocalDatetime(s, z, u8(NUMBER(0)));
 			code = value.ldtInit; })
 }
+static SEXP readRel(SEXP text)
+{
+	RESULTS(XLENGTH(text), TAIRelDatetime, const char * s = zoneAt(text, i); if (!(isNA = s == NULL)) { value = readTAIRelDatetime(s); code = value.relInit; })
+}
+static SEXP readRelCal(SEXP text)
+{
+	RESULTS(XLENGTH(text), RelCalCoords, const char * s = zoneAt(text, i); if (!(isNA = s == NULL)) { value = readRelCalCoords(s); code = value.rccInit; })
+}
+/* args has two numbers, then the precision, uncertainty and future_adjust.  The limits are years that the library says are out of range. */
+static int64_t i64(double v) { return v > 4e18 ? 4000000000000000000LL : v < -4e18 ? -4000000000000000000LL : (int64_t)v; }
+static SEXP newUtcUnix(SEXP args)
+{
+	RESULTS(COUNT, UTCDatetime, if (!(isNA = anyNA(args, i))) {
+		value = createUTCDatetimeFromUnixTime(i64(NUMBER(0)), frac(NUMBER(1)), 0, s8(NUMBER(2)), s8(NUMBER(3)), u8(NUMBER(4)));
+		code = value.taiInit; })
+}
+static SEXP newUtcJulian(SEXP args)
+{
+	RESULTS(COUNT, UTCDatetime, if (!(isNA = anyNA(args, i))) {
+		value = createUTCDatetimeFromJulianDate(i64(NUMBER(0)), NUMBER(1), s8(NUMBER(2)), s8(NUMBER(3)), u8(NUMBER(4)));
+		code = value.taiInit; })
+}
+static SEXP newUtcGps(SEXP args)
+{
+	RESULTS(COUNT, UTCDatetime, if (!(isNA = anyNA(args, i))) {
+		double weeks = floor(NUMBER(1) / 604800);
+		int64_t nano = (int64_t)floor((NUMBER(1) - weeks * 604800) * 1e9 + 0.5), second = nano / e9;
+		value = createUTCDatetimeFromGPSTime(i64(NUMBER(0) + weeks + (double)(second / 604800)), (uint32_t)(second % 604800), (uint32_t)(nano % e9), 0,
+			s8(NUMBER(2)), s8(NUMBER(3)), u8(NUMBER(4)));
+		code = value.taiInit; })
+}
+/* A list of numeric vectors: the Unix seconds and nanosecond, the Julian date, and the GPS week and second */
+static SEXP utcCounts(SEXP x)
+{
+	R_xlen_t i, n = XLENGTH(x);
+	SEXP result = PROTECT(allocVector(VECSXP, 5));
+	double * v[5];
+	int k;
+	for (k = 0; k < 5; k++) { SET_VECTOR_ELT(result, k, allocVector(REALSXP, n)); v[k] = REAL(VECTOR_ELT(result, k)); }
+	for (i = 0; i < n; i++)
+	{
+		UTCDatetime a;
+		for (k = 0; k < 5; k++) v[k][i] = NA_REAL;
+		if (get(x, i, &a, sizeof(a)))
+		{
+			UnixTime u = unixTimeOfUTCDatetime(a);
+			JulianDate j = julianDateOfUTCDatetime(a);
+			GPSTime g = gpsTimeOfUTCDatetime(a);
+			v[0][i] = (double)u.seconds;
+			v[1][i] = u.nanosecond;
+			v[2][i] = (double)j.day + j.fraction;
+			v[3][i] = (double)g.week;
+			v[4][i] = g.second + (g.nanosecond + g.attosecond / 1e9) / 1e9;
+		}
+	}
+	UNPROTECT(1);
+	return result;
+}
 static SEXP newDate(SEXP args)
 {
 	RESULTS(COUNT, DateCoords, if (!(isNA = anyNA(args, i))) { value = createDateCoords(DATE, cal(NUMBER(3))); code = value.dateInit; })
@@ -205,6 +263,9 @@ UNARY(localAdjust, LocalDatetime, LocalDatetime, adjustLocalDatetime(a), value.l
 /* NA if the clocks do not change */
 UNARY(localNextChange, LocalDatetime, LocalDatetime, nextClockChange(a), value.ldtInit; isNA = code == TimeGtMax)
 UNARY(localPreviousChange, LocalDatetime, LocalDatetime, previousClockChange(a), value.ldtInit; isNA = code == NegativeTime)
+/* The options are the unit, the count and the mode */
+UNARY(utcRound, UTCDatetime, UTCDatetime, roundUTCDatetime(a, s8(OPTION(0)), u8(OPTION(1)), u8(OPTION(2))), value.taiInit)
+UNARY(localRound, LocalDatetime, LocalDatetime, roundLocalDatetime(a, s8(OPTION(0)), u8(OPTION(1)), u8(OPTION(2))), value.ldtInit)
 UNARY(localUtcOffset, LocalDatetime, TAIRelDatetime, utcOffsetOfLocalDatetime(a), value.relInit)
 UNARY(localToUtc, LocalDatetime, UTCDatetime, createUTCDatetimeFromLocalDatetime(a), value.taiInit)
 UNARY(localToLcc, LocalDatetime, LocalCalCoordsDT, createLocalCalCoordsDTFromLocalDatetime(a), value.lccInit)
@@ -299,6 +360,37 @@ static SEXP compare(SEXP x, SEXP y, SEXP name)
 	UNPROTECT(1);
 	return result;
 }
+static SEXP probability(SEXP x, SEXP y)
+{
+	const int isLocal = inherits(x, "local_datetime");
+	R_xlen_t i, n = common(x, y);
+	SEXP result = PROTECT(allocVector(REALSXP, n));
+	for (i = 0; i < n; i++)
+	{
+		UTCDatetime a, b;
+		LocalDatetime e, f;
+		if (isLocal) REAL(result)[i] = get(x, i, &e, sizeof(e)) && get(y, i, &f, sizeof(f)) ? probabilityLessLocalDatetimes(e, f) : NA_REAL;
+		else REAL(result)[i] = get(x, i, &a, sizeof(a)) && get(y, i, &b, sizeof(b)) ? probabilityLessUTCDatetimes(a, b) : NA_REAL;
+	}
+	UNPROTECT(1);
+	return result;
+}
+/* The earliest and latest times that all of the values have in common, or two NA */
+#define COMMON_RANGE(name, Type, function) \
+	static SEXP name(SEXP x) \
+	{ \
+		R_xlen_t i, n = XLENGTH(x); \
+		SEXP result = PROTECT(allocVector(VECSXP, 2)); \
+		Type * times = (Type *)R_alloc((size_t)n, sizeof(Type)), ends[2]; \
+		int any = n > 0 && n <= INT_MAX; \
+		for (i = 0; i < n && any; i++) any = get(x, i, &times[i], sizeof(Type)); \
+		any = any && function(times, (int)n, &ends[0], &ends[1]); \
+		for (i = 0; i < 2; i++) SET_VECTOR_ELT(result, i, bytesOf(any ? &ends[i] : NULL, sizeof(Type))); \
+		UNPROTECT(1); \
+		return result; \
+	}
+COMMON_RANGE(utcCommon, UTCDatetime, commonRangeUTCDatetimes)
+COMMON_RANGE(localCommon, LocalDatetime, commonRangeLocalDatetimes)
 /* Compare two values of another type: -1, 0 or 1 */
 #define ORDER(name, Type, less, equal) \
 	static SEXP name(SEXP x, SEXP y) \
@@ -345,6 +437,7 @@ FORMAT(relText, TAIRelDatetime, asStringTAIRelDatetime(a, s))
 FORMAT(relCalText, RelCalCoords, asStringRelCalCoords(a, s))
 FORMAT(offsetText, UTCOffset, ((void)s, asStringUTCOffset(a)))
 FORMAT(uncertainText, UncertainDouble, ((void)s, asStringUncertainDouble(a)))
+FORMAT(localAbbreviation, LocalDatetime, getTimeZoneAbbreviation(a, s))
 FORMAT(localZone, LocalDatetime, ((void)s, getLDTTimeZoneName(a)))
 FORMAT(lccZone, LocalCalCoordsDT, ((void)s, a.timezone))
 
@@ -435,7 +528,8 @@ static const R_CallMethodDef entries[] = {
 	ENTRY(newUtc, 1), ENTRY(newUtcFraction, 1), ENTRY(newLocal, 2), ENTRY(newDate, 1), ENTRY(newDateFromDay, 1), ENTRY(newDateFromRule, 1),
 	ENTRY(newCal, 1), ENTRY(newRel, 1), ENTRY(newRelFraction, 1), ENTRY(newRelCal, 1), ENTRY(newOffset, 2), ENTRY(newUncertain, 1),
 	ENTRY(readUtc, 2), ENTRY(readLocal, 3), ENTRY(utcISO, 2), ENTRY(localISO, 2), ENTRY(localNextChange, 2), ENTRY(localPreviousChange, 2),
-	ENTRY(versions, 0), ENTRY(leapSecond, 0),
+	ENTRY(versions, 0), ENTRY(readRel, 1), ENTRY(readRelCal, 1), ENTRY(newUtcUnix, 1), ENTRY(newUtcJulian, 1), ENTRY(newUtcGps, 1),
+	ENTRY(utcCounts, 1), ENTRY(utcRound, 2), ENTRY(localRound, 2), ENTRY(localAbbreviation, 2), ENTRY(probability, 2), ENTRY(utcCommon, 1), ENTRY(localCommon, 1), ENTRY(leapSecond, 0),
 	ENTRY(utcAdjust, 2), ENTRY(localAdjust, 2), ENTRY(localToUtc, 2), ENTRY(localUtcOffset, 2), ENTRY(localToLcc, 2), ENTRY(lccToUtc, 2), ENTRY(lccToLocal, 2),
 	ENTRY(lccToCal, 2), ENTRY(utcToCal, 2), ENTRY(calToUtc, 2), ENTRY(calToDate, 2), ENTRY(calToCalendar, 2), ENTRY(dateToCalendar, 2),
 	ENTRY(relNegate, 2), ENTRY(relCalNegate, 2), ENTRY(offsetNegate, 2), ENTRY(uncertainNegate, 2),
