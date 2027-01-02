@@ -634,6 +634,19 @@ A `CalCoords` has nowhere to keep an uncertainty, so this is always exact. `cale
 
 With local times, the first is put on the clock and the calendar of the second.
 
+### Reading text
+
+`parseDatetimeText` in `UltimateDatetime.c` finds the parts of a date and time, without checking that they exist. `readUTCDatetime` and `readLocalDatetime` then create the value. Some decisions:
+
+- **03/04/2019 has the month first, and 03.04.2019 the day first.** The project's owner chose these. Two digits for the year are refused in both.
+- **Eight digits are a date.** A year that large has commas when the library writes it, so plain digits can't be mistaken for one.
+- **The precision comes from the digits**, as the library doesn't write it. `10:32 +/- 30 seconds` has a precision of minutes, stored as -30, but `10:32:00 +/- 30 seconds` has one of seconds. A time with 18 decimal places is exact, so a whole attosecond is read as exact.
+- **The time is not cut to the precision.** `10:32 +/- 1 hour` keeps the 32 minutes, so the value is created as exact, and then given its precision.
+- **Every bit of the error code was in use.** `UnreadableText` is the two errors that can't happen together: before the first date and after the last.
+
+Some values can't be restored from their text. A day that was converted to another zone is written without its time, and a month on the Julian calendar without the country's change of calendar.
+
+
 ## 11. Time zones
 
 ### The terms
@@ -812,6 +825,14 @@ The same steps show that the clocks stayed forward in the winter of 1943. The ti
 >>> [LocalDatetime(year, 1, 15, 12, zone="America/New_York").daylight_saving_minutes for year in (1942, 1943, 1944, 1974, 2026)]
 [0, 60, 60, 60, 0]
 ```
+
+### Finding a clock change
+
+`findClockChange` finds the nearest change before or after an instant. The clocks can only change at the start of a period, or of a segment within one. It considers those starts, from the period of the instant onwards, and takes the nearest at which the offset is different. Some are not changes, such as the start of an empty period.
+
+The rules are the same in every year of a period. So two years on each side are enough to know that a period has no change, and the search goes on to the next period.
+
+The offset is compared with the one **a second** before, not an attosecond. UTC jumped forward by up to 0.1 second on some dates until 1972, and an instant inside a jump counts as after it. Palmer Station, in Antarctica, began at such a moment, on 1 January 1965.
 
 ### Changes of calendar
 
@@ -1072,6 +1093,7 @@ Unused bytes must be zero, because PostgreSQL sometimes compares values byte by 
 | Every language together | `python demos/test_demos.py c cpp csharp python r julia` |
 | Examples in the manual | `python codebase-analysis-docs/assets/check_manual.py` |
 | This guide | `python codebase-analysis-docs/assets/check_developer_guide.py` |
+| Reading text, and clock changes | `check_read_text.c` and `check_clock_changes.c`, which `run_checks.sh` runs. Their arguments make them longer. |
 | Comparison with other software | `sh codebase-analysis-docs/independent/run.sh` |
 
 **The C test program** reads tests from `Ultimate Datetime/datetimetest.input`. Its output must match `datetimetest.output`, and the periods must match `timezoneperiods.output`. If you add a test or update the time zones, check the differences, then replace those files.

@@ -238,6 +238,39 @@ Years have no gap at zero: 2019 is 2019, 1 BCE is 0, 2 BCE is -1, and 44 BCE is 
 
 In C++, C#, Python and R, a year is one number, however large. 4,540,000,000 BCE is -4,539,999,999. In C and Julia, billions of years are a separate number, the *gigayear*, with the same sign. That year is a gigayear of -4 and a year of -539,999,999.
 
+### Dates in text
+
+The library reads dates and times from text, and writes them. It reads everything that it writes, with the uncertainty.
+
+**Write dates as `20190304` or `2019-03-04`.** Everybody reads these as 4 March 2019, and they sort in the right order. `4-Mar-2019`, which the library writes, is also clear.
+
+**Avoid `03/04/2019` and `03.04.2019`.** People in different countries read them as different days. The library has to choose, and can't warn you if it chose wrongly:
+
+| Text | Read as | Convention |
+|---|---|---|
+| `03/04/2019` | 4 **March** 2019 | US: slashes have the month first |
+| `03.04.2019` | 3 **April** 2019 | UK: dots have the day first |
+
+Many people in the UK and elsewhere also write 3 April with slashes, as 03/04/2019. **The library reads that as 4 March, without an error.** If your dates come from other people or programs, find out which way round they are, and change them to `20190403` first. In both forms, the year must have 4 digits.
+
+These can all be read:
+
+| Part | Examples |
+|---|---|
+| Date | `20190723`, `2019-07-23`, `23-Jul-2019`, `23 July 2019` |
+| Month or year | `2019-07`, `Jul-2019`, `2019`, `44 BCE`, `13,800,000,000 BCE`. A year of more than 4 digits needs commas. |
+| Time, after a date | `10h`, `10:00`, `10:00:15`, `10:00:15.25`, `T10:00`. After `20190723`, also `T1000` and `T100015`. |
+| UTC, or an offset from it | `Z`, `UTC`, `-04:00` |
+| Time zone | `America/New_York`, and `(-)` or `(+)` for the first or second of two [repeated times](#when-the-clocks-go-back-repeated-times) |
+| Uncertainty | `± 5 minutes`, `+/- 0.25 seconds`, `± exact` |
+| Calendar | `Julian`, `Swedish` |
+
+**Without an uncertainty, the digits are the precision.** So `20190723` is the whole day, and `10:00` is the whole minute: see [Whole units](#whole-units). Add `± exact` for midnight exactly.
+
+With the name of a month, the year is as it is written, so `23-Jul-19` is in the year 19.
+
+**ISO 8601** is the standard form for other programs, such as `2019-07-23T10:00:00-04:00`. The library reads and writes it, but it has no place for an uncertainty or the name of a time zone. Dates before 15 October 1582 are on the Julian calendar, as everywhere in the library, and other programs can differ.
+
 ---
 
 ## 3. Precision and uncertainty
@@ -380,6 +413,10 @@ On 3 November 2019, 01:30 happened twice in New York. You must say which one you
 ### Changing the zone
 
 Changing to another zone or frame keeps the exact instant, and does not round again. That matters for a precision of days. The 4th of July in Tokyo starts at midnight there, which is still the 3rd in New York. Changing it back to Tokyo gives the 4th again.
+
+### The next clock change
+
+The library can find when the clocks next change in a time zone, or last changed before a time. The result is the first instant after the change, such as 03:00 when the clocks go from 02:00 to 03:00. It includes changes for daylight saving, and changes of the time zone itself. Future changes follow the current rules, which governments can change.
 
 ---
 
@@ -544,11 +581,13 @@ Every language can save values and load them again: see *Save values* in its cha
 
 To keep many values, or search them, store them in [PostgreSQL](#17-postgresql).
 
-To exchange dates with other programs, write the separate fields. The library formats dates as text, but cannot read text.
+To exchange dates with other programs, use [text](#dates-in-text): ISO 8601, or the library's own form, which keeps the uncertainty and the time zone.
 
 ### After a new leap second or time zone change
 
 *Adjust* each saved value once, before you use it. If the date and the instant still agree, nothing changes. If not, [future adjust](#the-future) decides which is kept. If a kept local time is now skipped by the clocks, it moves later by the size of the change.
+
+To know whether there was a change, save the version of the time zones and the date of the last leap second with your values. The library can tell you the current ones.
 
 Two kinds of older values need attention:
 
@@ -708,6 +747,28 @@ Output:
 
 The structures have fields for everything except nanoseconds and attoseconds, which have functions. Treat the fields as read-only. To change a value, create a new one: otherwise the fields and the TAI count will disagree.
 
+`readUTCDatetime` reads [text](#dates-in-text), and `asISOUTCDatetime` writes ISO 8601:
+
+```c
+	UTCDatetime u = readUTCDatetime("20190304 10:00 +/- 5 minutes", 1);
+	printf("%s\n", asStringUTCDatetime(u, s, 0));
+	printf("%s\n", asISOUTCDatetime(u, s));
+	// Avoid these two: the first is 4 March, and the second is 3 April
+	printf("%s\n", asStringUTCDatetime(readUTCDatetime("03/04/2019", 1), s, 0));
+	printf("%s\n", asStringUTCDatetime(readUTCDatetime("03.04.2019", 1), s, 0));
+	if (readUTCDatetime("next Tuesday", 1).taiInit == UnreadableText) printf("That is not a date\n");
+```
+
+Output:
+
+```text
+04-Mar-2019 10:00 +/- 5 minutes UTC
+2019-03-04T10:00Z
+04-Mar-2019 UTC
+03-Apr-2019 UTC
+That is not a date
+```
+
 ### Time zones
 
 A `LocalDatetime` has the same arguments, then the zone, frame, occurrence and future adjust:
@@ -739,6 +800,26 @@ Output:
 03-Nov-2019 01:30:00.000000000 000000000 America/New_York (-)
 03-Nov-2019 00:30:00.000000000 000000000 America/New_York Standard
 23-Jul-2019 19:30 +/- 1 minute Asia/Kolkata
+```
+
+`readLocalDatetime` reads text with a time zone. Its second argument is the zone for text that has none. `nextClockChange` and `previousClockChange` find [when the clocks change](#the-next-clock-change):
+
+```c
+	LocalDatetime t = readLocalDatetime("2026-07-04 12:00 America/New_York", "", 1);
+	printf("%s\n", asISOLocalDatetime(t, s));
+	printf("%s\n", asISOLocalDatetime(nextClockChange(t), s));
+	printf("%s\n", asISOLocalDatetime(previousClockChange(t), s));
+	// This is in UTC, so it is converted to the zone
+	printf("%s\n", asStringLocalDatetime(readLocalDatetime("2026-07-04T16:00Z", "Asia/Tokyo", 1), s));
+```
+
+Output:
+
+```text
+2026-07-04T12:00-04:00
+2026-11-01T01:00:00-05:00
+2026-03-08T03:00:00-04:00
+05-Jul-2026 01:00 Asia/Tokyo
 ```
 
 ### Lengths of time
@@ -1761,6 +1842,22 @@ To choose one, set the environment variable `ULTIMATE_DATETIME_IMPLEMENTATION` t
 
 `UTCDatetime.now()` and `LocalDatetime.now(zone)` give the time of the computer's clock. `time_zones()` lists the zones, and `time_zones(older_names=True)` adds older names such as `US/Eastern`.
 
+`from_text` reads [text](#dates-in-text), and `to_iso` writes ISO 8601:
+
+```python
+>>> x = UTCDatetime.from_text("20190304 10:00 ± 5 minutes")
+>>> x
+<UTCDatetime 04-Mar-2019 10:00 ± 5 minutes UTC>
+>>> x.to_iso()
+'2019-03-04T10:00Z'
+>>> UTCDatetime.from_text("03/04/2019"), UTCDatetime.from_text("03.04.2019")    # Avoid these
+(<UTCDatetime 04-Mar-2019 UTC>, <UTCDatetime 03-Apr-2019 UTC>)
+>>> LocalDatetime.from_text("2019-03-04 10:00 America/New_York")
+<LocalDatetime 04-Mar-2019 10:00 America/New_York>
+>>> LocalDatetime.from_text("2019-03-04T15:00Z", "America/New_York")    # Converted to the zone
+<LocalDatetime 04-Mar-2019 10:00 America/New_York>
+```
+
 ### Time zones
 
 ```python
@@ -1779,6 +1876,16 @@ To choose one, set the environment variable `ULTIMATE_DATETIME_IMPLEMENTATION` t
 07-Nov-1917 18:08 ± 5 minutes UTC
 >>> moscow.utc_offset
 <TAIRelDatetime 3h 31m 19.000000000 000000000s TAI>
+```
+
+Find [when the clocks change](#the-next-clock-change). The result is `None` if they don't:
+
+```python
+>>> t = LocalDatetime(2026, 7, 4, zone="America/New_York")
+>>> print(t.next_clock_change().to_iso(), t.previous_clock_change().to_iso())
+2026-11-01T01:00:00-05:00 2026-03-08T03:00:00-04:00
+>>> print(LocalDatetime(2026, 7, 4, zone="Asia/Tokyo").next_clock_change())
+None
 ```
 
 ### Python's own datetime
@@ -2930,6 +3037,8 @@ UTCDatetime deriveUTCDatetime(TAITicks t1, int8_t precision, int8_t uncertainty,
 
 | Function | Purpose |
 |---|---|
+| `readUTCDatetime(text, futureAdjust)` | Create it from [text](#dates-in-text). The error is `UnreadableText` if it is not a date. |
+| `asISOUTCDatetime(u, buffer)` | Format it as ISO 8601 |
 | `asStringUTCDatetime(u, buffer, calendar)` | Format it on a calendar |
 | `getUTCNanosecond(u)`, `getUTCAttosecond(u)` | Its fraction of a second |
 | `diffUTCDatetimes(a, b)` | `a - b` |
@@ -2966,6 +3075,9 @@ UTCDatetime createUTCDatetimeFromLocalDatetime(LocalDatetime ldt);
 
 | Function | Purpose |
 |---|---|
+| `readLocalDatetime(text, zone, futureAdjust)` | Create it from [text](#dates-in-text). `zone` is for text that has no time zone, and can be blank. |
+| `asISOLocalDatetime(x, buffer)` | Format it as ISO 8601, with its offset from UTC |
+| `nextClockChange(x)`, `previousClockChange(x)` | When the clocks [next change](#the-next-clock-change), or last changed. If they don't, the error is `TimeGtMax` or `NegativeTime`. |
 | `asStringLocalDatetime(x, buffer)` | Format it |
 | `translateLocalDatetime(x, zone, frame)` | Change its zone or frame |
 | `getLDTTimeZoneName(x)` | Its zone |
@@ -3142,11 +3254,20 @@ The functions for ticks also have versions ending in `64` and `32`, for one size
 | `precisionFromSecondsUncertainty(seconds, isRelDatetime)` | The pair that suits an uncertainty in seconds |
 | `addPrecisionUncertainty(...)`, `adjustZeroUncertainty(...)`, `boundedSecondsUncertainty(...)`, `subSecondPrecision(...)` | Used inside the library |
 
+### Versions
+
+| Function | Purpose |
+|---|---|
+| `getLibraryVersion()` | The version of the library, such as `2.2.0` |
+| `getTimeZoneDataVersion()` | The release of the IANA time zones, such as `2026f` |
+| `getLastLeapSecond()` | The date of the last leap second that it knows, as a `DateCoords` |
+
 ### Used inside the library
 
 You are unlikely to need these.
 
 - **Leap seconds and drift:** `cumLeapSecondsUnadj`, `cumLeapSecondsAdj`, `adjustRelTicks`, `unAdjustRelTicks`.
+- **Text:** `parseDatetimeText`, `createUTCDatetimeFromText`, `asISODatetime`.
 - **Formatting:** `asStringDatetime`, `readableNumberString`, `sprintfComma`, `sprintfDoubleComma`, `sprintfUncertaintyUTCDatetime`, `sprintfUncertaintyTAIRelDatetime`, `sprintfYear`, `sprintfDays`, `rightTrim`, `underscoreToBlank`.
 - **Whole units and comparisons:** `nextUnit`, `endOfUnit`, `createUncertainTime`, `uncertainTimeOfUTCDatetime`, `uncertainTimeOfLocalDatetime`, `compareUncertainTimes`, `diffUncertainTimes`, `halfLengthInSeconds`, `secondsMoved`, `isUTCSumBeforeCreation`
 - **Zone tables:** `outputTimeZonePeriods`, `findRuleIndex`, `findRuleSetIndex`, `lastApplicableYearBeforeUntil`, `setPeriodFieldsNoDSTR`, `setPeriodBeginFieldsWithPrevPeriod`, `setPeriodBeginFieldsWithoutPrevPeriod`, `getUntilYear`, `createAtLocalCalCoords`, `pBegNoPeriodTZArray`, `createBracketingSegments`, `computeTZFields`, `julianUntilCoords`, `gregorianFromCoords`, `getMaxTZNameLength`.
@@ -3523,6 +3644,7 @@ In place of `...`, name any of the arguments in [Dates and times](#dates-and-tim
 | Use | What it does |
 |---|---|
 | `UTCDatetime(2019, 7, 23, ...)` | Create from the year, month, day, hour, minute, second, nanosecond and attosecond |
+| `UTCDatetime.from_text(text, future_adjust=...)` | Create from [text](#dates-in-text) |
 | `UTCDatetime.from_day_fraction(year, month, day, fraction, ...)` | Create from a fraction of a day |
 | `UTCDatetime.from_second_fraction(year, month, day, hour, minute, seconds, ...)` | Create from seconds with a fraction |
 | `UTCDatetime.from_cal_coords(cal, ...)` | Create from a `CalCoords`, as a time in UTC |
@@ -3535,6 +3657,7 @@ In place of `...`, name any of the arguments in [Dates and times](#dates-and-tim
 | Use | What it does |
 |---|---|
 | `LocalDatetime(2019, 7, 23, 10, zone=zone, ...)` | Create from a date and time in a zone |
+| `LocalDatetime.from_text(text, zone=None, future_adjust=...)` | Create from [text](#dates-in-text). `zone` is for text that has no time zone. |
 | `u.to_zone(zone, frame=..., calendar=..., future_adjust=...)` | Create from a `UTCDatetime` |
 | `LocalDatetime.from_datetime(t, zone=zone, ...)` | Create from a `datetime.datetime` |
 | `LocalDatetime.now(zone, ...)` | The computer's clock |
@@ -3563,6 +3686,8 @@ In place of `...`, name any of the arguments in [Dates and times](#dates-and-tim
 | `x.cal_coords` | The date and time without the zone |
 | `x.date` | The date (`LocalDatetime`) |
 | `x.to_datetime()` | A `datetime.datetime` |
+| `x.to_iso()` | ISO 8601 text |
+| `x.next_clock_change()`, `x.previous_clock_change()` | When the clocks [next change](#the-next-clock-change), or last changed, or `None` (`LocalDatetime`) |
 | `x.adjust()` | Update a saved value |
 
 ### `TAIRelDatetime`
@@ -3641,6 +3766,7 @@ The 20 [comparisons](#8-comparisons) are used like `a.can_equal(b)`:
 |---|---|
 | `str(x)`, `u.format(calendar)` | Text. A `UTCDatetime` can be shown on any calendar. |
 | `x.to_bytes()`, `LocalDatetime.from_bytes(data)` | Save and load. `pickle` works too. |
+| `library_version`, `time_zone_version`, `last_leap_second` | What the C library has, such as `2.2.0`, `2026f` and a `DateCoords` |
 | `x.sort_key` | Sorts by midpoint: `sorted(times, key=lambda t: t.sort_key)` |
 | `a.calendar_difference(b)` | `a - b` [on the calendar](#the-time-between-two-dates-on-the-calendar), as a `RelCalCoords`. Either can be a `UTCDatetime` or a `LocalDatetime`. |
 | `time_zones(older_names=False)` | The names of the time zones |
@@ -3819,6 +3945,7 @@ In C, they are the values of `taiInit`, `ldtInit`, `lccInit`, `ccInit`, `dateIni
 |---|---|---|
 | `0x0001` | `NegativeTime` | Before the Big Bang |
 | `0x0002` | `TimeGtMax` | After the year 99,999,999,999 |
+| `0x0003` | `UnreadableText` | [Text](#dates-in-text) that is not a date and time. A date can't have both of the errors above. |
 | `0x0004` | `InvalidYear` | A year of a billion or more, or `gigayear` and `year` with different signs |
 | `0x0008` | `InvalidMonth` | Not 1 to 12 |
 | `0x0010` | `InvalidDayOfMonth` | No such day, or skipped by a calendar change |
