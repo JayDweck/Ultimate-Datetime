@@ -34,6 +34,7 @@ The examples in part 2 are run by the project's tests, so the output shown is wh
 15. [Python](#15-python)
 16. [R](#16-r)
 17. [PostgreSQL](#17-postgresql)
+18. [JavaScript](#18-javascript)
 
 **Part 3. Reference**
 
@@ -1646,11 +1647,16 @@ julia> adjust(saved[])
 
 ## 15. Python
 
-The Python package has the same types as Julia and C, used in the way Python programmers expect. It needs 64-bit Python 3.9 or later. It is much faster if you have a C compiler when you install it.
-
+The Python package has the same types as Julia and C, used in the way Python programmers expect. It needs 64-bit Python 3.9 or later. 
 ### Install it
 
-Build the C libraries first, as in [Getting started](#build-the-c-library). Then, in the project folder:
+```sh
+pip install ultimate-datetime
+```
+
+For whole arrays, which need NumPy, use `pip install "ultimate-datetime[numpy]"`. These packages have the C library and the faster compiled version, for Windows, macOS, and Linux with glibc 2.17 or later.
+
+To install it from a copy of the project instead, build the C libraries first, as in [Getting started](#build-the-c-library). Then, in the project folder:
 
 ```sh
 pip install ./python
@@ -1667,7 +1673,7 @@ The package has two versions of the same thing, which give the same answers:
 | `"compiled"` | 3 times | A C compiler when you install the package |
 | `"ctypes"` | 11 times | No compiler |
 
-`pip install` builds the compiled version if it finds a C compiler. Otherwise it installs the `ctypes` version, without an error. Programs are the same for both. To see which one you have:
+From a copy of the project, `pip install` builds the compiled version if it finds a C compiler. Otherwise it installs the `ctypes` version, without an error. Programs are the same for both. To see which one you have:
 
 ```sh
 python -c "import ultimate_datetime; print(ultimate_datetime.implementation)"
@@ -2719,6 +2725,179 @@ Indexes on the column are updated by the `UPDATE`. A new version can also change
 | A 15-minute interval starts at 10:14:55 | See [Grouping by time](#grouping-by-time) |
 
 ---
+
+## 18. JavaScript
+
+The JavaScript package has the same types as the other languages. It works in browsers, and in Node 18 or later, and has types for TypeScript. The C library is inside it, compiled as WebAssembly, so there is nothing else to install. It is about 265 KB when compressed.
+
+### Install it
+
+```sh
+npm install ultimate-datetime
+```
+
+```js
+import { UTCDatetime, LocalDatetime, TAIRelDatetime, RelCalCoords, DateCoords, CalCoords, UncertainDouble, timeZones } from 'ultimate-datetime';
+```
+
+To use it on a web page without `npm`, copy the files of `javascript/src` next to the page, and import `./index.js`. Use `<script type="module">`. In a copy of the project, `javascript/build.sh` makes one of those files, `library.js`, and needs [Emscripten](https://emscripten.org) and Node.
+
+For a demonstration with clocks, calendars and a timeline, run `python demos/make_site.py build/site --open`. It is one web page, with no other program behind it.
+
+### What is different from the other languages
+
+| | JavaScript |
+|---|---|
+| Arguments | Always an object with names: `{ year: 2019, month: 7, day: 23 }`. A name that does not exist is a `TypeError`. |
+| Operators | JavaScript has none for objects. Use `add`, `subtract`, `multiply`, `divide` and `negate`. `a < b` is a `TypeError`, and not a wrong answer. |
+| `equals` | The same value: the same instant and the same uncertainty |
+| Precisions, calendars and others | Names as text, such as `'minute'` and `'julian'`. The numbers in the rest of this manual work too. |
+| Months | From 1 to 12, unlike those of `Date`. Days of the week are from 0 for Sunday, like those of `Date`. |
+| Very large numbers | A `BigInt`, such as `x.tai` |
+| Errors | Exceptions: `DatetimeError`, and its `SkippedTimeError`, `RepeatedTimeError` and `DateRangeError` |
+
+### A quick tour
+
+The comment after each line is the value, as text.
+
+```js
+const meet = new LocalDatetime({ zone: 'America/New_York', year: 2019, month: 7, day: 23, hour: 10, precision: 'minute', uncertainty: 1 });
+meet;                                              // 23-Jul-2019 10:00 ± 1 minute America/New_York
+meet.toZone('Asia/Kathmandu');                     // 23-Jul-2019 19:45 ± 1 minute Asia/Kathmandu
+meet.toUtc();                                      // 23-Jul-2019 14:00 ± 1 minute UTC
+new UTCDatetime({ year: 2017 }).subtract(new UTCDatetime({ year: 2016, month: 12, day: 31 })); // 1d 0h 0m 1.000000000 000000000s TAI
+const noon = new LocalDatetime({ zone: 'America/New_York', year: 2019, month: 11, day: 2, hour: 12, precision: 'minute', uncertainty: 1 });
+noon.add(new TAIRelDatetime({ days: 1 }));         // 03-Nov-2019 11:00 ± 1 minute America/New_York
+noon.add(new RelCalCoords({ days: 1 }));           // 03-Nov-2019 12:00 ± 1 minute America/New_York
+new UTCDatetime({ year: -4_539_999_999, precision: 12, uncertainty: 5 }); // 4,540,000,000 BCE ± 50 megayears UTC
+```
+
+To show a value, use `` `${meet}` `` or `meet.toString()`.
+
+### Dates and times
+
+`new UTCDatetime({ ... })` needs a `year`. The others are:
+
+| Name | Meaning | Default |
+|---|---|---|
+| `month`, `day` | | 1 |
+| `hour`, `minute`, `second`, `nanosecond`, `attosecond` | | 0 |
+| `precision`, `uncertainty` | See [Precision and uncertainty](#3-precision-and-uncertainty) | `'exact'`, 0 |
+| `calendar` | `'gregorian'`, `'julian'`, `'swedish'`, `'britain'`, `'russia'`, `'greece'`, or a country's last Julian date such as `17520902` | `'gregorian'` |
+| `futureAdjust` | What [`adjust`](#9-saving-values-and-updating-the-library) keeps: `'keepTime'` or `'keepInstant'` | `'keepTime'` |
+
+`new LocalDatetime({ ... })` also needs a `zone`, and has:
+
+| Name | Meaning | Default |
+|---|---|---|
+| `occurrence` | `'first'` or `'second'` of two repeated times | `'none'` |
+| `frame` | `'wall'`, `'standard'` or `'universal'` | `'wall'` |
+
+```js
+const x = new UTCDatetime({ year: 2019, month: 7, day: 23, hour: 10, minute: 30, second: 15, nanosecond: 123456789, precision: 'millisecond', uncertainty: 2 });
+x;                     // 23-Jul-2019 10:30:15.123 ± 2 milliseconds UTC
+x.nanosecond;          // 123000000
+x.precision;           // millisecond
+x.uncertaintySeconds;  // 0.002
+```
+
+| Convert | With |
+|---|---|
+| To another zone | `x.toZone('Asia/Tokyo')` |
+| To standard or universal time | `x.toFrame('standard')` |
+| Between UTC and a zone | `x.toUtc()`, `u.toZone('Asia/Tokyo')` |
+| To a `CalCoords` or `DateCoords` | `x.calCoords`, `x.date` for a `LocalDatetime` |
+| To a TAI count, and back | `u.tai`, `UTCDatetime.fromTai(n)`. It is a `BigInt` of attoseconds. |
+| To and from `Date` | `x.toDate()`, `UTCDatetime.fromDate(date, { precision: 'millisecond', uncertainty: 5 })` |
+| To text | `` `${x}` ``, or `u.toString('julian')` for a `UTCDatetime` on another calendar |
+
+`UTCDatetime.now()` and `LocalDatetime.now(zone)` give the time of the computer's clock. Without a zone, `LocalDatetime.now()` uses the computer's. `timeZones()` lists the zones, and `timeZones({ olderNames: true })` adds older names such as `US/Eastern`.
+
+### Time zones
+
+```js
+const first = new LocalDatetime({ zone: 'America/New_York', year: 2019, month: 11, day: 3, hour: 1, minute: 30, occurrence: 'first' });
+const second = new LocalDatetime({ zone: 'America/New_York', year: 2019, month: 11, day: 3, hour: 1, minute: 30, occurrence: 'second' });
+second.subtract(first);        // 1h 0m 0.000000000 000000000s TAI
+const moscow = new LocalDatetime({ zone: 'Europe/Moscow', year: 1917, month: 10, day: 25, hour: 21, minute: 40, calendar: 'russia', precision: 'minute', uncertainty: 5 });
+moscow;                        // 25-Oct-1917 21:40 ± 5 minutes Europe/Moscow Julian
+moscow.toUtc();                // 07-Nov-1917 18:08 ± 5 minutes UTC
+moscow.utcOffset;              // 3h 31m 19.000000000 000000000s TAI
+moscow.daylightSavingMinutes;  // 60
+```
+
+### Lengths of time
+
+`TAIRelDatetime` is an exact length, and `RelCalCoords` is one on the calendar. Their parts can be larger than the next unit, such as 36 hours.
+
+```js
+const jan31 = new UTCDatetime({ year: 2019, month: 1, day: 31, precision: 'day' });
+jan31.add(new RelCalCoords({ months: 1 }));                       // 28-Feb-2019 UTC
+jan31.add(new RelCalCoords({ months: 1, endOfMonth: 'NDONM' }));  // 03-Mar-2019 UTC
+const flight = new TAIRelDatetime({ hours: 7, minutes: 5, precision: 'minute', uncertainty: 10 });
+flight.multiply(2);                                               // 14h 10m ± 20 minutes TAI
+flight.totalSeconds;                                              // 25500
+TAIRelDatetime.fromSeconds(90.5, { precision: -1 });              // 1m 30.5s ± 50 milliseconds TAI
+new UTCDatetime({ year: 2020, month: 3, day: 15 }).calendarDifference(new UTCDatetime({ year: 2019, month: 1, day: 10 })); // 1 year 2 months 5 days
+```
+
+### Calendars
+
+```js
+const independence = new DateCoords({ year: 1776, month: 7, day: 4 });
+independence.toCalendar('julian');                                           // 23-Jun-1776 Julian
+independence.dayOfWeek;                                                      // 4
+independence.dayOfYear;                                                      // 186
+DateCoords.fromWeekdayRule({ year: 2019, month: 11, week: 4, weekday: 4 });  // 28-Nov-2019
+DateCoords.fromWeekdayRule({ year: 2019, month: 5, week: 'last', weekday: 1 }); // 27-May-2019
+new CalCoords({ year: 1752, month: 9, day: 2, calendar: 'britain' }).add(new RelCalCoords({ days: 1 })); // 14-Sep-1752 00:00:00.000000000 000000000
+```
+
+### Comparisons
+
+These consider the uncertainty, as [Comparisons](#8-comparisons) explains. `UTCDatetime`, `LocalDatetime` and `UncertainDouble` have all of them, and the first two can be compared with each other.
+
+| | Certain | Possible | Middle of the range |
+|---|---|---|---|
+| = | `mustEqual` | `canEqual` | `isEqualMidpoint` |
+| ≠ | `cannotEqual` | `mayNotEqual` | `isNotEqualMidpoint` |
+| < | `mustBeLess` | `canBeLess` | `isLessMidpoint` |
+| > | `mustBeGreater` | `canBeGreater` | `isGreaterMidpoint` |
+| ≤ | `mustBeLessOrEqual` | `mayBeLessOrEqual` | `isLessOrEqualMidpoint` |
+| ≥ | `mustBeGreaterOrEqual` | `mayBeGreaterOrEqual` | `isGreaterOrEqualMidpoint` |
+
+`isEqualRange` and `isNotEqualRange` compare the whole range, as `equals` does. `compareTo` gives -1, 0 or 1 from the middle of each range, to sort:
+
+```js
+const a = new UTCDatetime({ year: 2019, month: 7, day: 23, hour: 10, precision: 'minute', uncertainty: 5 });
+const b = new UTCDatetime({ year: 2019, month: 7, day: 23, hour: 10, minute: 8, precision: 'minute', uncertainty: 5 });
+a.mustBeLess(b);                                // false
+a.canBeLess(b);                                 // true
+a.equals(a.toZone('Asia/Tokyo'));               // true
+[b, a].sort((p, q) => p.compareTo(q))[0] === a; // true
+```
+
+### Errors
+
+```js
+new LocalDatetime({ zone: 'America/New_York', year: 2019, month: 3, day: 10, hour: 2, minute: 30 }); // SkippedTimeError: The clocks went forward and skipped this local time
+new UTCDatetime({ year: 2019, minutes: 5 }).minute;  // TypeError: UTCDatetime has no minutes.  It has year, month, day, hour, minute, second, nanosecond, attosecond, precision, uncertainty, calendar, futureAdjust.
+```
+
+A `DatetimeError` has a `code`, which [Appendix G](#appendix-g-error-codes) lists, and is a `RangeError`.
+
+### Uncertain numbers
+
+```js
+const speed = new UncertainDouble(100, 1, 2); // 100 ± 2
+const hours = new UncertainDouble(3, 0.1, 1); // 3.0 ± 0.1
+speed.multiply(hours).value;                  // 300
+speed.canEqual(101.5);                        // true
+```
+
+### Save values
+
+`x.toBytes()` gives a `Uint8Array`, and `LocalDatetime.fromBytes(bytes)` makes the value again. The other languages use the same bytes. `JSON.stringify` writes the text, which is for people to read: it cannot be converted back.
 
 # Part 3. Reference
 

@@ -124,7 +124,7 @@ For a guided tour, add the package `UnicodePlots`, then run `julia "Julia Integr
 
 ## Using it from Python
 
-Build the library, then run `pip install ./python` in the project folder. It needs 64-bit Python 3.9 or later, and is about 4 times faster if you have a C compiler when you install it.
+Run `pip install ultimate-datetime`. It needs 64-bit Python 3.9 or later. To install it from a copy of the project instead, build the library, then run `pip install ./python` in the project folder.
 
 ```python
 from ultimate_datetime import *
@@ -140,15 +140,16 @@ For many dates at once, `ultimate_datetime.arrays` works on [whole NumPy arrays]
 
 ![The time zones page, with a clock for each city](demos/picture.png)
 
-## Using it from C++, C# and R
+## Using it from C++, C#, R and JavaScript
 
 | Language | What to use | How |
 |---|---|---|
 | C++17 | [cpp/ultimate_datetime.hpp](cpp/README.md) | [Chapter 12](MANUAL.md#12-c) |
-| C# and other .NET languages | [csharp/UltimateDatetime](csharp/README.md) | [Chapter 13](MANUAL.md#13-c) |
-| R | [r/](r/README.md): `install.packages("./r", repos = NULL, type = "source")` | [Chapter 16](MANUAL.md#16-r) |
+| C# and other .NET languages | `dotnet add package UltimateDatetime`, or [csharp/UltimateDatetime](csharp/README.md) | [Chapter 13](MANUAL.md#13-c) |
+| R | `install.packages("ultimatedatetime", repos = c("https://jaydweck.r-universe.dev", "https://cloud.r-project.org"))`, or [r/](r/README.md) | [Chapter 16](MANUAL.md#16-r) |
+| JavaScript and TypeScript, in browsers and Node | [javascript/](javascript/README.md) | [Chapter 18](MANUAL.md#18-javascript) |
 
-In these three and in [Python](MANUAL.md#15-python), `==` means the same value, and the uncertain comparisons are functions, such as `a.can_equal(b)`.
+In these and in [Python](MANUAL.md#15-python), `==` means the same value, and the uncertain comparisons are functions, such as `a.can_equal(b)`.
 
 ## Storing times in PostgreSQL
 
