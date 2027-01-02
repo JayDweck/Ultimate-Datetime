@@ -1025,7 +1025,7 @@ The extension does not link with the C libraries. `_native.py` loads them, and g
 
 ### Julia
 
-The package in `julia/` has one Julia `struct` for each C one, in a file for each type, and passes them by value. `UDTPath` and `LocPath` must stay `const`, so that Julia looks up each function only once. Without that, each call took 100 to 200 nanoseconds longer.
+The package in `julia/` has one Julia `struct` for each C one, in a file for each type, and passes them by value. `read.jl` has text, clock changes and versions. `UDTPath` and `LocPath` must stay `const`, so that Julia looks up each function only once. Without that, each call took 100 to 200 nanoseconds longer.
 
 - **Errors.** `checked` returns a value from C, or throws an exception if its error code is not 0. Every function that can fail must use it. Then Julia also knows the type of every result.
 - **Loading.** Julia saves a compiled copy of the package. The sizes of the ticks and of the zone names come from the C library while it compiles, so `include_dependency` compiles it again when the DLLs change. `__init__` opens them in each session.
@@ -1182,6 +1182,7 @@ To be sure that a release changes nothing else, run `compare_time_zone_versions.
    | C# | `Native.cs`, then `Types.cs` |
    | R | `glue.c`, `values.R`, `NAMESPACE`, and the help page in `r/man` |
    | Julia | The file of its type in `julia/src`, and `export` in `UltimateDatetime.jl` |
+   | JavaScript | `index.js` and `index.d.ts`. `build.sh` exports the functions that C# declares in `Native.cs`, so do C# first. |
    | PostgreSQL | Only if it is useful there. This needs a new version of the extension: see below. |
 
 4. Add a test in each language.

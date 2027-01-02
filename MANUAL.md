@@ -1067,6 +1067,28 @@ Output:
 | `std::chrono` | `UTCDatetime::fromTimePoint(t)`, `u.toTimePoint()`, `TAIRelDatetime::fromDuration(d)`, `r.toDuration()` |
 | All the time zones | `timeZones()` |
 
+`fromText` reads [text](#dates-in-text), and `toIso` writes ISO 8601:
+
+```cpp
+UTCDatetime read = UTCDatetime::fromText("20190304 10:00 +/- 5 minutes");
+std::cout << read << "\n" << read.toIso() << "\n";
+// Avoid these two: the first is 4 March, and the second is 3 April
+std::cout << UTCDatetime::fromText("03/04/2019") << "\n" << UTCDatetime::fromText("03.04.2019") << "\n";
+std::cout << LocalDatetime::fromText("2019-03-04 10:00 America/New_York") << "\n";
+std::cout << LocalDatetime::fromText("2019-03-04T15:00Z", "America/New_York") << "\n"; // Converted to the zone
+```
+
+Output:
+
+```text
+04-Mar-2019 10:00 +/- 5 minutes UTC
+2019-03-04T10:00Z
+04-Mar-2019 UTC
+03-Apr-2019 UTC
+04-Mar-2019 10:00 America/New_York
+04-Mar-2019 10:00 America/New_York
+```
+
 ### Time zones
 
 The time zone comes after the date and time.
@@ -1089,6 +1111,22 @@ Output:
 25-Oct-1917 21:40 +/- 5 minutes Europe/Moscow Julian
 07-Nov-1917 18:08 +/- 5 minutes UTC
 3h 31m 19.000000000 000000000s TAI
+```
+
+Find [when the clocks change](#the-next-clock-change). The result is a `std::optional`, which is empty if they don't:
+
+```cpp
+LocalDatetime summer({ 2026, 7, 4 }, "America/New_York"), tokyo({ 2026, 7, 4 }, "Asia/Tokyo");
+std::cout << summer.nextClockChange()->toIso() << "\n" << summer.previousClockChange()->toIso() << "\n";
+std::cout << (tokyo.nextClockChange() ? "The clocks will change" : "No change is planned") << "\n";
+```
+
+Output:
+
+```text
+2026-11-01T01:00:00-05:00
+2026-03-08T03:00:00-04:00
+No change is planned
 ```
 
 ### Lengths of time
@@ -1308,6 +1346,30 @@ Output:
 
 .NET's types have no uncertainty and stop at 100 nanoseconds, and they use the Gregorian calendar for all dates. So only dates from 15 October 1582 to the year 9999 can be converted.
 
+`Parse` reads [text](#dates-in-text), and `ToIso` writes ISO 8601:
+
+```csharp
+var read = UTCDatetime.Parse("20190304 10:00 ± 5 minutes");
+Console.WriteLine(read);
+Console.WriteLine(read.ToIso());
+// Avoid these two: the first is 4 March, and the second is 3 April
+Console.WriteLine($"{UTCDatetime.Parse("03/04/2019")}, {UTCDatetime.Parse("03.04.2019")}");
+Console.WriteLine(LocalDatetime.Parse("2019-03-04 10:00 America/New_York"));
+Console.WriteLine(LocalDatetime.Parse("2019-03-04T15:00Z", "America/New_York")); // Converted to the zone
+```
+
+Output:
+
+```text
+04-Mar-2019 10:00 ± 5 minutes UTC
+2019-03-04T10:00Z
+04-Mar-2019 UTC, 03-Apr-2019 UTC
+04-Mar-2019 10:00 America/New_York
+04-Mar-2019 10:00 America/New_York
+```
+
+Unlike .NET's own `Parse`, this does not depend on the country that the computer is set to.
+
 ### Time zones
 
 The time zone comes before the date and time.
@@ -1335,6 +1397,23 @@ Output:
 25-Oct-1917 21:40 ± 5 minutes Europe/Moscow Julian
 07-Nov-1917 18:08 ± 5 minutes UTC
 3h 31m 19.000000000 000000000s TAI
+```
+
+Find [when the clocks change](#the-next-clock-change). The result is `null` if they don't:
+
+```csharp
+var summer = new LocalDatetime("America/New_York", 2026, 7, 4);
+Console.WriteLine(summer.NextClockChange()?.ToIso());
+Console.WriteLine(summer.PreviousClockChange()?.ToIso());
+Console.WriteLine(new LocalDatetime("Asia/Tokyo", 2026, 7, 4).NextClockChange() is null);
+```
+
+Output:
+
+```text
+2026-11-01T01:00:00-05:00
+2026-03-08T03:00:00-04:00
+True
 ```
 
 ### Lengths of time
@@ -1532,6 +1611,23 @@ julia> x.tai
 
 The fields are `year`, `month`, `dayOfMonth`, `gigayear`, `hour`, `minute`, `second`, `precision`, `uncertainty` and `tai`. Small ones are unsigned bytes, which Julia shows in hexadecimal. The [functions of `Dates`](#julias-own-dates) give ordinary numbers.
 
+Both types can also be created from [text](#dates-in-text), and `isoString` writes ISO 8601:
+
+```julia
+julia> fromText = UTCDatetime("20190304 10:00 ± 5 minutes")
+04-Mar-2019 10:00 ± 5 minutes UTC
+julia> isoString(fromText)
+"2019-03-04T10:00Z"
+julia> UTCDatetime("03/04/2019") # Avoid this: slashes have the month first
+04-Mar-2019 UTC
+julia> UTCDatetime("03.04.2019") # Avoid this: dots have the day first
+03-Apr-2019 UTC
+julia> LocalDatetime("2019-03-04 10:00 America/New_York")
+04-Mar-2019 10:00 America/New_York
+julia> LocalDatetime("2019-03-04T15:00Z", "America/New_York") # Converted to the zone
+04-Mar-2019 10:00 America/New_York
+```
+
 ### Time zones
 
 `LocalDatetime` takes the month, day, year and zone, in that order. The rest are named, as for a `UTCDatetime`, except:
@@ -1562,6 +1658,17 @@ julia> timeZoneName(LocalDatetime(7, 23, 2019, "US/Eastern"))
 "America/New_York"
 julia> utcOffset(LocalDatetime(7, 23, 2019, "Asia/Kolkata"))
 5h 30m 0.000000000 000000000s TAI
+```
+
+Find [when the clocks change](#the-next-clock-change). The result is `nothing` if they don't:
+
+```julia
+julia> isoString(nextClockChange(LocalDatetime(7, 4, 2026, "America/New_York")))
+"2026-11-01T01:00:00-05:00"
+julia> isoString(previousClockChange(LocalDatetime(7, 4, 2026, "America/New_York")))
+"2026-03-08T03:00:00-04:00"
+julia> nextClockChange(LocalDatetime(7, 4, 2026, "Asia/Tokyo")) === nothing
+true
 ```
 
 ### Lengths of time
@@ -2199,6 +2306,23 @@ Dates and times continue with `hour`, `minute`, `second`, `nanosecond` and `atto
 [1] 15-Mar-44 BCE UTC
 ```
 
+`utc_from_text` and `local_from_text` read [text](#dates-in-text), such as a column of a file, and `to_iso` writes ISO 8601:
+
+```r
+> read <- utc_from_text(c("20190304 10:00 ± 5 minutes", "4-Mar-2019", NA))
+> read
+[1] 04-Mar-2019 10:00 ± 5 minutes UTC 04-Mar-2019 UTC
+[3] <NA>
+> to_iso(read)
+[1] "2019-03-04T10:00Z" "2019-03-04"        NA
+> utc_from_text(c("03/04/2019", "03.04.2019")) # Avoid these: 4 March and 3 April
+[1] 04-Mar-2019 UTC 03-Apr-2019 UTC
+> local_from_text("2019-03-04 10:00 America/New_York")
+[1] 04-Mar-2019 10:00 America/New_York
+> local_from_text("2019-03-04T15:00Z", "America/New_York") # Converted to the zone
+[1] 04-Mar-2019 10:00 America/New_York
+```
+
 ### Vectors and data frames
 
 Use `$` for one field, and `fields` for all of them as a data frame. `NA` is allowed anywhere.
@@ -2246,6 +2370,16 @@ Use `$` for one field, and `fields` for all of them as a data frame. `NA` is all
 [1] 07-Nov-1917 18:08 ± 5 minutes UTC
 > utc_offset_of(moscow)
 [1] 3h 31m 19.000000000 000000000s TAI
+```
+
+Find [when the clocks change](#the-next-clock-change). The result is `NA` if they don't:
+
+```r
+> summer <- local_datetime(2026, 7, 4, zone = c("America/New_York", "Asia/Tokyo"))
+> to_iso(next_clock_change(summer))
+[1] "2026-11-01T01:00:00-05:00" NA
+> to_iso(previous_clock_change(summer))
+[1] "2026-03-08T03:00:00-04:00" "1951-09-09T00:00:00+09:00"
 ```
 
 ### Lengths of time
@@ -2920,6 +3054,20 @@ x.uncertaintySeconds;  // 0.002
 
 `UTCDatetime.now()` and `LocalDatetime.now(zone)` give the time of the computer's clock. Without a zone, `LocalDatetime.now()` uses the computer's. `timeZones()` lists the zones, and `timeZones({ olderNames: true })` adds older names such as `US/Eastern`.
 
+`fromText` reads [text](#dates-in-text), and `toIso` writes ISO 8601:
+
+```js
+const read = UTCDatetime.fromText('20190304 10:00 ± 5 minutes');
+read;                                  // 04-Mar-2019 10:00 ± 5 minutes UTC
+read.toIso();                          // 2019-03-04T10:00Z
+UTCDatetime.fromText('03/04/2019');    // 04-Mar-2019 UTC
+UTCDatetime.fromText('03.04.2019');    // 03-Apr-2019 UTC
+LocalDatetime.fromText('2019-03-04 10:00 America/New_York');        // 04-Mar-2019 10:00 America/New_York
+LocalDatetime.fromText('2019-03-04T15:00Z', 'America/New_York');    // 04-Mar-2019 10:00 America/New_York
+```
+
+Avoid the two forms with slashes and dots. In the last line, the text is in UTC, so it is converted to the zone.
+
 ### Time zones
 
 ```js
@@ -2932,6 +3080,17 @@ moscow.toUtc();                // 07-Nov-1917 18:08 ± 5 minutes UTC
 moscow.utcOffset;              // 3h 31m 19.000000000 000000000s TAI
 moscow.daylightSavingMinutes;  // 60
 ```
+
+Find [when the clocks change](#the-next-clock-change). The result is `null` if they don't:
+
+```js
+const summer = new LocalDatetime({ zone: 'America/New_York', year: 2026, month: 7, day: 4 });
+summer.nextClockChange().toIso();                  // 2026-11-01T01:00:00-05:00
+summer.previousClockChange().toIso();              // 2026-03-08T03:00:00-04:00
+summer.toZone('Asia/Tokyo').nextClockChange() === null; // true
+```
+
+`libraryVersion`, `timeZoneVersion` and `lastLeapSecond` are what the library has, such as `2.2.0`, `2026f` and a `DateCoords`.
 
 ### Lengths of time
 
@@ -3004,7 +3163,7 @@ speed.canEqual(101.5);                        // true
 
 ### Save values
 
-`x.toBytes()` gives a `Uint8Array`, and `LocalDatetime.fromBytes(bytes)` makes the value again. The other languages use the same bytes. `JSON.stringify` writes the text, which is for people to read: it cannot be converted back.
+`x.toBytes()` gives a `Uint8Array`, and `LocalDatetime.fromBytes(bytes)` makes the value again. The other languages use the same bytes. `JSON.stringify` writes the text, which `fromText` can read. That keeps the uncertainty and the time zone, but not `futureAdjust: 'keepInstant'`.
 
 # Part 3. Reference
 
@@ -3286,6 +3445,7 @@ Everything is in the namespace `ultimate_datetime`.
 | Use | What it does |
 |---|---|
 | `UTCDatetime({ 2019, 7, 23 }, options)` | Create from the year, month, day, hour, minute, second, nanosecond and attosecond |
+| `UTCDatetime::fromText(text, futureAdjust)` | Create from [text](#dates-in-text) |
 | `UTCDatetime::fromDayFraction(year, month, day, fraction, options)` | Create from a fraction of a day |
 | `UTCDatetime::fromSecondFraction(year, month, day, hour, minute, seconds, options)` | Create from seconds with a fraction |
 | `UTCDatetime(cal, options)` | Create from a `CalCoords`, as a time in UTC |
@@ -3298,6 +3458,7 @@ Everything is in the namespace `ultimate_datetime`.
 | Use | What it does |
 |---|---|
 | `LocalDatetime({ 2019, 7, 23, 10 }, zone, options)` | Create from a date and time in a zone |
+| `LocalDatetime::fromText(text, zone, futureAdjust)` | Create from [text](#dates-in-text). `zone` is for text that has no time zone. |
 | `u.toZone(zone, frame, calendar)` | Create from a `UTCDatetime` |
 | `LocalDatetime::now(zone, precision, uncertainty)` | The computer's clock |
 
@@ -3325,6 +3486,8 @@ Everything is in the namespace `ultimate_datetime`.
 | `x.calCoords()` | The date and time without the zone |
 | `x.date()` | The date (`LocalDatetime`) |
 | `u.toTimePoint()` | A `std::chrono::system_clock::time_point` |
+| `x.toIso()` | ISO 8601 text |
+| `x.nextClockChange()`, `x.previousClockChange()` | When the clocks [next change](#the-next-clock-change), or last changed, as a `std::optional` (`LocalDatetime`) |
 | `x.adjust()` | Update a saved value |
 
 ### `TAIRelDatetime`
@@ -3406,6 +3569,7 @@ The 20 [comparisons](#8-comparisons) are used like `a.canEqual(b)`:
 | `ByMidpoint()` | Compares two instants or uncertain numbers by midpoint, to sort |
 | `calendarDifference(a, b)` | `a - b` [on the calendar](#the-time-between-two-dates-on-the-calendar), as a `RelCalCoords`. Either can be a `UTCDatetime` or a `LocalDatetime`. |
 | `timeZones(olderNames)` | The names of the time zones |
+| `libraryVersion()`, `timeZoneVersion()`, `lastLeapSecond()` | What the C library has, such as `2.2.0`, `2026f` and a `DateCoords` |
 | `e.code()` | The [error code](#appendix-g-error-codes) of a `DatetimeError`. The names are in `ErrorCode`. |
 | `SkippedTimeError`, `RepeatedTimeError`, `DateRangeError` | Kinds of `DatetimeError` |
 
@@ -3420,6 +3584,7 @@ Everything is in the namespace `UltimateDatetime`. In place of `...`, name any o
 | Use | What it does |
 |---|---|
 | `new UTCDatetime(2019, 7, 23, ...)` | Create from the year, month, day, hour, minute, second, nanosecond and attosecond |
+| `UTCDatetime.Parse(text, futureAdjust)` | Create from [text](#dates-in-text) |
 | `UTCDatetime.FromDayFraction(year, month, day, fraction, ...)` | Create from a fraction of a day |
 | `UTCDatetime.FromSecondFraction(year, month, day, hour, minute, seconds, ...)` | Create from seconds with a fraction |
 | `new UTCDatetime(cal, ...)` | Create from a `CalCoords`, as a time in UTC |
@@ -3432,6 +3597,7 @@ Everything is in the namespace `UltimateDatetime`. In place of `...`, name any o
 | Use | What it does |
 |---|---|
 | `new LocalDatetime(zone, 2019, 7, 23, 10, ...)` | Create from a date and time in a zone |
+| `LocalDatetime.Parse(text, zone, futureAdjust)` | Create from [text](#dates-in-text). `zone` is for text that has no time zone. |
 | `u.ToZone(zone, frame, calendar)` | Create from a `UTCDatetime` |
 | `LocalDatetime.FromDateTime(zone, t, ...)` | Create from a `DateTime` |
 | `LocalDatetime.Now(zone, precision, uncertainty)` | The computer's clock |
@@ -3460,6 +3626,8 @@ Everything is in the namespace `UltimateDatetime`. In place of `...`, name any o
 | `x.CalCoords` | The date and time without the zone |
 | `x.Date` | The date (`LocalDatetime`) |
 | `x.ToDateTimeOffset()` | A `DateTimeOffset` |
+| `x.ToIso()` | ISO 8601 text |
+| `x.NextClockChange()`, `x.PreviousClockChange()` | When the clocks [next change](#the-next-clock-change), or last changed, or `null` (`LocalDatetime`) |
 | `x.Adjust()` | Update a saved value |
 
 ### `TAIRelDatetime`
@@ -3541,6 +3709,7 @@ The 20 [comparisons](#8-comparisons) are used like `a.CanEqual(b)`:
 | `x.CompareTo(y)` | Compares by midpoint, for `Sort` and `OrderBy` |
 | `a.CalendarDifference(b)` | `a - b` [on the calendar](#the-time-between-two-dates-on-the-calendar), as a `RelCalCoords`. Either can be a `UTCDatetime` or a `LocalDatetime`. |
 | `TimeZones.Names(olderNames)` | The names of the time zones |
+| `Library.Version`, `Library.TimeZoneVersion`, `Library.LastLeapSecond` | What the C library has, such as `2.2.0`, `2026f` and a `DateCoords` |
 | `e.Code` | The [error code](#appendix-g-error-codes) of a `DatetimeException`, as an `ErrorCode` |
 | `SkippedTimeException`, `RepeatedTimeException`, `DateRangeException` | Kinds of `DatetimeException` |
 
@@ -3556,10 +3725,12 @@ Square brackets mark arguments you can leave out, shown with their defaults. Mos
 UTCDatetime([gy=0, y=0, m=1, d=1, h=0, min=0, s=0, ns=0, as=0, dfrac=0.0, splusfrac=0.0, p=99, u=0, c=0, f=1])
 UTCDatetime(ticks::TAITicks; [p=99, u=0, f=1])
 UTCDatetime(x::LocalDatetime)
+UTCDatetime(text; [fa=1])                                               # From text, such as "20190304 10:00"
 
 LocalDatetime(month, day, year, zone, [frame=2]; [cal=0, gy=0, h=0, min=0, s=0, ns=0, as=0, p=99, u=0, ba=0, fa=1])
 LocalDatetime(x::UTCDatetime, zone, [frame=2]; [cal=0, fa=1])
 LocalDatetime(x::LocalCalCoordsDT; [p=99, u=0])
+LocalDatetime(text, [zone=""]; [fa=1])                                  # The zone is for text that has none
 
 UTCDatetime(x::Union{DateTime, Date}; [options])                        # From Dates.  A Date is the whole day.
 LocalDatetime(x::Union{DateTime, Date}, zone; [options])
@@ -3598,10 +3769,12 @@ TAIRelTicks([gs=0, s=0, ns=0, as=0, isneg=false])
 | `translateToUniversal(x)` | Change a `LocalCalCoordsDT` to universal time |
 | `timeZoneName(x)` | The zone of a `LocalDatetime` |
 | `utcOffset(x)` | The difference from UTC of a `LocalDatetime` |
+| `nextClockChange(x)`, `previousClockChange(x)` | When the clocks [next change](#the-next-clock-change), or last changed, or `nothing`, for a `LocalDatetime` |
 | `adjust(x)` | Update a saved `UTCDatetime` or `LocalDatetime` |
 | `asGregorian(x)`, `asJulian(x)`, `asCalendar(x, cal)` | Change the calendar of a `DateCoords` or `CalCoords` |
 | `showDatetime(m, d, y; ...)` | Format fields as text, without checking them. The frame `f` is a character: `'u'`, `'s'` or `'w'`. |
 | `string(x)`, `print(x)` | Format any of the types |
+| `isoString(x)` | ISO 8601 text of a `UTCDatetime` or `LocalDatetime` |
 | `totalSeconds(x)` | The seconds in a `TAIRelDatetime`, as a `Float64` |
 | `uncertaintySeconds(x)` | The seconds of uncertainty on each side of a `UTCDatetime` or `LocalDatetime` |
 | `year(x)`, `month(x)`, `day(x)`, `hour(x)`, `minute(x)`, `second(x)`, `dayofweek(x)`, `dayname(x)`, `monthname(x)`, `dayofyear(x)` | The parts of a date or time, with `using Dates`. Monday is 1. |
@@ -3610,6 +3783,7 @@ TAIRelTicks([gs=0, s=0, ns=0, as=0, isneg=false])
 | `abs(x)` | The absolute value of a `TAIRelDatetime` or `UTCOffset` |
 | `DatetimeError`, `InvalidDatetimeError`, `SkippedTimeError`, `RepeatedTimeError`, `DateRangeError` | The [exceptions](#errors-3) |
 | `LDOM`, `NDONM`, `EOMError` | The end of month conventions |
+| `libraryVersion()`, `timeZoneVersion()`, `lastLeapSecond()` | What the C library has, such as `2.2.0`, `2026f` and a `DateCoords` |
 
 These are not exported, so write `UltimateDatetime.` before them:
 
@@ -3811,6 +3985,7 @@ Every function works on vectors. In place of `...`, name any of the arguments in
 | Use | What it does |
 |---|---|
 | `utc_datetime(2019, 7, 23, ...)` | Create from the year, month, day, hour, minute, second, nanosecond and attosecond |
+| `utc_from_text(text, future_adjust)` | Create from [text](#dates-in-text) |
 | `utc_from_day_fraction(year, month, day, fraction, ...)` | Create from a fraction of a day |
 | `utc_from_second_fraction(year, month, day, hour, minute, second, ...)` | Create from seconds with a fraction |
 | `as_utc(cal, precision, uncertainty)` | Create from a `cal_coords`, as a time in UTC |
@@ -3822,6 +3997,7 @@ Every function works on vectors. In place of `...`, name any of the arguments in
 | Use | What it does |
 |---|---|
 | `local_datetime(2019, 7, 23, 10, zone = zone, ...)` | Create from a date and time in a zone |
+| `local_from_text(text, zone, future_adjust)` | Create from [text](#dates-in-text). `zone` is for text that has no time zone. |
 | `to_zone(u, zone, frame, calendar)` | Create from a `utc_datetime` |
 | `local_now(zone, precision, uncertainty)` | The computer's clock |
 
@@ -3850,6 +4026,8 @@ Every function works on vectors. In place of `...`, name any of the arguments in
 | `as_cal_coords(x)` | The date and time without the zone |
 | `as_date_coords(x)` | The date (`local_datetime`) |
 | `as.POSIXct(x)` | A `POSIXct` |
+| `to_iso(x)` | ISO 8601 text |
+| `next_clock_change(x)`, `previous_clock_change(x)` | When the clocks [next change](#the-next-clock-change), or last changed, or `NA` (`local_datetime`) |
 | `adjust(x)` | Update a saved value |
 
 ### `tai_rel_datetime`
@@ -3931,6 +4109,7 @@ The 20 [comparisons](#8-comparisons) are used like `can_equal(a, b)`:
 | `unique(x)`, `duplicated(x)`, `match(x, y)`, `x %in% y` | The same meaning as `==` |
 | `x[i]`, `x[i] <- y`, `c(x, y)`, `rep(x, n)`, `rev(x)`, `is.na(x)`, `head(x)`, `length(x)`, `data.frame(x)` | As for any vector |
 | `time_zones(older_names = FALSE)` | The names of the time zones |
+| `library_version()`, `time_zone_version()`, `last_leap_second()` | What the C library has, such as `2.2.0`, `2026f` and a `date_coords` |
 | `e$code` | The [error code](#appendix-g-error-codes) of a `datetime_error` |
 
 ---
