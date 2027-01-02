@@ -1,0 +1,99 @@
+# Make the JavaScript package, and test it.
+#
+#   When the package changes:  only test it
+#   By hand, with a tag:       make it from that release, then also put it on npm, where a version can never be replaced
+#
+# npm accepts the package because a trusted publisher there names this workflow, so there is no password.
+name: npm
+
+on:
+  push:
+    branches: ['**']
+    paths: ['javascript/package.json', '.github/workflows/npm.yml']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The tag of the release to publish, such as v2.2.0'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the release
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false ]
+
+  package:
+    name: Package
+    needs: check
+    if: ${{ !cancelled() && needs.check.result != 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container: emscripten/emsdk:latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+      - name: The package must have the version of the release
+        if: inputs.tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [ "v$(node -p "require('./javascript/package.json').version")" = "$TAG" ]
+      - name: Build the package, and run its tests
+        run: |
+          sh javascript/build.sh
+          node javascript/test/test.js
+          node javascript/test/manual.js
+          npx --yes --package typescript@5 tsc --noEmit --strict --target es2022 --module nodenext javascript/test/types.ts
+          mkdir -p build/npm
+          cd javascript
+          npm pack --pack-destination ../build/npm
+      - name: Install it somewhere else, and use it
+        run: |
+          package=$(ls "$PWD"/build/npm/*.tgz)
+          mkdir /tmp/user
+          cd /tmp/user
+          npm init --yes > /dev/null
+          npm install "$package"
+          echo "import { LocalDatetime } from 'ultimate-datetime';
+          const time = LocalDatetime.fromText('20190304 10:00 America/New_York ± 5 minutes');
+          console.log(String(time));
+          if (!String(time).includes('04-Mar-2019 10:00')) throw new Error('This is the wrong time');" > try.mjs
+          node try.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: npm
+          path: build/npm/*.tgz
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    if: ${{ !cancelled() && needs.package.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' }}
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      id-token: write # This proves to npm which workflow it is
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24' # npm needs 11.5.1 or later for this
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm
+          path: package
+      - run: npm --version && npm publish ./package/*.tgz
