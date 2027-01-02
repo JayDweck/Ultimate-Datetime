@@ -38,6 +38,7 @@ jobs:
           sh javascript/build.sh
           ls -l build/ultimate-datetime.wasm javascript/src
           node javascript/test/test.js
+          npx --yes --package typescript@5 tsc --noEmit --strict --target es2022 --module nodenext javascript/test/types.ts
       - uses: actions/upload-artifact@v7
         if: always()
         with:
