@@ -19,6 +19,8 @@ foreach ($kind in 'Machine', 'User', 'Process') {
     $path = ([Environment]::GetEnvironmentVariable('Path', $kind) -split ';' | Where-Object { $_ -and $_ -notmatch 'julia' }) -join ';'
     [Environment]::SetEnvironmentVariable('Path', $path, $kind)
 }
+# It can also be in the folder of another program, such as Chocolatey
+Get-Command julia.exe -All -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "Hiding $($_.Source)"; Rename-Item -LiteralPath $_.Source 'hidden julia.exe' }
 Test-Fact (-not (Get-Command julia.exe -ErrorAction SilentlyContinue)) 'Julia is hidden'
 & winget.exe uninstall --id RProject.R -e --all-versions --silent --accept-source-agreements --disable-interactivity | Out-Host
 foreach ($hive in 'HKCU:', 'HKLM:') { foreach ($name in 'Python\PythonCore', 'R-core\R') { if (Test-Path "$hive\SOFTWARE\$name") { Remove-Item "$hive\SOFTWARE\$name" -Recurse -Force } } }

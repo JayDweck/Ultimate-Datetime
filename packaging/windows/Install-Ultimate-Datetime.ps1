@@ -549,6 +549,8 @@ function Install-UltimateDatetime {
     if ($wantPostgres) { Invoke-Part 'PostgreSQL' 'Install-Postgres' }
 
     Show-Results
+    Write-Host ''
+    Write-Host 'To remove it later, use Settings, Apps, Installed apps.  If the Start menu does not show it yet, restart the computer.'
     if ($wantDemos -and -not (Find-Python)) { Write-Host '  The demonstrations of every language in one window need Python.  The one in C# does not.' }
     elseif (@($Results | Where-Object { $_.Works -and $_.Name -eq 'Demonstrations' }).Count) {
         Write-Host ''
