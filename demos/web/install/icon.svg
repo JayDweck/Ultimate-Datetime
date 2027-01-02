@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Android can cut this to a circle, so all of it is in the middle 80%.  The arc is the uncertainty of the time. -->
+  <rect width="512" height="512" fill="#1b2a41"/>
+  <circle cx="256" cy="256" r="160" fill="#f4f6fa"/>
+  <path d="M256 256 L256 112 A144 144 0 0 1 380.7 184 Z" fill="#4fd1c5"/>
+  <g stroke="#1b2a41" stroke-width="22" stroke-linecap="round" fill="none">
+    <path d="M256 256 L328 131.3"/>
+    <path d="M256 256 L176 302"/>
+  </g>
+  <circle cx="256" cy="256" r="19" fill="#b45309"/>
+</svg>

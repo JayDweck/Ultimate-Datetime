@@ -11,6 +11,7 @@ nav p { margin: 0 18px 14px; font-size: 13px; }
 nav .foot { font-size: 11px; }
 nav .foot a { color: inherit; }
 #menu { flex: 1; }
+#install { margin: 0 18px 14px; flex: none; }
 #menu button { display: block; width: 100%; padding: 10px 18px; margin: 0; border: 0; border-left: 3px solid transparent; border-radius: 0; background: none; color: #dce4ef; text-align: left; font-size: 14px; }
 #menu button:hover { background: #263a57; }
 #menu button[aria-current] { background: #304766; border-color: #4fd1c5; color: white; }
@@ -135,3 +136,45 @@ svg text { fill: var(--muted); font-size: 11px; }
 .codepanel .source { font: 13px/1.5 Consolas, Menlo, monospace; background: var(--ink); color: #e6edf7; border-radius: 8px; padding: 12px 16px; margin: 0; max-height: 190px; overflow: auto; white-space: pre; }
 .codepanel .comment { color: #93a7c1; }
 .codepanel button { position: absolute; top: 8px; right: 22px; margin: 0; z-index: 1; }
+
+/* Phones: the menu is a row that stays at the top, and everything is large enough to touch */
+@media (max-width: 600px) {
+  body { min-height: 100vh; font-size: 16px; -webkit-text-size-adjust: 100%; }
+  nav { display: contents; }
+  nav h1, nav #language, #languages, #switch { background: var(--ink); margin: 0; padding: 0 max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); color: #a9b8cc; }
+  nav h1 { padding-top: calc(12px + env(safe-area-inset-top)); padding-bottom: 0; color: white; }
+  #switch { padding-bottom: 12px; }
+  #menu { position: sticky; top: 0; z-index: 2; flex: none; display: flex; overflow-x: auto; background: var(--ink); scrollbar-width: none; padding-top: env(safe-area-inset-top); margin-top: calc(-1 * env(safe-area-inset-top)); }
+  #menu::-webkit-scrollbar { display: none; }
+  #menu button { width: auto; flex: none; min-height: 48px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; font-size: 16px; white-space: nowrap; }
+  nav #elapsed, nav .foot { order: 1; margin: 0; padding: 0 max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); color: var(--muted); font-size: 14px; }
+  nav .foot:last-child { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  #install { order: 1; margin: 0 16px 8px; align-self: flex-start; }
+  nav .foot a { display: inline-block; padding: 10px 0; }
+  main { flex: 1 0 auto; overflow: visible; padding: 16px max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left)); }
+  .card { padding: 14px; }
+  .card, .step, .calendar > *, .leaps > *, .two > * { min-width: 0; }
+  button, input, select, label.field input, label.field select { min-height: 44px; font-size: 16px; } /* An iPhone enlarges the page for smaller text */
+  input[type=radio], input[type=checkbox] { min-height: 0; width: 20px; height: 20px; }
+  label.choice { height: 44px; }
+  .row > label.field, .label { font-size: 14px; }
+  .row label.field input[style] { min-width: 46px; max-width: 100%; }
+  .tour { gap: 16px; }
+  .tour ul { order: 1; max-height: none; }
+  .tour li button { min-height: 44px; white-space: normal; }
+  .tour .buttons button { width: auto; min-width: 96px; }
+  .clocks .small, .tests .code { font-size: 13px; }
+  .clocks button { min-width: 44px; top: 0; right: 0; }
+  .tests div { flex-wrap: wrap; gap: 0 8px; }
+  .tests .code { flex: 0 0 calc(100% - 70px); margin: 0 0 0 70px; }
+  .days { gap: 4px; }
+  .days button { padding: 0; min-width: 0; }
+  .leaps { grid-template-rows: auto 1fr; }
+  .leaps > select { height: 150px; }
+  .clock .time { font-size: min(62px, 15vw); }
+  svg text { font-size: 12px; }
+  .codepanel summary { padding: 10px 0; margin: 0; }
+  .codepanel button { right: 8px; }
+  #starting { inset: 0; }
+  #problem { left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); }
+}
