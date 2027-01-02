@@ -44,3 +44,21 @@ jobs:
         with:
           name: library.js
           path: javascript/src/library.js
+
+  page:
+    name: Web page
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          name: library.js
+          path: javascript/src
+      - run: sh build.sh && python -m pip install ./python
+      - name: Compare the answers with those of Python, and press every button
+        run: python demos/test_site.py

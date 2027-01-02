@@ -90,6 +90,28 @@ const WRITERS = {
     weekday: "dayname(date)", dayOfYear: "dayofyear(date)", calendar: c => `asCalendar(date, :${calendarName(c).toLowerCase()})`,
     seconds: n => `leap ${n < 0 ? "-" : "+"} TAIRelDatetime(s=${Math.abs(n)})`, minus: (a, b) => `${a} - ${b}`
   },
+  JavaScript: {
+    comment: "//", stop: ";", start: 'import { LocalDatetime, UTCDatetime, TAIRelDatetime, RelCalCoords, DateCoords } from "ultimate-datetime";',
+    parts(t, ...more) {
+      const time = ["hour", "minute", "second"].flatMap((name, i) => t.time[i] ? [`${name}: ${t.time[i]}`] : []);
+      return `{ ${[...more, `year: ${t.year}`, `month: ${t.month}`, `day: ${t.day}`, ...time, ...(t.precision !== 99 ? [`precision: ${precisionName(t.precision, name => quoted(name.toLowerCase()), String)}`] : []),
+        ...(t.uncertainty ? [`uncertainty: ${t.uncertainty}`] : [])].join(", ")} }`;
+    },
+    local(name, t, repeated) {
+      const parts = this.parts(t, `zone: ${quoted(t.zone)}`);
+      return `const ${name} = new LocalDatetime(${repeated ? parts.replace(/ }$/, `, occurrence: "${t.occurrence === 2 ? "second" : "first"}" }`) : parts});`;
+    },
+    utcTime(name, t) { return `const ${name} = new UTCDatetime(${this.parts(t)});`; },
+    now: zone => `const time = LocalDatetime.now(${quoted(zone)}, { precision: "second", uncertainty: 1 });`,
+    utc: "time.toUtc();",
+    zone: zone => `time.toZone(${quoted(zone)});`,
+    exact(n, unit) { const [size, name] = wholeUnits(n, unit); return `start.add(new TAIRelDatetime({ ${name}: ${size} }));`; },
+    period(n, unit, next) { const [size, name] = wholeUnits(n, unit); return `start.add(new RelCalCoords({ ${name}: ${size}${next ? ', endOfMonth: "NDONM"' : ""} }));`; },
+    between: "end.subtract(start);", periodBetween: "end.calCoords.subtract(start.calCoords);",
+    date: (y, m, d, c) => `const date = new DateCoords({ year: ${y}, month: ${m}, day: ${d}${c ? `, calendar: "${calendarName(c).toLowerCase()}"` : ""} });`,
+    weekday: "date.dayOfWeek;", dayOfYear: "date.dayOfYear;", calendar: c => `date.toCalendar("${calendarName(c).toLowerCase()}");`,
+    seconds: n => `leap.${n < 0 ? "subtract" : "add"}(new TAIRelDatetime({ seconds: ${Math.abs(n)} }));`, minus: (a, b) => `${a}.subtract(${b});`
+  },
   "C++": {
     comment: "//", stop: ";", start: '#include "ultimate_datetime.hpp"\nusing namespace ultimate_datetime;',
     options(t, repeated) {
