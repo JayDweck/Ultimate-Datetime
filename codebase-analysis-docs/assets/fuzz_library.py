@@ -288,6 +288,14 @@ static void showSum(double want, double sum, RelCalCoords r, const char * result
 }
 /* Nothing is after the last year, so a month or year that would end after it is shorter */
 static int atEnd(int gigayear, int64_t year) { return gigayear == 99 && year == 999999999; }
+static int clocksChangedNear(LocalDatetime t)
+{
+	/* Whether the offset from UTC is different an hour before and after */
+	TAIRelDatetime hour = createTAIRelDatetime(0, 0, 1, 0, 0, 0, 0, 0, 99, 0);
+	LocalDatetime before = subtractRelFromLocalDatetime(t, hour, 1), after = addRelToLocalDatetime(t, hour, 1);
+	return before.ldtInit == 0 && after.ldtInit == 0 &&
+		doubleSecondsRelDatetime(utcOffsetOfLocalDatetime(before)) != doubleSecondsRelDatetime(utcOffsetOfLocalDatetime(after));
+}
 static void checkAddCalendar(UTCDatetime u, LocalDatetime t, RelCalCoords r)
 {
 	char text[200];
@@ -311,6 +319,8 @@ static void checkAddCalendar(UTCDatetime u, LocalDatetime t, RelCalCoords r)
 		if (b.gigayear == 0 && (b.year == 1867 || b.year == 1892 || b.year == 1969) && t.precision == 3) jump = 86400;
 		/* These days were skipped in Manila, Guam, Kwajalein, Kiribati, Samoa and Tokelau, so a day that ends in one is shorter */
 		if (b.gigayear == 0 && (b.year == 1844 || b.year == 1845 || b.year == 1993 || b.year == 1994 || b.year == 1995 || b.year == 2011) && t.precision == 3) least = 0;
+		/* An hour that the clocks skipped a part of is shorter, e.g., 00:30 to 01:00 on 1 Jan 1950 in Apia */
+		if (t.precision == 2 && t.uncertainty == 0 && clocksChangedNear(b)) least = 0;
 		if (want > 1e-17 && ((sum < least * want && !atEnd(b.gigayear, b.year)) || sum > most * want + jump)) { wrong("a local time plus a calendar length has another uncertainty"); showSum(want, sum, r, asStringLocalDatetime(b, text), b.tai); }
 	}
 }
