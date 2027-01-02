@@ -58,7 +58,15 @@ The program opens its own window with Edge or Chrome, or a page in your browser 
 python demos/make_site.py build/site --open
 ```
 
-The files in `build/site` can go on any web server. GitHub publishes them at <https://jaydweck.github.io/Ultimate-Datetime/> after each change on `master`. `python demos/test_site.py` compares its answers with those of Python, and presses every button.
+The files in `build/site` can go on any web server. GitHub publishes them at <https://jaydweck.github.io/Ultimate-Datetime/> after each change on `master`. `python demos/test_site.py` compares its answers with those of Python, presses every button, and opens every page on a narrow screen with and without the internet.
+
+People can install the page as an app, which then also works without the internet:
+
+- **iPhone or iPad:** in Safari, select **Share**, then **Add to Home Screen**.
+- **Android:** in Chrome, select **Install as an app** at the bottom of the page.
+- **Windows, macOS or Linux:** in Edge or Chrome, select **Install as an app** at the bottom left.
+
+`web/install` has the files for this, which only the web page uses. `sw.js` keeps the copy on the device. After a change, the browser gets the new version when the page is opened, and shows it the next time.
 
 ## Python's two versions
 

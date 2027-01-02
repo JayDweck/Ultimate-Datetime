@@ -1,4 +1,5 @@
-"""Check that the web page in JavaScript gives the same answers as the Python demonstration, and that its pages work.
+"""Check that the web page in JavaScript gives the same answers as the Python demonstration, and that its pages work, also on a
+phone and without the internet.
 
     python demos/test_site.py
 
@@ -13,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 import make_site
@@ -25,6 +27,71 @@ ASK = """<!DOCTYPE html><meta charset="utf-8"><body><script type="module">
   pre.textContent = JSON.stringify(questions.map(([name, values]) => answer(name, values)));
   document.body.append(pre);
 </script>"""
+
+# Show every page in a frame as wide as a phone.  Then wait until the browser has its copy, tell the server to stop answering, and open them again.
+PHONE = """<!DOCTYPE html><meta charset="utf-8"><body><iframe style="width: 360px; height: 740px; border: 0"></iframe><script type="module">
+  const frame = document.querySelector("iframe"), pause = () => new Promise(resolve => setTimeout(resolve, 50)), problems = [];
+  const report = text => fetch("report", { method: "POST", body: text });
+  async function show(name, when) {
+    frame.src = "about:blank";
+    while (frame.contentWindow.location.href !== "about:blank") await pause();
+    frame.src = "index.html#" + name;
+    for (let i = 0; i < 400; i++) {
+      await pause();
+      const body = frame.contentDocument?.body;
+      if (body?.dataset.problem) return problems.push(`${name}, ${when}: ${body.dataset.problem}`);
+      if (body?.dataset.ready !== name) continue;
+      const wide = [...body.querySelectorAll("main *")].filter(item => !item.closest(".source") && item.getBoundingClientRect().right > 361);
+      if (wide.length) problems.push(`${name}, ${when}: too wide for a phone: ${wide[0].outerHTML.slice(0, 200)}`);
+      return;
+    }
+    problems.push(`${name}, ${when}: the page did not finish`);
+  }
+  try {
+    for (const name of PAGES) await show(name, "with the internet");
+    await navigator.serviceWorker.ready;
+    await report("offline");
+    if (await fetch("text.json?" + Math.random(), { cache: "no-store" }).then(answer => !answer.ok, () => true)) problems.push("The saved copy does not answer");
+    if (await fetch("nothing.json").then(() => true, () => false)) problems.push("The server still answers");
+    for (const name of PAGES) await show(name, "without the internet");
+  } catch (error) { problems.push(String(error)); }
+  await report(JSON.stringify(problems));
+</script>"""
+
+
+def check_phone(browser, folder, pages):
+    """Return a list of problems"""
+    (folder / "phone.html").write_text(PHONE.replace("PAGES", json.dumps(pages)), encoding="utf-8")
+    offline, finished, result = threading.Event(), threading.Event(), []
+
+    class Handler(make_site.Handler):
+        def do_GET(self):
+            if offline.is_set():
+                self.close_connection = True  # Without an answer, as if there were no server
+            else:
+                super().do_GET()
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"])).decode("utf-8")
+            if body == "offline":
+                offline.set()
+            else:
+                result.extend(json.loads(body))
+                finished.set()
+            self.send_response(204)
+            self.end_headers()
+
+    server, address = make_site.serve(folder, Handler)
+    profile = tempfile.mkdtemp()
+    program = subprocess.Popen([browser, "--headless=new", "--disable-gpu", "--no-first-run", "--no-sandbox", "--user-data-dir=" + profile, "--remote-debugging-port=0", address + "phone.html"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        return result if finished.wait(90) else ["The browser did not finish" + (" without the internet" if offline.is_set() else "")]
+    finally:
+        program.terminate()
+        program.wait()
+        server.shutdown()
+        shutil.rmtree(profile, ignore_errors=True)
 
 
 def check(browser, address, page):
@@ -73,6 +140,11 @@ def main():
                     print("FAILED page %s: %s" % (page, problem))
         print("%d pages opened, and all of their buttons pressed" % len(pages))
         server.shutdown()
+        problems = check_phone(browser, folder, pages)
+        for problem in problems:
+            print("FAILED on a phone: " + problem)
+        failures += len(problems)
+        print("%d pages opened on a phone, with and without the internet" % len(pages))
     finally:
         python.stop()
         shutil.rmtree(folder, ignore_errors=True)

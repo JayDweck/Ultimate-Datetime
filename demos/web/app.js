@@ -496,7 +496,7 @@ async function timelinePage() {
   page.append(frame, h("div", { class: "card two" }, h("div", {}, title, when, code),
     h("div", {}, label, distance, h("div", { class: "label", style: "margin-top:10px" }, "Attoseconds since the Big Bang, as the library stores it"), atomic)));
   function draw() {
-    const item = events[chosen], width = picture.clientWidth, axis = picture.clientHeight - 40, most = 11.2;
+    const item = events[chosen], width = picture.clientWidth, axis = picture.clientHeight - 40, most = 11.2, narrow = width < 500;
     [title.textContent, when.textContent, code.textContent, distance.textContent] = [text.events[chosen], item.text, item.code, item.distance];
     label.textContent = item.years < 0 ? "How long before today" : "How long after today";
     atomic.textContent = item.tai.replace(/\B(?=(\d{3})+$)/g, ",");
@@ -508,6 +508,7 @@ async function timelinePage() {
       element.style.left = Math.max(0, Math.min(width - element.offsetWidth, at - element.offsetWidth / 2)) + "px";
     };
     for (const [years, name] of [[10, "10"], [1e3, "1,000"], [1e5, "100,000"], [1e7, "10 million"], [1e9, "1 billion"], [1e11, "100 billion"]]) {
+      if (narrow && years !== 1e3 && years !== 1e9) continue; // The others do not fit on a phone
       if (years < 1e10) mark(name, x(-years), axis + 6);
       mark(name, x(years), axis + 6);
     }
@@ -515,7 +516,7 @@ async function timelinePage() {
     mark("Today", width / 2, axis + 21);
     mark("years from now →", width, axis + 21);
     // Put each name in the lowest row that has room
-    const ends = [], spacing = Math.max(34, Math.min(84, (axis - 40) / 4.5));
+    const ends = [], spacing = narrow ? 48 : Math.max(34, Math.min(84, (axis - 40) / 4.5));
     const stems = events.map(() => h("div")), buttons = events.map((event, i) => h("button", { class: i === chosen ? "primary" : "", title: event.text, onclick: () => { chosen = i; draw(); } }, text.events[i]));
     picture.append(...stems, ...buttons);
     events.forEach((event, i) => {
@@ -529,6 +530,11 @@ async function timelinePage() {
       stems[i].style.cssText = `left:${at}px;top:${top + 20}px;height:${axis - top - 20}px`;
       picture.append(h("div", { class: "dot" + on, style: `left:${at - 4.5}px;top:${axis - 3.5}px` }));
     });
+    const needed = ends.length * spacing + 50; // A narrow picture has more rows, so it must be higher
+    if (narrow && picture.clientHeight < needed) {
+      picture.style.minHeight = needed + "px";
+      draw();
+    }
   }
   const resized = () => { picture.replaceChildren(); draw(); };
   window.addEventListener("resize", resized);
@@ -570,6 +576,10 @@ async function open() {
   leave = () => {};
   redraw = () => {};
   for (const button of document.querySelectorAll("#menu button")) button.toggleAttribute("aria-current", button.dataset.page === chosen[0]);
+  // On a phone the menu is a row, which can be wider than the screen, and the page before this one may have been scrolled
+  const menu = document.getElementById("menu"), current = menu.querySelector("[aria-current]");
+  menu.scrollLeft = current.offsetLeft - (menu.clientWidth - current.offsetWidth) / 2;
+  window.scrollTo(0, 0);
   await chosen[2]();
   const settle = async () => { do await new Promise(resolve => setTimeout(resolve, 5)); while (waiting); };
   for (let i = 0; test && i < page.querySelectorAll("button").length; i++) {
