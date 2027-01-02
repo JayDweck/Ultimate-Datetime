@@ -3,6 +3,9 @@
 // are necessary, since a file cannot include both headers.
 #define FIELD(type, field) offsetof(LAYOUT type, field), sizeof(((LAYOUT type *)0)->field)
 #define TYPE(type) sizeof(LAYOUT type)
+	TYPE(UnixTime), FIELD(UnixTime, seconds), FIELD(UnixTime, nanosecond), FIELD(UnixTime, attosecond), FIELD(UnixTime, init),
+	TYPE(JulianDate), FIELD(JulianDate, day), FIELD(JulianDate, fraction), FIELD(JulianDate, init),
+	TYPE(GPSTime), FIELD(GPSTime, week), FIELD(GPSTime, second), FIELD(GPSTime, nanosecond), FIELD(GPSTime, attosecond), FIELD(GPSTime, init),
 	TYPE(UTCDatetime), FIELD(UTCDatetime, dayOfMonth), FIELD(UTCDatetime, month), FIELD(UTCDatetime, year), FIELD(UTCDatetime, gigayear),
 	FIELD(UTCDatetime, hour), FIELD(UTCDatetime, minute), FIELD(UTCDatetime, second), FIELD(UTCDatetime, precision),
 	FIELD(UTCDatetime, uncertainty), FIELD(UTCDatetime, futureAdjust), FIELD(UTCDatetime, tai), FIELD(UTCDatetime, taiInit),

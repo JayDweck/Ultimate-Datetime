@@ -16,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace ultimate_datetime {
@@ -89,6 +90,9 @@ struct LocalCalCoordsDT {
 };
 struct UTCOffset { std::uint8_t isNegative, days, hours, minutes, seconds, hundredths, offsetType, uOffInit; };
 struct UncertainDouble { double value, precision, uncertainty; };
+struct UnixTime { std::int64_t seconds; std::uint32_t nanosecond, attosecond; std::uint16_t init; };
+struct JulianDate { std::int64_t day; double fraction; std::uint16_t init; };
+struct GPSTime { std::int64_t week; std::uint32_t second, nanosecond, attosecond; std::uint16_t init; };
 
 extern "C" {
 UTCDatetime createUTCDatetime(std::int8_t, std::int32_t, std::uint8_t, std::uint8_t, std::uint8_t, std::uint8_t,
@@ -155,6 +159,17 @@ UncertainDouble divideUncertainDoubles(UncertainDouble, UncertainDouble);
 UTCDatetime readUTCDatetime(const char *, std::uint8_t);
 const char * asISOUTCDatetime(UTCDatetime, char *);
 const char * getLibraryVersion();
+TAIRelDatetime readTAIRelDatetime(const char *);
+RelCalCoords readRelCalCoords(const char *);
+UnixTime unixTimeOfUTCDatetime(UTCDatetime);
+UTCDatetime createUTCDatetimeFromUnixTime(std::int64_t, std::uint32_t, std::uint32_t, std::int8_t, std::int8_t, std::uint8_t);
+JulianDate julianDateOfUTCDatetime(UTCDatetime);
+UTCDatetime createUTCDatetimeFromJulianDate(std::int64_t, double, std::int8_t, std::int8_t, std::uint8_t);
+GPSTime gpsTimeOfUTCDatetime(UTCDatetime);
+UTCDatetime createUTCDatetimeFromGPSTime(std::int64_t, std::uint32_t, std::uint32_t, std::uint32_t, std::int8_t, std::int8_t, std::uint8_t);
+UTCDatetime roundUTCDatetime(UTCDatetime, std::int8_t, std::uint8_t, std::uint8_t);
+int commonRangeUTCDatetimes(const UTCDatetime *, int, UTCDatetime *, UTCDatetime *);
+double probabilityLessUTCDatetimes(UTCDatetime, UTCDatetime);
 DateCoords getLastLeapSecond();
 char * reportUTCConstructionError(std::uint16_t, char *, int, int);
 char * reportTAIRelConstructionError(std::uint8_t, char *, int, int);
@@ -177,6 +192,10 @@ const char * asISOLocalDatetime(LocalDatetime, char *);
 LocalDatetime nextClockChange(LocalDatetime);
 LocalDatetime previousClockChange(LocalDatetime);
 const char * getTimeZoneDataVersion();
+const char * getTimeZoneAbbreviation(LocalDatetime, char *);
+LocalDatetime roundLocalDatetime(LocalDatetime, std::int8_t, std::uint8_t, std::uint8_t);
+int commonRangeLocalDatetimes(const LocalDatetime *, int, LocalDatetime *, LocalDatetime *);
+double probabilityLessLocalDatetimes(LocalDatetime, LocalDatetime);
 LocalDatetime addRelToLocalDatetime(LocalDatetime, TAIRelDatetime, std::uint8_t);
 LocalDatetime subtractRelFromLocalDatetime(LocalDatetime, TAIRelDatetime, std::uint8_t);
 LocalDatetime addRelCalToLocalDatetime(LocalDatetime, RelCalCoords, std::uint8_t);
@@ -333,6 +352,13 @@ inline const char * wholeText(const std::string & text) { return text.find('\0')
 	std::string message = report(c::reportTAIRelConstructionError, static_cast<std::uint8_t>(code));
 	if (code == 1) throw DateRangeError(message);
 	throw DatetimeError(message);
+}
+
+// For text that is not a length of time
+inline void checkLength(int code, const std::string & text, const char * form)
+{
+	if (code == 0x03)
+		throw DatetimeError("\"" + text + "\" is not a length of time that can be read.  Use a form such as " + form + ".", ErrorCode::Unreadable);
 }
 
 inline int status(const c::UTCDatetime & v) { return v.taiInit; }
@@ -534,6 +560,14 @@ public:
 	static TAIRelDatetime minutes(std::int64_t n) { Parts p; p.minutes = n; return TAIRelDatetime(p); }
 	static TAIRelDatetime seconds(std::int64_t n) { Parts p; p.seconds = n; return TAIRelDatetime(p); }
 	static TAIRelDatetime nanoseconds(std::int64_t n) { Parts p; p.nanoseconds = n; return TAIRelDatetime(p); }
+	// Read a length of time, such as "3d 4h +/- 5 minutes", "90 min", "10:30:00", or "P3DT4H" from ISO 8601, or what str() writes.
+	//	Without an uncertainty it is exact.  For months and years, use RelCalCoords.
+	static TAIRelDatetime fromText(const std::string & text)
+	{
+		c::TAIRelDatetime value = c::readTAIRelDatetime(detail::wholeText(text));
+		detail::checkLength(value.relInit, text, "3d 4h +/- 5 minutes, or 90 min.  Months and years need a RelCalCoords");
+		return TAIRelDatetime(value);
+	}
 	// Numbers with a fraction.  If the precision is not given, the uncertainty is that of a double, about 16 digits.
 	static TAIRelDatetime fromSeconds(double n, Precision precision = Precision::Exact, int uncertainty = 0)
 	{
@@ -639,6 +673,13 @@ public:
 	}
 	template <class C, class = detail::OnlyFor<C, c::RelCalCoords>> explicit RelCalCoords(const C & value) : c_(detail::valid(value)) {}
 
+	// Read a period on the calendar, such as "1 year 2 months", or "P1Y2M" from ISO 8601, or what str() writes
+	static RelCalCoords fromText(const std::string & text)
+	{
+		c::RelCalCoords value = c::readRelCalCoords(detail::wholeText(text));
+		detail::checkLength(value.rccInit, text, "1 year 2 months, or 3 days 4h");
+		return RelCalCoords(value);
+	}
 	static RelCalCoords ofYears(std::int64_t n) { Parts p; p.years = n; return RelCalCoords(p); }
 	static RelCalCoords ofMonths(std::int64_t n, EndOfMonth endOfMonth = EndOfMonth::LDOM) { Parts p; p.months = n; return RelCalCoords(p, endOfMonth); }
 	static RelCalCoords ofDays(std::int64_t n) { Parts p; p.days = n; return RelCalCoords(p); }
@@ -787,6 +828,12 @@ private:
 class LocalDatetime;
 class LocalCalCoordsDT;
 
+// The week since 6 January 1980, which does not return to 0 after 1,024, and the seconds of the week
+struct GPSTime {
+	std::int64_t week;
+	double seconds;
+};
+
 // An instant in UTC, with a precision and an uncertainty.  It is stored on the Gregorian calendar.
 class UTCDatetime {
 public:
@@ -824,6 +871,55 @@ public:
 	static UTCDatetime fromTai(c::Ticks ticks, const Options & o = Options())
 	{
 		return UTCDatetime(c::deriveUTCDatetime(ticks, o.cPrecision(), o.cUncertainty(), o.cFutureAdjust()));
+	}
+	// A Unix time, which is the number of seconds since 1970 in UTC without leap seconds.  The unit can also be Precision::Millisecond,
+	//	Microsecond or Nanosecond.
+	static UTCDatetime fromUnix(std::int64_t value, Precision unit = Precision::Second, const Options & o = Options())
+	{
+		std::int64_t perSecond = unixUnits(unit), seconds = value / perSecond, rest = value % perSecond;
+		if (rest < 0) { rest += perSecond; seconds--; }
+		return UTCDatetime(c::createUTCDatetimeFromUnixTime(seconds, static_cast<std::uint32_t>(rest * (detail::billion / perSecond)), 0,
+			o.cPrecision(), o.cUncertainty(), o.cFutureAdjust()));
+	}
+	std::int64_t toUnix(Precision unit = Precision::Second) const // Rounded down
+	{
+		std::int64_t perSecond = unixUnits(unit);
+		c::UnixTime value = c::unixTimeOfUTCDatetime(c_);
+		if (value.seconds > (std::numeric_limits<std::int64_t>::max)() / perSecond - 1 || value.seconds < (std::numeric_limits<std::int64_t>::min)() / perSecond + 1)
+			throw DateRangeError("This Unix time does not fit in 64 bits.  Use a larger unit.");
+		return value.seconds * perSecond + value.nanosecond / (detail::billion / perSecond);
+	}
+	// A Julian date in UTC, as astronomers use, such as 2451545.0 for noon on 1 January 2000.  A double has room for about 0.00004
+	//	seconds, so it is rounded to the nearest millisecond.  In two parts, such as (2451545, 0.25), it is to the nearest nanosecond.
+	static UTCDatetime fromJulianDate(double date, const Options & o = Options())
+	{
+		double day = std::floor(detail::finite(date));
+		if (std::fabs(day) > 1e14) detail::raise(day < 0 ? ErrorCode::BeforeBigBang : ErrorCode::AfterLastDate);
+		return fromJulianDate(static_cast<std::int64_t>(day), std::floor((date - day) * 86400000. + 0.5) / 86400000., o);
+	}
+	static UTCDatetime fromJulianDate(std::int64_t day, double fraction, const Options & o = Options())
+	{
+		return UTCDatetime(c::createUTCDatetimeFromJulianDate(day, detail::finite(fraction), o.cPrecision(), o.cUncertainty(), o.cFutureAdjust()));
+	}
+	double toJulianDate() const
+	{
+		c::JulianDate value = c::julianDateOfUTCDatetime(c_);
+		return static_cast<double>(value.day) + value.fraction;
+	}
+	// A GPS time.  A receiver can give a week that returned to 0, to which you must add 1,024 or 2,048.  The seconds are rounded to
+	//	the nearest nanosecond, and can be from any week.
+	static UTCDatetime fromGps(std::int64_t week, double seconds = 0, const Options & o = Options())
+	{
+		double weeks = std::floor(detail::finite(seconds) / 604800.);
+		if (std::fabs(weeks) > 1e12 || week > 1000000000000000 || week < -1000000000000000) detail::raise(ErrorCode::AfterLastDate);
+		std::int64_t nano = static_cast<std::int64_t>(std::floor((seconds - weeks * 604800.) * 1e9 + 0.5)), second = nano / detail::billion;
+		return UTCDatetime(c::createUTCDatetimeFromGPSTime(week + static_cast<std::int64_t>(weeks) + second / 604800,
+			static_cast<std::uint32_t>(second % 604800), static_cast<std::uint32_t>(nano % detail::billion), 0, o.cPrecision(), o.cUncertainty(), o.cFutureAdjust()));
+	}
+	GPSTime toGps() const
+	{
+		c::GPSTime value = c::gpsTimeOfUTCDatetime(c_);
+		return { value.week, value.second + (value.nanosecond + value.attosecond / 1e9) / 1e9 };
 	}
 	static UTCDatetime fromTimePoint(std::chrono::system_clock::time_point time, const Options & o = Options())
 	{
@@ -868,6 +964,16 @@ public:
 	FutureAdjust futureAdjust() const { return static_cast<FutureAdjust>(c_.futureAdjust); }
 	c::Ticks tai() const { return c_.tai; }
 	CalCoords calCoords() const { return CalCoords(Fields{ year(), month(), day(), hour(), minute(), second(), nanosecond(), attosecond() }); }
+	// The nearest start of a unit, such as Precision::Hour, or the later one if it is halfway.  The result is exact.  count is how many
+	//	units: roundTo(Precision::Minute, 15) is to a quarter of an hour.  It must divide 60 seconds or minutes, 24 hours or 12 months,
+	//	and is 1 for other units.  A local time is rounded in its time zone.  The uncertainty is not used.
+	UTCDatetime roundTo(Precision unit, int count = 1) const { return round(unit, count, 0); }
+	UTCDatetime roundDown(Precision unit, int count = 1) const { return round(unit, count, 1); } // The start of the unit that this is in
+	UTCDatetime roundUp(Precision unit, int count = 1) const { return round(unit, count, 2); } // The next start, unless this is one
+	// The probability that this is before another time, from 0 to 1.  Every time in a range is equally likely, and the two errors are
+	//	separate, which they are not if both times came from the same clock.  It is 0 for two exact times that are equal.
+	double probabilityBefore(const UTCDatetime & other) const { return c::probabilityLessUTCDatetimes(c_, other.c_); }
+	double probabilityBefore(const LocalDatetime & other) const;
 	UTCDatetime adjust() const { return UTCDatetime(c::adjustUTCDatetime(c_)); } // Update a saved value
 	LocalDatetime toZone(const std::string & zone, Frame frame = Frame::Wall, Calendar calendar = Calendar::Gregorian) const;
 	std::string str(Calendar calendar = Calendar::Gregorian) const
@@ -882,6 +988,21 @@ public:
 	ULTIMATE_DATETIME_COMPARISONS(ULTIMATE_DATETIME_X)
 #undef ULTIMATE_DATETIME_X
 private:
+	static std::int64_t unixUnits(Precision unit)
+	{
+		switch (unit)
+		{
+		case Precision::Second: return 1;
+		case Precision::Millisecond: return 1000;
+		case Precision::Microsecond: return 1000000;
+		case Precision::Nanosecond: return detail::billion;
+		default: throw DatetimeError("The unit of a Unix time must be Precision::Second, Millisecond, Microsecond or Nanosecond");
+		}
+	}
+	UTCDatetime round(Precision unit, int count, std::uint8_t mode) const
+	{
+		return UTCDatetime(c::roundUTCDatetime(c_, detail::signedByte(static_cast<int>(unit)), detail::byte(count), mode));
+	}
 	std::uint8_t nextAdjust() const { return c_.futureAdjust == 2 ? 2 : 1; }
 	friend UTCDatetime operator+(const UTCDatetime & a, const TAIRelDatetime & b) { return UTCDatetime(c::addRelToUTCDatetime(a.c_, b.native(), a.nextAdjust())); }
 	friend UTCDatetime operator+(const TAIRelDatetime & a, const UTCDatetime & b) { return b + a; }
@@ -950,6 +1071,23 @@ public:
 	}
 	LocalDatetime toFrame(Frame frame) const { return toZone(zone(), frame); }
 	LocalCalCoordsDT toLocalCalCoords() const;
+	// The nearest start of a unit, such as Precision::Hour, or the later one if it is halfway.  The result is exact.  count is how many
+	//	units: roundTo(Precision::Minute, 15) is to a quarter of an hour.  It must divide 60 seconds or minutes, 24 hours or 12 months,
+	//	and is 1 for other units.  A local time is rounded in its time zone.  The uncertainty is not used.
+	LocalDatetime roundTo(Precision unit, int count = 1) const { return round(unit, count, 0); }
+	LocalDatetime roundDown(Precision unit, int count = 1) const { return round(unit, count, 1); } // The start of the unit that this is in
+	LocalDatetime roundUp(Precision unit, int count = 1) const { return round(unit, count, 2); } // The next start, unless this is one
+	// The probability that this is before another time, from 0 to 1.  Every time in a range is equally likely, and the two errors are
+	//	separate, which they are not if both times came from the same clock.  It is 0 for two exact times that are equal.
+	double probabilityBefore(const LocalDatetime & other) const { return c::probabilityLessLocalDatetimes(c_, other.c_); }
+	double probabilityBefore(const UTCDatetime & other) const { return probabilityBefore(other.toZone("Etc/UTC")); }
+	// What the clocks of this time zone are called at this time, such as EST, or EDT in summer.  Different places can use the same one,
+	//	and some have only numbers, such as +03, so use zone() to identify a place.
+	std::string zoneAbbreviation() const { char s[20]; return c::getTimeZoneAbbreviation(c_, s); }
+	// See UTCDatetime
+	std::int64_t toUnix(Precision unit = Precision::Second) const { return toUtc().toUnix(unit); }
+	double toJulianDate() const { return toUtc().toJulianDate(); }
+	GPSTime toGps() const { return toUtc().toGps(); }
 	LocalDatetime adjust() const { return LocalDatetime(c::adjustLocalDatetime(c_)); } // Update a saved value
 	std::string str() const { char s[130]; return detail::clean(c::asStringLocalDatetime(c_, s)); }
 	std::string toIso() const { char s[130]; return c::asISOLocalDatetime(c_, s); } // ISO 8601, without the time zone or uncertainty
@@ -962,6 +1100,10 @@ public:
 	ULTIMATE_DATETIME_COMPARISONS(ULTIMATE_DATETIME_X)
 #undef ULTIMATE_DATETIME_X
 private:
+	LocalDatetime round(Precision unit, int count, std::uint8_t mode) const
+	{
+		return LocalDatetime(c::roundLocalDatetime(c_, detail::signedByte(static_cast<int>(unit)), detail::byte(count), mode));
+	}
 	std::uint8_t nextAdjust() const { return futureAdjust() == FutureAdjust::KeepInstant ? 2 : 1; }
 	static std::optional<LocalDatetime> change(const c::LocalDatetime & value, int none)
 	{
@@ -983,6 +1125,26 @@ inline LocalDatetime UTCDatetime::toZone(const std::string & zone, Frame frame, 
 	return LocalDatetime(c::createLocalDatetimeFromUTCDatetime(c_, zone.c_str(), detail::byte(static_cast<int>(frame)),
 		detail::calendar(calendar), nextAdjust()));
 }
+inline double UTCDatetime::probabilityBefore(const LocalDatetime & other) const { return toZone("Etc/UTC").probabilityBefore(other); }
+
+// The earliest and latest times that are possible for all of several uncertain times.  Nothing if they do not agree.  E.g., 10:00 +/- 10
+//	minutes and 10:15 +/- 10 minutes have 10:05 to 10:10 in common.  The results are exact, and local times are in the time zone of
+//	the first one.  With one time, they are the ends of its range.  To combine the two types, convert one with toZone.
+template <class Time> std::optional<std::pair<Time, Time>> commonRange(const std::vector<Time> & times)
+{
+	using Value = typename std::decay<decltype(times[0].native())>::type;
+	std::vector<Value> values;
+	Value earliest, latest;
+	int any;
+	for (const Time & time : times) values.push_back(time.native());
+	if (values.empty()) throw DatetimeError("commonRange needs one or more times");
+	if constexpr (std::is_same<Time, UTCDatetime>::value) any = c::commonRangeUTCDatetimes(values.data(), static_cast<int>(values.size()), &earliest, &latest);
+	else any = c::commonRangeLocalDatetimes(values.data(), static_cast<int>(values.size()), &earliest, &latest);
+	if (!any) return std::nullopt;
+	return std::make_pair(Time(earliest), Time(latest));
+}
+template <class Time> std::optional<std::pair<Time, Time>> commonRange(const Time & a, const Time & b) { return commonRange(std::vector<Time>{ a, b }); }
+
 // The time between two instants, which can be in different time zones
 inline TAIRelDatetime operator-(const UTCDatetime & a, const UTCDatetime & b)
 {

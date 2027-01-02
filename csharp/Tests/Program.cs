@@ -30,7 +30,7 @@ internal static class Program
 
     private static int Main()
     {
-        try { Utc(); Errors(); Comparisons(); Local(); FromText(); Calendars(); Lengths(); Saving(); Threads(); }
+        try { Utc(); Errors(); Comparisons(); Local(); FromText(); Calendars(); Lengths(); Version23(); Saving(); Threads(); }
         catch (Exception e) { failed++; Console.WriteLine("FAILED with an unexpected error: " + e); }
         Console.WriteLine($"{passed} checks passed, {failed} failed on .NET {Environment.Version}");
         return failed == 0 ? 0 : 1;
@@ -240,6 +240,41 @@ internal static class Program
         Text(new UncertainDouble(0.1), "1.000 000 000 000 000 x 10⁻¹ ± 2 x 10⁻¹⁷");
         Check(new UncertainDouble(3) == 3 && new UncertainDouble(1.5).Value == 1.5 && a > 7 && a.CanEqual(12) && a != 10);
         Throws<DivideByZeroException>(() => a / 0);
+    }
+
+    private static void Version23()
+    {
+        ErrorCode CodeOf(Action action) { try { action(); return ErrorCode.None; } catch (DatetimeException e) { return e.Code; } }
+        Text(TAIRelDatetime.Parse("3d 4h ± 5 minutes"), "3d 4h 0m ± 5 minutes TAI");
+        foreach (string form in new[] { "90 min", "1.5 hours", "1:30", "PT1H30M", "1h 30m" }) Check(TAIRelDatetime.Parse(form) == new TAIRelDatetime(minutes: 90));
+        Text(RelCalCoords.Parse("-P1Y2M3DT4H"), "-1 year 2 months 3 days 4h");
+        foreach (string bad in new[] { "", "5", "1 month", "4h 3d", "3d\0" }) Check(CodeOf(() => TAIRelDatetime.Parse(bad)) == ErrorCode.Unreadable);
+        Check(CodeOf(() => RelCalCoords.Parse("1 month 1 year")) == ErrorCode.Unreadable);
+        Throws<DateRangeException>(() => TAIRelDatetime.Parse("99999999999999 days"));
+        var t = new UTCDatetime(2019, 7, 23, 14, 30, 15, 250000000);
+        Check(t.ToUnix() == 1563892215 && t.ToUnix(Precision.Millisecond) == 1563892215250 && t.ToZone(NewYork).ToUnix() == t.ToUnix());
+        foreach (Precision unit in new[] { Precision.Millisecond, Precision.Microsecond, Precision.Nanosecond }) Check(UTCDatetime.FromUnix(t.ToUnix(unit), unit) == t);
+        Check(UTCDatetime.FromUnix(-1, Precision.Millisecond) == new UTCDatetime(1969, 12, 31, 23, 59, 59, 999000000) && UTCDatetime.FromUnix(-1, Precision.Millisecond).ToUnix() == -1);
+        var system = new DateTimeOffset(2031, 5, 6, 7, 8, 9, TimeSpan.Zero);
+        Check(UTCDatetime.FromUnix(system.ToUnixTimeSeconds()).ToDateTimeOffset() == system && UTCDatetime.FromDateTimeOffset(system).ToUnix(Precision.Millisecond) == system.ToUnixTimeMilliseconds());
+        Throws<ArgumentException>(() => t.ToUnix(Precision.Day));
+        Throws<DateRangeException>(() => new UTCDatetime(5000).ToUnix(Precision.Nanosecond));
+        Throws<DateRangeException>(() => UTCDatetime.FromUnix(long.MaxValue));
+        Check(new UTCDatetime(2000, 1, 1, 12).ToJulianDate() == 2451545 && UTCDatetime.FromJulianDate(2458687.9166666665) == new UTCDatetime(2019, 7, 23, 10));
+        Check(UTCDatetime.FromJulianDate(2451545, 0.25) == new UTCDatetime(2000, 1, 1, 18) && UTCDatetime.FromJulianDate(2451545) == new UTCDatetime(2000, 1, 1, 12));
+        Throws<DateRangeException>(() => UTCDatetime.FromJulianDate(1e30));
+        Check(t.ToGps() == (2063, 225033.25) && UTCDatetime.FromGps(2063, 225033.25) == t && UTCDatetime.FromGps(0, 604800) == UTCDatetime.FromGps(1));
+        var local = new LocalDatetime(NewYork, 2019, 8, 16, 10, 7, 30);
+        Check(local.RoundTo(Precision.Minute, 15) == new LocalDatetime(NewYork, 2019, 8, 16, 10, 15) && local.RoundDown(Precision.Day) == new LocalDatetime(NewYork, 2019, 8, 16));
+        Check(local.RoundUp(Precision.Month, 3) == new LocalDatetime(NewYork, 2019, 10, 1) && t.RoundDown(Precision.Year) == new UTCDatetime(2019));
+        Throws<DatetimeException>(() => local.RoundTo(Precision.Minute, 7));
+        Check(local.ZoneAbbreviation == "EDT" && new LocalDatetime(NewYork, 2019).ZoneAbbreviation == "EST");
+        UTCDatetime a = new(2019, 7, 23, 10, precision: Precision.Minute, uncertainty: 10), b = new(2019, 7, 23, 10, 15, precision: Precision.Minute, uncertainty: 10);
+        Check(UTCDatetime.CommonRange(a, b) is (UTCDatetime first, UTCDatetime last) && first == new UTCDatetime(2019, 7, 23, 10, 5) && last == new UTCDatetime(2019, 7, 23, 10, 10));
+        Check(UTCDatetime.CommonRange(a, new UTCDatetime(2020)) is null && UTCDatetime.CommonRange(a, b, new UTCDatetime(2019, 7, 23, 10, 11)) is null);
+        Check(LocalDatetime.CommonRange(b.ToZone(NewYork), a.ToZone("Asia/Tokyo"))!.Value.Earliest.ToString() == new LocalDatetime(NewYork, 2019, 7, 23, 6, 5).ToString());
+        Throws<ArgumentException>(() => UTCDatetime.CommonRange()!);
+        Check(a.ProbabilityBefore(b) == 0.96875 && b.ToZone(NewYork).ProbabilityBefore(a) == 0.03125 && a.ProbabilityBefore(new UTCDatetime(2020)) == 1);
     }
 
     private static void Saving()

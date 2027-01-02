@@ -116,6 +116,14 @@ namespace UltimateDatetime
         /// <summary>Create from days with a fraction.  See FromSeconds about the uncertainty.</summary>
         public static TAIRelDatetime FromDays(double days, Precision precision = Precision.Exact, int uncertainty = 0) =>
             new TAIRelDatetime(Native.createTAIRelDatetimeFromDayFrac(Native.Finite(days), Native.Signed((int)precision), Native.Signed(uncertainty)));
+        /// <summary>Read a length of time, such as "3d 4h ± 5 minutes", "90 min", "10:30:00", or "P3DT4H" from ISO 8601, or what ToString writes.
+        /// Without an uncertainty it is exact.  For months and years, use RelCalCoords.</summary>
+        public static TAIRelDatetime Parse(string text)
+        {
+            CRel value = Native.readTAIRelDatetime(Native.DateText(text));
+            Native.CheckLength(value.Init, text, "3d 4h ± 5 minutes, or 90 min.  Months and years need a RelCalCoords");
+            return new TAIRelDatetime(value);
+        }
         public static TAIRelDatetime FromTimeSpan(TimeSpan value, Precision precision = Precision.Exact, int uncertainty = 0) =>
             FromAttoseconds((BigInteger)value.Ticks * 100 * Native.E9, precision, uncertainty);
         /// <summary>Convert to a TimeSpan, which has no uncertainty, dropping anything under 100 nanoseconds</summary>
@@ -211,6 +219,13 @@ namespace UltimateDatetime
         public int Uncertainty => C.Uncertainty;
         public EndOfMonth EndOfMonth => (EndOfMonth)C.EndOfMonth;
         public override unsafe string ToString() { byte* s = stackalloc byte[160]; return Native.Clean(Native.Text(Native.asStringRelCalCoords(C, s))); }
+        /// <summary>Read a period on the calendar, such as "1 year 2 months", or "P1Y2M" from ISO 8601, or what ToString writes</summary>
+        public static RelCalCoords Parse(string text)
+        {
+            CRelCal value = Native.readRelCalCoords(Native.DateText(text));
+            Native.CheckLength(value.Init, text, "1 year 2 months, or 3 days 4h");
+            return new RelCalCoords(value);
+        }
         public static RelCalCoords operator -(RelCalCoords a) => new RelCalCoords(Native.negateRelCalCoords(a.C));
         private (long, int, long, int, int, int, int, int, (Precision, int, EndOfMonth)) Key =>
             (Years, Months, Days, Hours, Minutes, Seconds, Nanoseconds, Attoseconds, (Precision, Uncertainty, EndOfMonth));
@@ -387,6 +402,83 @@ namespace UltimateDatetime
             if (value.Init != 0) Native.RaiseReading(value.Init, text);
             return new UTCDatetime(value);
         }
+        private static long UnixUnits(Precision unit) => unit switch
+        {
+            Precision.Second => 1, Precision.Millisecond => 1000, Precision.Microsecond => 1000000, Precision.Nanosecond => Native.E9,
+            _ => throw new ArgumentException("The unit of a Unix time must be Precision.Second, Millisecond, Microsecond or Nanosecond", nameof(unit))
+        };
+        /// <summary>Create from a Unix time, which is the number of seconds since 1970 in UTC without leap seconds.  The unit can also be
+        /// Precision.Millisecond, Microsecond or Nanosecond.</summary>
+        public static UTCDatetime FromUnix(long value, Precision unit = Precision.Second, Precision precision = Precision.Exact, int uncertainty = 0, FutureAdjust futureAdjust = FutureAdjust.KeepTime)
+        {
+            long perSecond = UnixUnits(unit), seconds = value / perSecond, rest = value % perSecond;
+            if (rest < 0) { rest += perSecond; seconds--; }
+            return new UTCDatetime(Native.createUTCDatetimeFromUnixTime(seconds, (uint)(rest * (Native.E9 / perSecond)), 0, Native.Signed((int)precision), Native.Signed(uncertainty), Native.Byte((int)futureAdjust)));
+        }
+        /// <summary>The Unix time, rounded down.  See FromUnix.</summary>
+        public long ToUnix(Precision unit = Precision.Second)
+        {
+            long perSecond = UnixUnits(unit);
+            CUnix value = Native.unixTimeOfUTCDatetime(Value);
+            try { return checked(value.Seconds * perSecond + value.Nanosecond / (Native.E9 / perSecond)); }
+            catch (OverflowException) { throw new DateRangeException("This Unix time does not fit in 64 bits.  Use a larger unit.", 0); }
+        }
+        /// <summary>Create from a Julian date in UTC, as astronomers use, such as 2451545.0 for noon on 1 January 2000.  A double has room for
+        /// about 0.00004 seconds, so it is rounded to the nearest millisecond.</summary>
+        public static UTCDatetime FromJulianDate(double date, Precision precision = Precision.Exact, int uncertainty = 0, FutureAdjust futureAdjust = FutureAdjust.KeepTime)
+        {
+            double day = Math.Floor(Native.Finite(date));
+            if (Math.Abs(day) > 1e14) Native.Raise((int)(day < 0 ? ErrorCode.BeforeBigBang : ErrorCode.AfterLastDate));
+            return FromJulianDate((long)day, Math.Floor((date - day) * 86400000 + 0.5) / 86400000, precision, uncertainty, futureAdjust);
+        }
+        /// <summary>Create from a Julian date in two parts, such as (2451545, 0.25), to the nearest nanosecond</summary>
+        public static UTCDatetime FromJulianDate(long day, double fraction, Precision precision = Precision.Exact, int uncertainty = 0, FutureAdjust futureAdjust = FutureAdjust.KeepTime) =>
+            new UTCDatetime(Native.createUTCDatetimeFromJulianDate(day, Native.Finite(fraction), Native.Signed((int)precision), Native.Signed(uncertainty), Native.Byte((int)futureAdjust)));
+        /// <summary>The Julian date in UTC.  Subtract 2400000.5 for a modified Julian date.</summary>
+        public double ToJulianDate()
+        {
+            CJulian value = Native.julianDateOfUTCDatetime(Value);
+            return value.Day + value.Fraction;
+        }
+        /// <summary>Create from a GPS time: the week since 6 January 1980, and the seconds of the week, to the nearest nanosecond.  A receiver can
+        /// give a week that returned to 0, to which you must add 1,024 or 2,048.</summary>
+        public static UTCDatetime FromGps(long week, double seconds = 0, Precision precision = Precision.Exact, int uncertainty = 0, FutureAdjust futureAdjust = FutureAdjust.KeepTime)
+        {
+            double weeks = Math.Floor(Native.Finite(seconds) / 604800);
+            if (Math.Abs(weeks) > 1e12 || week > 1000000000000000 || week < -1000000000000000) Native.Raise((int)ErrorCode.AfterLastDate);
+            long nano = (long)Math.Floor((seconds - weeks * 604800) * 1e9 + 0.5), second = nano / Native.E9;
+            return new UTCDatetime(Native.createUTCDatetimeFromGPSTime(week + (long)weeks + second / 604800, (uint)(second % 604800), (uint)(nano % Native.E9), 0,
+                Native.Signed((int)precision), Native.Signed(uncertainty), Native.Byte((int)futureAdjust)));
+        }
+        /// <summary>The GPS time.  The week does not return to 0 after 1,024.</summary>
+        public (long Week, double Seconds) ToGps()
+        {
+            CGps value = Native.gpsTimeOfUTCDatetime(Value);
+            return (value.Week, value.Second + (value.Nanosecond + value.Attosecond / 1e9) / 1e9);
+        }
+        /// <summary>The nearest start of a unit, such as Precision.Hour, or the later one if it is halfway.  The result is exact.
+        /// count is how many units: RoundTo(Precision.Minute, 15) is to a quarter of an hour.  It must divide 60 seconds or minutes, 24 hours or
+        /// 12 months, and is 1 for other units.  A local time is rounded in its time zone.  The uncertainty is not used.</summary>
+        public UTCDatetime RoundTo(Precision unit, int count = 1) => Round(unit, count, 0);
+        /// <summary>The start of the unit that this is in.  See RoundTo.</summary>
+        public UTCDatetime RoundDown(Precision unit, int count = 1) => Round(unit, count, 1);
+        /// <summary>The start of the next unit, unless this is the start of one.  See RoundTo.</summary>
+        public UTCDatetime RoundUp(Precision unit, int count = 1) => Round(unit, count, 2);
+        private UTCDatetime Round(Precision unit, int count, byte mode) => new UTCDatetime(Native.roundUTCDatetime(Value, Native.Signed((int)unit), Native.Byte(count), mode));
+        /// <summary>The earliest and latest times that are possible for all of several uncertain times, or null if they do not agree.  E.g.,
+        /// 10:00 ± 10 minutes and 10:15 ± 10 minutes have 10:05 to 10:10 in common.  The results are exact.  With one time, they are the ends of
+        /// its range.</summary>
+        public static (UTCDatetime Earliest, UTCDatetime Latest)? CommonRange(params UTCDatetime[] times)
+        {
+            if (times == null || times.Length == 0) throw new ArgumentException("CommonRange needs one or more times", nameof(times));
+            CUtc[] values = Array.ConvertAll(times, t => (t ?? throw new ArgumentNullException(nameof(times))).Value);
+            return Native.commonRangeUTCDatetimes(values, values.Length, out CUtc earliest, out CUtc latest) == 0 ? null : (new UTCDatetime(earliest), new UTCDatetime(latest));
+        }
+        /// <summary>The probability that this is before another time, from 0 to 1.  Every time in a range is equally likely, and the two
+        /// errors are separate, which they are not if both times came from the same clock.  It is 0 for two exact times that are equal.</summary>
+        public double ProbabilityBefore(UTCDatetime other) => Native.probabilityLessUTCDatetimes(Value, (other ?? throw new ArgumentNullException(nameof(other))).Value);
+        /// <inheritdoc cref="ProbabilityBefore(UTCDatetime)"/>
+        public double ProbabilityBefore(LocalDatetime other) => InUtcZone.ProbabilityBefore(other);
         /// <summary>Create from a DateTimeOffset, on or after 15 October 1582</summary>
         public static UTCDatetime FromDateTimeOffset(DateTimeOffset value, Precision precision = Precision.Exact, int uncertainty = 0, FutureAdjust futureAdjust = FutureAdjust.KeepTime)
         {
@@ -509,6 +601,45 @@ namespace UltimateDatetime
             byte* s = stackalloc byte[130];
             return Native.Text(Native.asISOLocalDatetime(Value, s));
         }
+        /// <summary>What the clocks of this time zone are called at this time, such as EST, or EDT in summer.  Different places can use the same one,
+        /// and some have only numbers, such as +03, so use Zone to identify a place.</summary>
+        public unsafe string ZoneAbbreviation
+        {
+            get
+            {
+                byte* s = stackalloc byte[20];
+                return Native.Text(Native.getTimeZoneAbbreviation(Value, s));
+            }
+        }
+        /// <inheritdoc cref="UTCDatetime.ToUnix"/>
+        public long ToUnix(Precision unit = Precision.Second) => ToUtc().ToUnix(unit);
+        /// <inheritdoc cref="UTCDatetime.ToJulianDate"/>
+        public double ToJulianDate() => ToUtc().ToJulianDate();
+        /// <inheritdoc cref="UTCDatetime.ToGps"/>
+        public (long Week, double Seconds) ToGps() => ToUtc().ToGps();
+        /// <summary>The nearest start of a unit, such as Precision.Hour, or the later one if it is halfway.  The result is exact.
+        /// count is how many units: RoundTo(Precision.Minute, 15) is to a quarter of an hour.  It must divide 60 seconds or minutes, 24 hours or
+        /// 12 months, and is 1 for other units.  A local time is rounded in its time zone.  The uncertainty is not used.</summary>
+        public LocalDatetime RoundTo(Precision unit, int count = 1) => Round(unit, count, 0);
+        /// <summary>The start of the unit that this is in.  See RoundTo.</summary>
+        public LocalDatetime RoundDown(Precision unit, int count = 1) => Round(unit, count, 1);
+        /// <summary>The start of the next unit, unless this is the start of one.  See RoundTo.</summary>
+        public LocalDatetime RoundUp(Precision unit, int count = 1) => Round(unit, count, 2);
+        private LocalDatetime Round(Precision unit, int count, byte mode) => new LocalDatetime(Native.roundLocalDatetime(Value, Native.Signed((int)unit), Native.Byte(count), mode));
+        /// <summary>The earliest and latest times that are possible for all of several uncertain times, or null if they do not agree.  E.g.,
+        /// 10:00 ± 10 minutes and 10:15 ± 10 minutes have 10:05 to 10:10 in common.  The results are exact.  With one time, they are the ends of
+        /// its range.  They are in the time zone of the first one.</summary>
+        public static (LocalDatetime Earliest, LocalDatetime Latest)? CommonRange(params LocalDatetime[] times)
+        {
+            if (times == null || times.Length == 0) throw new ArgumentException("CommonRange needs one or more times", nameof(times));
+            CLocal[] values = Array.ConvertAll(times, t => (t ?? throw new ArgumentNullException(nameof(times))).Value);
+            return Native.commonRangeLocalDatetimes(values, values.Length, out CLocal earliest, out CLocal latest) == 0 ? null : (new LocalDatetime(earliest), new LocalDatetime(latest));
+        }
+        /// <summary>The probability that this is before another time, from 0 to 1.  Every time in a range is equally likely, and the two
+        /// errors are separate, which they are not if both times came from the same clock.  It is 0 for two exact times that are equal.</summary>
+        public double ProbabilityBefore(LocalDatetime other) => Native.probabilityLessLocalDatetimes(Value, (other ?? throw new ArgumentNullException(nameof(other))).Value);
+        /// <inheritdoc cref="ProbabilityBefore(LocalDatetime)"/>
+        public double ProbabilityBefore(UTCDatetime other) => ProbabilityBefore((other ?? throw new ArgumentNullException(nameof(other))).InUtcZone);
         /// <summary>The first instant after the clocks next change in this time zone, or null if there is no later change</summary>
         public LocalDatetime? NextClockChange() => Change(Native.nextClockChange(Value), ErrorCode.AfterLastDate);
         /// <summary>The first instant after the clocks last changed before this time, or null if there is no earlier change</summary>

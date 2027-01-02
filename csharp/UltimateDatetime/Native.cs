@@ -97,6 +97,10 @@ namespace UltimateDatetime
     [StructLayout(LayoutKind.Sequential)]
     internal struct CUncertain { public double Value, Precision, Uncertainty; }
 
+    [StructLayout(LayoutKind.Sequential)] internal struct CUnix { public long Seconds; public uint Nanosecond, Attosecond; public ushort Init; }
+    [StructLayout(LayoutKind.Sequential)] internal struct CJulian { public long Day; public double Fraction; public ushort Init; }
+    [StructLayout(LayoutKind.Sequential)] internal struct CGps { public long Week; public uint Second, Nanosecond, Attosecond; public ushort Init; }
+
     internal static unsafe class Native
     {
         private const string Udt = "UltimateDatetimeDLL", Loc = "LocalDatetimeDLL";
@@ -114,6 +118,17 @@ namespace UltimateDatetime
         [DllImport(Udt, CallingConvention = C)] internal static extern CUtc readUTCDatetime(byte[] text, byte futureAdjust);
         [DllImport(Udt, CallingConvention = C)] internal static extern IntPtr asISOUTCDatetime(CUtc value, byte* buffer);
         [DllImport(Udt, CallingConvention = C)] internal static extern IntPtr getLibraryVersion();
+        [DllImport(Udt, CallingConvention = C)] internal static extern CRel readTAIRelDatetime(byte[] text);
+        [DllImport(Udt, CallingConvention = C)] internal static extern CRelCal readRelCalCoords(byte[] text);
+        [DllImport(Udt, CallingConvention = C)] internal static extern CUnix unixTimeOfUTCDatetime(CUtc value);
+        [DllImport(Udt, CallingConvention = C)] internal static extern CUtc createUTCDatetimeFromUnixTime(long seconds, uint nanosecond, uint attosecond, sbyte precision, sbyte uncertainty, byte futureAdjust);
+        [DllImport(Udt, CallingConvention = C)] internal static extern CJulian julianDateOfUTCDatetime(CUtc value);
+        [DllImport(Udt, CallingConvention = C)] internal static extern CUtc createUTCDatetimeFromJulianDate(long day, double fraction, sbyte precision, sbyte uncertainty, byte futureAdjust);
+        [DllImport(Udt, CallingConvention = C)] internal static extern CGps gpsTimeOfUTCDatetime(CUtc value);
+        [DllImport(Udt, CallingConvention = C)] internal static extern CUtc createUTCDatetimeFromGPSTime(long week, uint second, uint nanosecond, uint attosecond, sbyte precision, sbyte uncertainty, byte futureAdjust);
+        [DllImport(Udt, CallingConvention = C)] internal static extern CUtc roundUTCDatetime(CUtc value, sbyte precision, byte count, byte mode);
+        [DllImport(Udt, CallingConvention = C)] internal static extern int commonRangeUTCDatetimes(CUtc[] times, int count, out CUtc earliest, out CUtc latest);
+        [DllImport(Udt, CallingConvention = C)] internal static extern double probabilityLessUTCDatetimes(CUtc a, CUtc b);
         [DllImport(Udt, CallingConvention = C)] internal static extern CDate getLastLeapSecond();
         [DllImport(Udt, CallingConvention = C)] internal static extern CUtc createUTCDatetime(sbyte gigayear, int year, byte month, byte day, byte hour, byte minute, byte second, uint nanosecond, uint attosecond, sbyte precision, sbyte uncertainty, uint calendar, byte futureAdjust);
         [DllImport(Udt, CallingConvention = C)] internal static extern CUtc createUTCDatetimeFromDayFrac(sbyte gigayear, int year, byte month, byte day, double fraction, sbyte precision, sbyte uncertainty, uint calendar, byte futureAdjust);
@@ -255,6 +270,10 @@ namespace UltimateDatetime
         [DllImport(Loc, CallingConvention = C)] internal static extern CLocal nextClockChange(CLocal value);
         [DllImport(Loc, CallingConvention = C)] internal static extern CLocal previousClockChange(CLocal value);
         [DllImport(Loc, CallingConvention = C)] internal static extern IntPtr getTimeZoneDataVersion();
+        [DllImport(Loc, CallingConvention = C)] internal static extern IntPtr getTimeZoneAbbreviation(CLocal value, byte* buffer);
+        [DllImport(Loc, CallingConvention = C)] internal static extern CLocal roundLocalDatetime(CLocal value, sbyte precision, byte count, byte mode);
+        [DllImport(Loc, CallingConvention = C)] internal static extern int commonRangeLocalDatetimes(CLocal[] times, int count, out CLocal earliest, out CLocal latest);
+        [DllImport(Loc, CallingConvention = C)] internal static extern double probabilityLessLocalDatetimes(CLocal a, CLocal b);
         [DllImport(Loc, CallingConvention = C)] internal static extern CLocal addRelToLocalDatetime(CLocal a, CRel b, byte futureAdjust);
         [DllImport(Loc, CallingConvention = C)] internal static extern CLocal subtractRelFromLocalDatetime(CLocal a, CRel b, byte futureAdjust);
         [DllImport(Loc, CallingConvention = C)] internal static extern CLocal addRelCalToLocalDatetime(CLocal a, CRelCal b, byte futureAdjust);
@@ -352,6 +371,11 @@ namespace UltimateDatetime
         }
         /// <summary>Text to read.  The C library has +/- for the plus-minus sign.</summary>
         internal static byte[] DateText(string text) => Text((text ?? throw new ArgumentNullException(nameof(text))).Replace("±", "+/-"));
+        /// <summary>For text that is not a length of time</summary>
+        internal static void CheckLength(int code, string text, string form)
+        {
+            if (code == 0x03) throw new DatetimeException("\"" + text + "\" is not a length of time that can be read.  Use a form such as " + form + ".", (int)ErrorCode.Unreadable);
+        }
         /// <summary>For text that could not be read</summary>
         internal static void RaiseReading(int code, string text)
         {
