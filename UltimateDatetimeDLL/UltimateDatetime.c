@@ -3166,7 +3166,7 @@ const char * readableNumberString (const char * tickString, char readableTickStr
 	}
 	// Copy first set of digits
 	ndig = numLeft % 3;
-	if (ndig == 0) ndig = 3;
+	if (ndig <= 0) ndig = 3; // Never negative, but compilers warn if it could be
 	memcpy(readableTickString + ibufr, tickString + ibuft, ndig);
 	ibufr += ndig;
 	ibuft += ndig;

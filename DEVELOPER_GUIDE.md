@@ -1000,7 +1000,7 @@ The extension does not link with the C libraries. `_native.py` loads them, and g
 
 ### R
 
-`r/src/udt.c` and `r/src/loc.c` include the C source files, so the package can only be built from the project folder. Everything in R is a vector, so a value is a list with the bytes of one structure in each element. An element with no bytes is `NA`. The `RESULTS` macro in `r/src/glue.c` has the loop for functions that create values.
+`r/src/udt.c` and `r/src/loc.c` include the C source files, so the package can only be built from the project folder. R-universe builds it from there too, after `r/bootstrap.R` copies the C files into its own copy of the package. Everything in R is a vector, so a value is a list with the bytes of one structure in each element. An element with no bytes is `NA`. The `RESULTS` macro in `r/src/glue.c` has the loop for functions that create values.
 
 ### Julia
 
