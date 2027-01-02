@@ -1,7 +1,7 @@
 // The same tests as csharp/Tests/Program.cs.  Run them with: node test/test.js
 import {
   UTCDatetime, LocalDatetime, TAIRelDatetime, RelCalCoords, DateCoords, CalCoords, UTCOffset, UncertainDouble, timeZones,
-  libraryVersion, timeZoneVersion, lastLeapSecond,
+  libraryVersion, timeZoneVersion, lastLeapSecond, commonRange,
   DatetimeError, SkippedTimeError, RepeatedTimeError, DateRangeError,
 } from '../src/index.js';
 
@@ -209,6 +209,45 @@ throws(DatetimeError, () => hour.divide(length({})));
 throws(DatetimeError, () => hour.divide(0));
 throws(DateRangeError, () => length({ days: Number.MAX_SAFE_INTEGER }));
 text(new UncertainDouble(9.81, 0.01, 2).multiply(2), new UncertainDouble(19.62, 0.01, 4).toString());
+
+// Lengths from text, other counts of time, rounding, and uncertain times together
+text(TAIRelDatetime.fromText('3d 4h ± 5 minutes'), '3d 4h 0m ± 5 minutes TAI');
+for (const form of ['90 min', '1.5 hours', '1:30', 'PT1H30M', '1h 30m']) same(TAIRelDatetime.fromText(form), length({ hours: 1, minutes: 30 }));
+text(RelCalCoords.fromText('-P1Y2M3DT4H'), '-1 year 2 months 3 days 4h');
+for (const bad of ['', '5', '1 month', '4h 3d', '3d\0']) throws(DatetimeError, () => TAIRelDatetime.fromText(bad));
+throws(DatetimeError, () => RelCalCoords.fromText('1 month 1 year'));
+throws(DateRangeError, () => TAIRelDatetime.fromText('99999999999999 days'));
+{
+  const at = new UTCDatetime({ year: 2019, month: 7, day: 23, hour: 14, minute: 30, second: 15, nanosecond: 250000000 }), zone = 'America/New_York';
+  check(at.toUnix() === 1563892215 && at.toUnix('millisecond') === 1563892215250 && at.toUnix('nanosecond') === 1563892215250000000n && at.toZone(zone).toUnix() === at.toUnix());
+  for (const unit of ['millisecond', 'microsecond', 'nanosecond']) same(UTCDatetime.fromUnix(at.toUnix(unit), unit), at);
+  same(UTCDatetime.fromUnix(1563892215.25), at);
+  same(UTCDatetime.fromUnix(1563892215000.1, 'millisecond'), new UTCDatetime({ year: 2019, month: 7, day: 23, hour: 14, minute: 30, second: 15, nanosecond: 100000 }));
+  check(UTCDatetime.fromUnix(-1, 'millisecond').toUnix() === -1 && UTCDatetime.fromUnix(-1, 'millisecond').nanosecond === 999000000);
+  const date = new Date(Date.UTC(2031, 4, 6, 7, 8, 9, 10));
+  check(UTCDatetime.fromDate(date).toUnix('millisecond') === date.getTime() && UTCDatetime.fromUnix(date.getTime(), 'millisecond').toDate().getTime() === date.getTime());
+  throws(TypeError, () => at.toUnix('day'));
+  throws(DateRangeError, () => UTCDatetime.fromUnix(10n ** 30n));
+  check(new UTCDatetime({ year: 2000, hour: 12 }).toJulianDate() === 2451545);
+  same(UTCDatetime.fromJulianDate(2458687.9166666665), new UTCDatetime({ year: 2019, month: 7, day: 23, hour: 10 }));
+  same(UTCDatetime.fromJulianDate(2451545, { fraction: 0.25 }), new UTCDatetime({ year: 2000, hour: 18 }));
+  throws(DateRangeError, () => UTCDatetime.fromJulianDate(1e30));
+  check(at.toGps().week === 2063 && at.toGps().seconds === 225033.25);
+  same(UTCDatetime.fromGps(2063, 225033.25), at);
+  same(UTCDatetime.fromGps(0, 604800), UTCDatetime.fromGps(1));
+  const here = new LocalDatetime({ zone, year: 2019, month: 8, day: 16, hour: 10, minute: 7, second: 30 });
+  check(here.roundTo('minute', 15).toIso() === '2019-08-16T10:15:00-04:00' && here.roundDown('day').toIso() === '2019-08-16T00:00:00-04:00');
+  check(here.roundUp('month', 3).toIso() === '2019-10-01T00:00:00-04:00' && at.roundDown('year').equals(new UTCDatetime({ year: 2019 })));
+  throws(DatetimeError, () => here.roundTo('minute', 7));
+  check(here.zoneAbbreviation === 'EDT' && new LocalDatetime({ zone, year: 2019 }).zoneAbbreviation === 'EST');
+  const [one, two] = [0, 15].map((minute) => new UTCDatetime({ year: 2019, month: 7, day: 23, hour: 10, minute, precision: 'minute', uncertainty: 10 }));
+  const both = commonRange(one, two);
+  check(both.earliest.toIso() === '2019-07-23T10:05:00Z' && both.latest.toIso() === '2019-07-23T10:10:00Z' && commonRange(one, new UTCDatetime({ year: 2020 })) === null);
+  check(commonRange(two.toZone(zone), one).earliest.toIso() === '2019-07-23T06:05:00-04:00' && commonRange(one, two.toZone(zone)).earliest.equals(both.earliest));
+  check(commonRange(...Array(2000).fill(one)).earliest.equals(commonRange(one).earliest));
+  throws(TypeError, () => commonRange());
+  check(one.probabilityBefore(two) === 0.96875 && two.toZone(zone).probabilityBefore(one) === 0.03125 && one.probabilityBefore(new UTCDatetime({ year: 2020 })) === 1);
+}
 
 // Saving
 for (const value of [t, a, meet, first, hour, period({ months: -5 }), d, c]) same(value.constructor.fromBytes(value.toBytes()), value);

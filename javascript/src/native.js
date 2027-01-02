@@ -24,6 +24,17 @@ function readText(address) {
   for (let i = address; memory[i] !== 0; i++) text += String.fromCharCode(memory[i]);
   return text;
 }
+/** Call a C function with a list of structures of the same size, and two more for it to fill in.  Returns those, or null if the function returns 0. */
+export function callList(name, size, list) {
+  const at = C.malloc(size * (list.length + 2)) >>> 0, end = at + size * list.length;
+  try {
+    list.forEach((data, i) => new Uint8Array(C.memory.buffer).set(data, at + size * i));
+    if (!C[name](at, list.length, end, end + size)) return null;
+    return [end, end + size].map((place) => new Uint8Array(C.memory.buffer, place, size).slice());
+  } finally {
+    C.free(at);
+  }
+}
 /** Call a C function.  The result is a structure with this many bytes, TEXT or NUMBER. */
 export function call(name, result, ...values) {
   let next = scratch;

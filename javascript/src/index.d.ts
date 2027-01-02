@@ -98,6 +98,9 @@ export class TAIRelDatetime extends Value {
   static fromAttoseconds(attoseconds: bigint | number, options?: Uncertain): TAIRelDatetime;
   static fromSeconds(seconds: number, options?: Uncertain): TAIRelDatetime;
   static fromDays(days: number, options?: Uncertain): TAIRelDatetime;
+  /** Read a length of time, such as '3d 4h ± 5 minutes', '90 min', '10:30:00', or 'P3DT4H' from ISO 8601, or what toString writes.  Without an
+   * uncertainty it is exact.  For months and years, use RelCalCoords. */
+  static fromText(text: string): TAIRelDatetime;
   static fromBytes(bytes: Uint8Array): TAIRelDatetime;
   readonly totalAttoseconds: bigint;
   readonly totalSeconds: number;
@@ -123,6 +126,8 @@ export class RelCalCoords extends Value {
     years?: number; months?: number; days?: number; hours?: number; minutes?: number; seconds?: number; nanoseconds?: number; attoseconds?: number;
     endOfMonth?: EndOfMonth | number;
   } & Uncertain);
+  /** Read a period on the calendar, such as '1 year 2 months', or 'P1Y2M' from ISO 8601, or what toString writes */
+  static fromText(text: string): RelCalCoords;
   static fromBytes(bytes: Uint8Array): RelCalCoords;
   readonly years: number;
   readonly months: number;
@@ -217,6 +222,25 @@ declare abstract class Instant extends Value {
   compareTo(other: UTCDatetime | LocalDatetime): number;
   /** The years, months, days and so on since another time */
   calendarDifference(other: UTCDatetime | LocalDatetime): RelCalCoords;
+  /** The Unix time, which is the number of seconds or milliseconds since 1970 in UTC without leap seconds, rounded down */
+  toUnix(unit?: 'second' | 'millisecond'): number;
+  /** The same in smaller units, which need a BigInt */
+  toUnix(unit: 'microsecond' | 'nanosecond'): bigint;
+  /** The Julian date in UTC, as astronomers use, such as 2451545 for noon on 1 January 2000.  Subtract 2400000.5 for a modified Julian date. */
+  toJulianDate(): number;
+  /** The GPS time.  The week is since 6 January 1980, and does not return to 0 after 1,024. */
+  toGps(): { week: number; seconds: number };
+  /** The nearest start of a unit, such as 'hour', or the later one if it is halfway.  The result is exact.  count is how many units:
+   * roundTo('minute', 15) is to a quarter of an hour.  It must divide 60 seconds or minutes, 24 hours or 12 months, and is 1 for other units.
+   * A local time is rounded in its time zone.  The uncertainty is not used. */
+  roundTo(unit: Precision, count?: number): this;
+  /** The start of the unit that this is in.  See roundTo. */
+  roundDown(unit: Precision, count?: number): this;
+  /** The start of the next unit, unless this is the start of one.  See roundTo. */
+  roundUp(unit: Precision, count?: number): this;
+  /** The probability that this is before another time, from 0 to 1.  Every time in a range is equally likely, and the two errors are separate,
+   * which they are not if both times came from the same clock.  It is 0 for two exact times that are equal. */
+  probabilityBefore(other: UTCDatetime | LocalDatetime): number;
   /** To the millisecond, without the uncertainty */
   toDate(): Date;
   toUtc(): UTCDatetime;
@@ -230,6 +254,13 @@ export class UTCDatetime extends Instant {
   constructor(parts: DateParts & TimeParts & Uncertain & { calendar?: Calendar; futureAdjust?: FutureAdjust | number });
   static fromCalCoords(value: CalCoords, options?: Uncertain & { futureAdjust?: FutureAdjust | number }): UTCDatetime;
   static fromTai(attoseconds: bigint | number, options?: Uncertain & { futureAdjust?: FutureAdjust | number }): UTCDatetime;
+  /** From a Unix time, as given by toUnix.  A number that is not whole is rounded to the nearest microsecond. */
+  static fromUnix(value: number | bigint, unit?: 'second' | 'millisecond' | 'microsecond' | 'nanosecond', options?: Uncertain & { futureAdjust?: FutureAdjust | number }): UTCDatetime;
+  /** From a Julian date in UTC, to the nearest millisecond, since a number has room for no more.  With a fraction to add, such as
+   * (2451545, { fraction: 0.25 }), it is to the nearest nanosecond. */
+  static fromJulianDate(date: number, options?: Uncertain & { fraction?: number; futureAdjust?: FutureAdjust | number }): UTCDatetime;
+  /** From a GPS time, to the nearest nanosecond.  A receiver can give a week that returned to 0, to which you must add 1,024 or 2,048. */
+  static fromGps(week: number, seconds?: number, options?: Uncertain & { futureAdjust?: FutureAdjust | number }): UTCDatetime;
   static fromDate(date: Date, options?: Uncertain & { futureAdjust?: FutureAdjust | number }): UTCDatetime;
   static now(options?: Uncertain): UTCDatetime;
   static fromBytes(bytes: Uint8Array): UTCDatetime;
@@ -256,6 +287,9 @@ export class LocalDatetime extends Instant {
   /** Read text with a time zone, such as '2019-03-04 10:00 America/New_York'.  The zone is for text that has none.  If that text has an
    * offset from UTC, or is in UTC, it is converted to the zone.  See UTCDatetime.fromText for the forms of dates. */
   static fromText(text: string, zone?: string, options?: { futureAdjust?: FutureAdjust | number }): LocalDatetime;
+  /** What the clocks of this time zone are called at this time, such as EST, or EDT in summer.  Different places can use the same one, and some have
+   * only numbers, such as +03, so use zone to identify a place. */
+  readonly zoneAbbreviation: string;
   /** The first instant after the clocks next change in this time zone, or null if there is no later change */
   nextClockChange(): LocalDatetime | null;
   /** The first instant after the clocks last changed before this time, or null if there is no earlier change */
@@ -277,6 +311,12 @@ export class LocalDatetime extends Instant {
 
 /** The names of the time zones, in order */
 export function timeZones(options?: { olderNames?: boolean }): string[];
+
+/** The earliest and latest times that are possible for all of several uncertain times, or null if they do not agree.  E.g., 10:00 ± 10 minutes and
+ * 10:15 ± 10 minutes have 10:05 to 10:10 in common.  The results are exact, and are in the time zone of the first one.  With one time, they are the
+ * ends of its range. */
+export function commonRange(first: UTCDatetime, ...others: (UTCDatetime | LocalDatetime)[]): { earliest: UTCDatetime; latest: UTCDatetime } | null;
+export function commonRange(first: LocalDatetime, ...others: (UTCDatetime | LocalDatetime)[]): { earliest: LocalDatetime; latest: LocalDatetime } | null;
 
 /** The version of the C library, such as 2.2.0 */
 export const libraryVersion: string;
