@@ -49,8 +49,13 @@ def main():
         server, address = make_site.serve(folder)
         python.start()
         command = [browser, "--headless=new", "--disable-gpu", "--no-first-run", "--no-sandbox", "--user-data-dir=" + profile, "--virtual-time-budget=60000", "--dump-dom", address + "ask.html"]
-        page = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120).stdout.decode("utf-8", "replace")
-        found = re.search("<pre>(.*)</pre>", page, re.S) or sys.exit("The browser did not answer: " + page[:500])
+        for _ in range(5):  # As in check
+            page = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120).stdout.decode("utf-8", "replace")
+            found = re.search("<pre>(.*)</pre>", page, re.S)
+            if found:
+                break
+        else:
+            sys.exit("The browser did not answer: " + page[:500])
         for (name, values), answer in zip(asked, json.loads(html.unescape(found.group(1))), strict=True):
             answer.pop("ms")
             expected = python.question(name, **values)
