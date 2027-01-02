@@ -152,7 +152,7 @@ def execute(language, first, blocks, folder):
         save("code.R", "\n".join(first + blocks))
         return run([LANGUAGES["r"][1]()[0][0], "--encoding=UTF-8", "code.R"], folder)
     if language == "julia":
-        loading = [line.replace('"Julia Integration', '"' + PROJECT.as_posix() + "/Julia Integration") for line in first]
+        loading = ['pushfirst!(LOAD_PATH, "%s/julia")' % PROJECT.as_posix()] + first
         save("code.jl", "\n".join(loading + blocks))
         return run([shutil.which("julia"), "code.jl"], folder)
     if language == "csharp":

@@ -3,16 +3,12 @@
 #   julia demos/julia_demo.jl                      Show the window
 #   julia demos/julia_demo.jl --port 8123 --serve  Only answer questions, for a test or another browser
 #
-# It needs the package Nullables, as the library does, and nothing else.
+# It uses the package in the julia folder of the project, and nothing else.
 using Sockets
 
-# Load the library without its unit tests, which follow the module
-let path = joinpath(@__DIR__, "..", "Julia Integration", "UltimateDT.jl")
-    source = replace(read(path, String), "\r\n" => "\n")
-    include_string(Main, source[1:first(findfirst("# Unit Tests", source))-1], path)
-end
-using .UltimateDatetime
-using Nullables
+pushfirst!(LOAD_PATH, joinpath(@__DIR__, "..", "julia"))
+using UltimateDatetime
+import Dates
 
 # The answers --------------------------------------------------------------------------------------------------------
 # The arguments are the values from the page, as text
@@ -86,69 +82,27 @@ UTCDatetime(gy=99, y=999999999, m=12, d=31)
 const COMPARISONS = ["==" => ==, "!=" => !=, "==″" => ==″, "!=″" => !=″, "==′" => ==′, "!=′" => !=′, "==‴" => ==‴, "!=‴" => !=‴,
     "<" => <, ">" => >, "<″" => <″, ">″" => >″, "<′" => <′, ">′" => >′, "<=" => <=, ">=" => >=, "<=″" => <=″, ">=″" => >=″, "<=′" => <=′, ">=′" => >=′]
 
-struct Failed <: Exception
-    reason::String
-end
+text(x) = string(x)
 
-# The library prints the reason for an error and returns an empty Nullable.  Throw an exception with the reason instead.
-function check(f)
-    original = stdout
-    reader, writer = redirect_stdout()
-    printed = @async read(reader, String)
-    result = try
-        f()
-    finally
-        redirect_stdout(original)
-        close(writer)
-    end
-    reason = strip(replace(fetch(printed), "FAILED " => ""))
-    result isa Nullable && isnull(result) ? throw(Failed(reason)) : result
-end
-
-# Text like that in the other languages.  A date on a calendar has no time zone.
-text(x) = replace(string(x), "+/-" => "±")
-text(x::CalCoords) = replace(string(x), r" (UTC|Universal)(?= |$)" => "")
-text(x::DateCoords) = replace(string(x), " 00:00:00.000000000 000000000" => "", r" (UTC|Universal)(?= |$)" => "")
-
-# Anything that is out of range becomes a value that is never valid, instead of an error from Julia
-byte(n) = 0 <= n < 255 ? n : 255
 whole(value) = parse(Int, value)
-split_year(year) = divrem(year, 10^9)
 
 # The time from the page, and whether it happened twice
 function read_local(value)
     parts = split(value, ',')
     y, m, d, h, min, s, p, u = whole.(parts[1:8])
-    gigayear, year = split_year(y)
-    create(ba) = LocalDatetime(byte(m), byte(d), year, String(parts[9]); gy=clamp(gigayear, -128, 127), h=byte(h), min=byte(min), s=byte(s),
-        p=p, u=clamp(u, -128, 127), ba=ba)
+    create(ba) = LocalDatetime(m, d, y, parts[9]; h=h, min=min, s=s, p=p, u=u, ba=ba)
     try
-        return check(() -> create(0)), false
+        return create(0), false
     catch problem
-        problem isa Failed || rethrow()
-        # If it is valid when we say which one it is, it happened twice
-        time = try
-            check(() -> create(whole(parts[10])))
-        catch
-            throw(problem)
-        end
-        return time, true
+        problem isa RepeatedTimeError || rethrow()
+        return create(whole(parts[10])), true
     end
 end
 
-date_of(t) = check(() -> DateCoords(t.month, t.dayOfMonth, t.year; gy=t.gigayear))
-seconds_of_day(t) = ((t.hour * 60 + t.minute) * 60 + t.second) + UltimateDatetime.getNano(t) * 1e-9
 order(a, b) = Int(a > b) - Int(a < b)
-weekday(date::DateCoords) = Int(ccall((:dayOfTheWeek, UltimateDatetime.UDTPath), UInt8, (DateCoords,), date))
-uncertainty_seconds(t) = ccall((:secondsUncertainty, UltimateDatetime.UDTPath), Cdouble, (Int8, Int8, Int8), t.uncertainty, t.precision, 0)
+weekday(date) = Dates.dayofweek(date) % 7 # Sunday is 0 on the page
+# The difference in seconds, without a correction for the times when UTC was set back
 difference(b, a) = Float64(Int128(b.tai.seconds) - a.tai.seconds) + (Float64(b.tai.attoseconds) - Float64(a.tai.attoseconds)) * 1e-18
-
-# The computer's clock
-function utc_now()
-    seconds = floor(Int, time())
-    days, rest = divrem(seconds, 86400)
-    return check(() -> UTCDatetime(y=1970) + RelCalCoords(d=days, h=rest ÷ 3600, min=rest ÷ 60 % 60, s=rest % 60, p=0, u=1))
-end
 
 ping() = Dict()
 
@@ -162,134 +116,106 @@ function info()
     return Dict("language" => "Julia", "zones" => sort(names))
 end
 
+# The text of an answer, or the reason that there is none
+function attempt(f)
+    try
+        return Dict("text" => text(f()))
+    catch problem
+        problem isa DatetimeError || rethrow()
+        return Dict("error" => problem.message)
+    end
+end
+
 function tour()
     place = Module()
-    Core.eval(place, :(using Main.UltimateDatetime))
+    Core.eval(place, :(using UltimateDatetime))
     return Dict("steps" => map(TOUR) do code
-        result, failed = try
-            value = check(() -> Core.eval(place, Meta.parse(code)))
-            Base.invokelatest(text, value), false
-        catch problem
-            problem isa Failed || rethrow()
-            problem.reason, true
-        end
-        Dict("code" => code, "result" => result, "failed" => failed)
+        answer = attempt(() -> Base.invokelatest(identity, Core.eval(place, Meta.parse(code))))
+        Dict("code" => code, "result" => something(get(answer, "text", nothing), get(answer, "error", nothing)), "failed" => haskey(answer, "error"))
     end)
 end
 
 function now(; zone)
-    t = check(() -> LocalDatetime(utc_now(), zone))
+    t = Dates.now(LocalDatetime, zone; precision=:second, uncertainty=1)
     # The bits say whether the wall clock repeats this time, and whether this is the first time
     ba = t.tzFields >> 19 & 1 == 1 && t.tzFields >> 20 & 1 == 0 ? 2 : 1
-    return Dict("time" => [t.gigayear * 10^9 + t.year, t.month, t.dayOfMonth, t.hour, t.minute, t.second, 0, 1, timeZoneName(t), ba])
+    return Dict("time" => [Dates.year(t), t.month, t.dayOfMonth, t.hour, t.minute, t.second, 0, 1, timeZoneName(t), ba])
 end
 
 function zones(; a, zones)
     time, repeated = read_local(a)
-    date, cards = date_of(time), []
+    date, cards = DateCoords(time), []
     for zone in split(zones, ',', keepempty=false)
         t = try
-            check(() -> translate(time, tz=String(zone)))
+            translate(time, tz=zone)
         catch problem # There is no such zone, or it would be before the Big Bang or after the last year
-            problem isa Failed || rethrow()
+            problem isa DatetimeError || rethrow()
             continue
         end
-        utc, here = UTCDatetime(t), date_of(t)
+        here = DateCoords(t)
         push!(cards, Dict("zone" => timeZoneName(t), "hour" => t.hour, "minute" => t.minute, "second" => t.second, "date" => text(here),
-            "day" => order(here, date), "offset" => order(here, date_of(utc)) * 86400 + seconds_of_day(t) - seconds_of_day(utc), "saving" => t.sToWMinutes))
+            "day" => order(here, date), "offset" => totalSeconds(utcOffset(t)), "saving" => t.sToWMinutes))
     end
     return Dict("utc" => text(UTCDatetime(time)), "repeated" => repeated, "cards" => cards)
 end
 
 function arithmetic(; a, b, n, unit, next)
     amount, repeated = whole(n), Dict("a" => false, "b" => false)
-    attempt(f) = try
-        Dict("text" => text(check(f)))
-    catch problem
-        problem isa Failed || rethrow()
-        Dict("error" => problem.reason)
-    end
     start() = ((time, repeated["a"]) = read_local(a); time)
     finish() = ((time, repeated["b"]) = read_local(b); time)
     unit == "weeks" && ((amount, unit) = (7amount, "days"))
-    size, isneg = abs(amount), amount < 0
-    function exact()
-        unit in ("months", "years") && throw(Failed("A month or a year has no exact length"))
-        # Julia does not carry seconds to minutes, and so on
-        total = size * Dict("seconds" => 1, "minutes" => 60, "hours" => 3600, "days" => 86400)[unit]
-        days = total ÷ 86400
-        return start() + TAIRelDatetime(gd=days ÷ 10^9, d=days % 10^9, h=total ÷ 3600 % 24, m=total ÷ 60 % 60, s=total % 60, isneg=isneg)
-    end
-    function period()
-        eom = next == "1" ? NDONM : LDOM
-        if unit in ("months", "years")
-            months = size * (unit == "years" ? 12 : 1)
-            years = months ÷ 12
-            return start() + RelCalCoords(gy=years ÷ 10^9, y=years % 10^9, m=months % 12, isneg=isneg, eom=eom)
-        end
-        total = size * Dict("seconds" => 1, "minutes" => 60, "hours" => 3600, "days" => 86400)[unit]
-        total ÷ 86400 >= 2^32 - 1 && throw(Failed("Relative datetime is larger than entire UTC datetime range"))
-        return start() + RelCalCoords(d=total ÷ 86400, h=total ÷ 3600 % 24, min=total ÷ 60 % 60, s=total % 60, isneg=isneg, eom=eom)
-    end
-    return Dict("exact" => attempt(exact), "period" => attempt(period), "exactBetween" => attempt(() -> finish() - start()),
-        "periodBetween" => attempt(() -> LocalCalCoordsDT(finish()).cc - LocalCalCoordsDT(start()).cc), "repeatedA" => repeated["a"], "repeatedB" => repeated["b"])
+    length = [Symbol(unit) => amount]
+    exact = unit in ("months", "years") ? Dict("error" => "A month or a year has no exact length") : attempt(() -> start() + TAIRelDatetime(; length...))
+    period = attempt(() -> start() + RelCalCoords(; length..., endOfMonth=next == "1" ? NDONM : LDOM))
+    return Dict("exact" => exact, "period" => period, "exactBetween" => attempt(() -> finish() - start()),
+        "periodBetween" => attempt(() -> CalCoords(finish()) - CalCoords(start())), "repeatedA" => repeated["a"], "repeatedB" => repeated["b"])
 end
 
 function compare(; a, b)
     a, b = UTCDatetime(first(read_local(a))), UTCDatetime(first(read_local(b)))
-    side(t) = Dict("text" => text(t), "size" => uncertainty_seconds(t))
-    return Dict("a" => side(a), "b" => side(b), "difference" => difference(b, a), "tests" => [Bool(f(a, b)) for (_, f) in COMPARISONS],
+    side(t) = Dict("text" => text(t), "size" => uncertaintySeconds(t))
+    return Dict("a" => side(a), "b" => side(b), "difference" => difference(b, a), "tests" => [f(a, b) for (_, f) in COMPARISONS],
         "codes" => ["a $name b" for (name, _) in COMPARISONS])
 end
 
 function calendar(; year, month, day, calendar)
-    gigayear, rest = split_year(whole(year))
-    dates = []
+    dates = DateCoords[]
     for i in 1:31
         try
-            push!(dates, check(() -> DateCoords(whole(month), i, rest; cal=whole(calendar), gy=gigayear)))
+            push!(dates, DateCoords(whole(month), i, whole(year); calendar=whole(calendar)))
         catch problem
-            problem isa Failed || rethrow()
+            problem isa DatetimeError || rethrow()
         end
     end
-    isempty(dates) && throw(Failed("This month is before the Big Bang or after the last year"))
-    chosen = findfirst(date -> date.dayOfMonth == whole(day), dates)
-    date = dates[something(chosen, 1)]
-    on(other) = try
-        text(check(() -> asCalendar(date, other)))
-    catch problem
-        problem isa Failed || rethrow()
-        problem.reason
-    end
+    isempty(dates) && return Dict("error" => "This month is before the Big Bang or after the last year")
+    date = dates[something(findfirst(date -> date.dayOfMonth == whole(day), dates), 1)]
+    on(other) = first(values(attempt(() -> asCalendar(date, other))))
     return Dict("days" => [[d.dayOfMonth, weekday(d)] for d in dates], "day" => date.dayOfMonth, "text" => text(date), "weekday" => weekday(date),
-        "dayOfYear" => UltimateDatetime.dayOfYear(date), "others" => on.([0, 1, 2, 17520902, 19180131, 19230215]))
+        "dayOfYear" => Dates.dayofyear(date), "others" => on.([0, 1, 2, 17520902, 19180131, 19230215]))
 end
 
 function leaps()
     found = []
     for year in 1972:2029, (month, day) in ((6, 30), (12, 31))
         leap = try
-            check(() -> UTCDatetime(y=year, m=month, d=day, h=23, min=59, s=60))
+            UTCDatetime(y=year, m=month, d=day, h=23, min=59, s=60)
         catch problem # An ordinary day
-            problem isa Failed || rethrow()
+            problem isa DatetimeError || rethrow()
             continue
         end
         start = leap - TAIRelDatetime(s=3)
-        ticks = map(0:8) do n
-            t = start + TAIRelDatetime(s=n)
-            [text(date_of(t)), t.hour, t.minute, t.second, round(Int, difference(t, start))]
-        end
-        push!(found, Dict("date" => text(date_of(leap)), "year" => year, "month" => month, "ticks" => ticks))
+        ticks = [[text(DateCoords(t)), t.hour, t.minute, t.second, round(Int, totalSeconds(t - start))] for t in start:TAIRelDatetime(s=1):start + TAIRelDatetime(s=8)]
+        push!(found, Dict("date" => text(DateCoords(leap)), "year" => year, "month" => month, "ticks" => ticks))
     end
     return Dict("leaps" => found)
 end
 
 function timeline()
-    today = utc_now()
+    today = Dates.now(UTCDatetime; precision=:second, uncertainty=1)
     return Dict("events" => map(EVENTS) do code
         t = Core.eval(Main, Meta.parse(code))
         years = difference(t, today) / (365.2425 * 86400)
-        tai = lpad(t.tai.seconds, 1) * lpad(t.tai.attoseconds, 18, '0')
+        tai = string(t.tai.seconds) * lpad(t.tai.attoseconds, 18, '0')
         Dict("code" => code, "text" => text(t), "years" => years, "distance" => text(years < 0 ? today - t : t - today), "tai" => replace(tai, r"^0+(?=.)" => ""))
     end)
 end
@@ -330,7 +256,7 @@ function answer(name, query)
         values = Dict(Symbol(decode(first(pair))) => decode(last(pair)) for pair in split.(split(query, '&', keepempty=false), '=', limit=2))
         lock(() -> ANSWERS[name](; values...), ONE_AT_A_TIME)
     catch problem
-        problem isa Failed ? merge(Dict{String,Any}("error" => problem.reason), name == "zones" ? Dict("repeated" => false) : Dict()) : Dict("problem" => sprint(showerror, problem))
+        problem isa DatetimeError ? merge(Dict{String,Any}("error" => problem.message), name == "zones" ? Dict("repeated" => false) : Dict()) : Dict("problem" => sprint(showerror, problem))
     end
     return json(merge(Dict{String,Any}(result), Dict("ms" => (time_ns() - start) / 1e6)))
 end

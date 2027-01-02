@@ -96,12 +96,12 @@ jobs:
       - name: Install the Julia packages
         timeout-minutes: 10
         shell: bash
-        run: julia -e 'using Pkg; Pkg.add(["Nullables", "UnicodePlots"])'
+        run: julia -e 'using Pkg; Pkg.add("UnicodePlots")'
 
       - name: Run the Julia tests
         timeout-minutes: 10
         shell: bash
-        run: julia "Julia Integration/UltimateDT.jl"
+        run: julia --project=julia -e 'using Pkg; Pkg.test()'
 
       - name: Run the JuliaCon demonstration
         timeout-minutes: 10

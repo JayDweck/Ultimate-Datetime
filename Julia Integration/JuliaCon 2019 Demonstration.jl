@@ -1,5 +1,7 @@
 # JuliaCon 2019 Demonstration
-include(joinpath(@__DIR__, "UltimateDT.jl"))
+# Use the package in the julia folder of the project
+pushfirst!(LOAD_PATH, joinpath(@__DIR__, "..", "julia"))
+using UltimateDatetime
 # Create a struct to contain code fragments
 struct CodeFragment
     description::String
@@ -12,8 +14,13 @@ function demo_code(codeFragment::CodeFragment)
     end
     # The replace functions removes comment lines inserted by the system
     print(stdout, replace(string(codeFragment.expression), r"#.*#\n" => ""), "  ")
-    if eval(codeFragment.expression) != nothing
-        printstyled(stdout, eval(codeFragment.expression), color=:light_cyan)
+    try
+        result = eval(codeFragment.expression)
+        result === nothing || printstyled(stdout, result, color=:light_cyan)
+    catch problem
+        # Some of the fragments show dates and times that do not exist
+        problem isa DatetimeError || rethrow()
+        printstyled(stdout, sprint(showerror, problem), color=:light_red)
     end
     readline() # Wait for a carraige return
     nothing

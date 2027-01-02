@@ -1,6 +1,6 @@
 # Time per operation from Julia, including the call overhead.  Usage: julia benchmark.jl
-include(joinpath(length(ARGS) > 0 ? ARGS[1] : joinpath(@__DIR__, "..", "..", "Julia Integration"), "UltimateDT.jl"))
-using .UltimateDatetime
+pushfirst!(LOAD_PATH, joinpath(length(ARGS) > 0 ? ARGS[1] : joinpath(@__DIR__, "..", ".."), "julia"))
+using UltimateDatetime
 const N = 2000
 u = [UTCDatetime(y=1975+i%60, m=1+i%12, d=1+i%28, h=i%24) for i in 1:N]
 p = [UTCDatetime(y=1975+i%60, m=1+i%12, d=1+i%28, h=i%24, p=0, u=5) for i in 1:N]

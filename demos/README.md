@@ -27,7 +27,7 @@ The buttons at the top left change the language, and stay on the same page. The 
 
 ## One language
 
-These need only their own language. R also needs its package, and Julia needs `Nullables`.
+These need only their own language. R also needs its package.
 
 On Windows, double-click the batch file in the `demos` folder. Those for C and C++ build the program with Visual Studio first.
 

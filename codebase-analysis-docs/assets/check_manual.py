@@ -113,9 +113,8 @@ def run_python(lines, folder):
 
 
 JULIA = r'''
-source = replace(read(ARGS[1], String), "\r\n" => "\n")
-source = source[1:first(findfirst("# Unit Tests", source))-1] * "\nusing .UltimateDatetime\n"
-include_string(Main, source, ARGS[1])
+pushfirst!(LOAD_PATH, ARGS[1])
+using UltimateDatetime
 for line in eachline(ARGS[2])
   original = stdout
   reader, writer = redirect_stdout()
@@ -140,7 +139,7 @@ def run_julia(lines, folder):
     (folder / "run.jl").write_text(JULIA, encoding="utf-8")
     (folder / "lines.txt").write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
     julia = shutil.which("julia") or "julia"
-    return run([julia, "--startup-file=no", folder / "run.jl", ROOT / "Julia Integration" / "UltimateDT.jl", folder / "lines.txt"]).split(MARK + "\n")[:-1]
+    return run([julia, "--startup-file=no", folder / "run.jl", ROOT / "julia", folder / "lines.txt"]).split(MARK + "\n")[:-1]
 
 
 R = r'''
@@ -240,7 +239,7 @@ def public_names(language):
         names = set(re.findall(r"^\s+public (?:static |override |unsafe |const |sealed |partial |readonly )*[\w<>?\[\], ().]+? (\w+)(?: ?\(| ?=>| ?\{|$| = )", code, re.M))
         return {name for name in names if name[0].isupper()}
     if language == "Julia":
-        code = read("Julia Integration", "UltimateDT.jl")
+        code = read("julia", "src", "UltimateDatetime.jl")
         return {name for line in re.findall(r"^export (.*)$", code, re.M) for name in re.split(r",\s*", line) if re.match(r"\w", name)}
     if language == "Python":
         find_python_package()

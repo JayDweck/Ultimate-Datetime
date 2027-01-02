@@ -40,9 +40,8 @@ PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup><ProjectReference Include="../csharp/UltimateDatetime/UltimateDatetime.csproj" /></ItemGroup>
 </Project>
 """
-JULIA = """source = replace(read("Julia Integration/UltimateDT.jl", String), "\\r\\n" => "\\n")
-include_string(Main, source[1:first(findfirst("# Unit Tests", source))-1], abspath("Julia Integration/UltimateDT.jl"))
-using .UltimateDatetime
+JULIA = """pushfirst!(LOAD_PATH, abspath("julia"))
+using UltimateDatetime
 println(replace(string(translate(LocalDatetime(7, 23, 2019, "America/New_York"; h=10, p=1, u=1), tz="Asia/Kathmandu")), "\\u00b1" => "+/-"))
 """
 WINDOWS = sys.platform == "win32"

@@ -71,7 +71,7 @@ def new_folder(name):
 
 def libraries(platform):
     folder = new_folder("Ultimate-Datetime-%s-libraries-%s" % (VERSION, platform))
-    copy(folder, HEADERS + built() + tracked("LICENSE.md", "MANUAL.md", "cpp/ultimate_datetime.hpp", "cpp/README.md", "csharp/UltimateDatetime", "Julia Integration/UltimateDT.jl"))
+    copy(folder, HEADERS + built() + tracked("LICENSE.md", "MANUAL.md", "cpp/ultimate_datetime.hpp", "cpp/README.md", "csharp/UltimateDatetime", "julia"))
     write(folder / "READ ME FIRST.txt", """Ultimate Datetime %s: libraries for %s
 
 These are the built C libraries, and the files that C, C++, C# and Julia programs need to use them.  Nothing needs to be
@@ -98,7 +98,7 @@ def demonstrations():
     source = (".c", ".cpp", ".h", ".cs", ".csproj")
     demos = [name for name in tracked("demos") if not name.endswith(source) and name not in ("demos/build.bat", "demos/CMakeLists.txt", "demos/test_demos.py", "demos/test_code.py")]
     copy(folder, demos + built("x64/Release/%s.dll") + built("build/demos/Release/%s.dll") + ["build/demos/Release/c_demo.exe", "build/demos/Release/cpp_demo.exe"] +
-         tracked("LICENSE.md", "MANUAL.md", "Julia Integration/UltimateDT.jl", "python/ultimate_datetime", "csharp/README.md", "csharp/Demo/picture.png"))
+         tracked("LICENSE.md", "MANUAL.md", "julia", "python/ultimate_datetime", "csharp/README.md", "csharp/Demo/picture.png"))
     # dotnet publish made these, with .NET included
     for name, target in (("csharp", "demos/csharp"), ("wpf", "demos/wpf")):
         shutil.copytree(str(PROJECT / "build" / "publish" / name), str(folder / target), ignore=shutil.ignore_patterns("*.pdb", "*.xml"))
@@ -115,7 +115,7 @@ Without Python, double-click one of these in the demos folder:
     cpp_demo.bat         C++, which needs nothing else
     csharp_demo.bat      C#, which needs nothing else
     python_demo.bat      Python 3.9 or later
-    julia_demo.bat       Julia 1.10 or later, with the package Nullables
+    julia_demo.bat       Julia 1.10 or later
     r_demo.bat           R 4.2 or later, with the Ultimate Datetime package for R, which is a separate download
 
 There is another C# program, with similar pages, in demos\\wpf\\UltimateDatetimeDemo.exe.
