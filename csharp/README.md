@@ -1,6 +1,6 @@
 # Ultimate Datetime for C#
 
-`UltimateDatetime` works with .NET 5 or later, .NET Core 2.0 or later, and .NET Framework 4.6.1 or later, in 64-bit programs. Build the C libraries first, then add a reference to `UltimateDatetime/UltimateDatetime.csproj`.
+`UltimateDatetime` works with .NET 5 or later, .NET Core 2.0 or later, and .NET Framework 4.6.1 or later, in 64-bit programs. Install it with `dotnet add package UltimateDatetime`. To use this folder instead, build the C libraries first, then add a reference to `UltimateDatetime/UltimateDatetime.csproj`.
 
 ```csharp
 using UltimateDatetime;

@@ -93,7 +93,8 @@
   \code{can_equal}, \code{cannot_equal}, \code{is_equal_midpoint}, \code{can_be_less}, \code{can_be_greater} and so on.
 }
 \examples{
-meet <- local_datetime(2019, 7, 23, 10, zone = "America/New_York", precision = "minute", uncertainty = 1)
+meet <- local_datetime(2019, 7, 23, 10, zone = "America/New_York",
+                       precision = "minute", uncertainty = 1)
 to_zone(meet, "Asia/Kathmandu")
 meet + rel_cal_coords(months = 1:3)
 utc_datetime(2017, 1, 1) - utc_datetime(2016, 12, 31)
