@@ -2530,7 +2530,7 @@ const char * asStringDatetime(int8_t inGigayear, int32_t inYear, uint8_t inMonth
 		}
 		// Change basis back to negative years
 		year = 1 - BCEyear;
-		if (BCEgigayear != 0) gigayear = -BCEgigayear;
+		gigayear = -BCEgigayear; // Also when it was rounded to 0
 		// Borrow, if necessary
 		if (year == 1 && gigayear != 0)
 		{
@@ -4919,7 +4919,7 @@ CalCoords adjustCalCoords(CalCoords cc, int8_t precision)
 		}
 		// Change basis back to negative years
 		year = 1 - BCEyear;
-		if (BCEgigayear != 0) gigayear = -BCEgigayear;
+		gigayear = -BCEgigayear; // Also when it was rounded to 0
 		// Borrow, if necessary
 		if (year == 1 && gigayear != 0)
 		{
@@ -7316,6 +7316,12 @@ char * reportUTCConstructionError(uint16_t init, char buffer[], int lenBuffer, i
 			//	Write FAILED OR	PASSED, depending on whether the test was designed to pass or fail
 		offset += (failTest ? sprintf_s(buffer, lenBuffer, "PASSED ") :
 			sprintf_s(buffer, lenBuffer, "FAILED "));
+		if (init == UnreadableText)
+		{
+			// Both of these errors cannot happen together, so this is a different one
+			sprintf_s(buffer + offset, lenBuffer - offset, "The text is not a date and time");
+			return buffer;
+		}
 		if (init & NegativeTime)
 		{
 			if (numError > 0) offset += sprintf_s(buffer + offset, lenBuffer - offset, " / ");
@@ -11294,4 +11300,720 @@ const char * asStringRelCalCoords(RelCalCoords rcc, char stringRCC[])
 	if (rcc.endOfMonth == NDONM) sprintf_s(stringRCC + n, len - n, " NDONM");
 	else if (rcc.endOfMonth == EOMError) sprintf_s(stringRCC + n, len - n, " EOMError");
 	return stringRCC;
+}
+
+//******** Versions
+
+const char * getLibraryVersion(void)
+{
+	// The version of the library, e.g., 2.2.0
+	return UltimateDatetimeVersion;
+}
+
+DateCoords getLastLeapSecond(void)
+{
+	// The UTC date of the last leap second that the library knows.  Call adjustUTCDatetime or adjustLocalDatetime for times after
+	//	the last leap second that were saved when this date was earlier.
+	const int * last = UTCLeapDates[numLeapSeconds - 1];
+	return createDateCoords(0, last[0], (uint8_t)last[1], (uint8_t)last[2], 0);
+}
+
+//******** Read text
+
+#define attosPerSecond 1000000000000000000LL
+
+static int isDigit(char c) { return c >= '0' && c <= '9'; }
+static int isLetter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+static char lowerCase(char c) { return (char)(c >= 'A' && c <= 'Z' ? c + 'a' - 'A' : c); }
+
+static const char * skipBlanks(const char * p)
+{
+	while (*p == ' ' || (*p >= '\t' && *p <= '\r')) p++;
+	return p;
+}
+
+static int readWord(const char ** p, const char * word)
+{
+	// Move past a word, if it is next.  Upper and lower case are the same.
+	const char * q = *p;
+	for (; *word != '\0'; word++, q++) if (lowerCase(*q) != lowerCase(*word)) return 0;
+	if (isLetter(*q) || isDigit(*q) || *q == '/' || *q == '_') return 0;
+	*p = q;
+	return 1;
+}
+
+static int readDigits(const char ** p, int maxDigits, int64_t * value)
+{
+	// Return the number of digits, or 0 if there are none or too many
+	int digits = 0;
+	*value = 0;
+	for (; isDigit(**p); (*p)++)
+	{
+		if (++digits > maxDigits) return 0;
+		*value = *value * 10 + (**p - '0');
+	}
+	return digits;
+}
+
+static int readYear(const char ** p, int64_t * year, int * hasCommas)
+{
+	// As readDigits, with or without commas, as in 13,826,151,189.  The commas must be in the right places.
+	const char * q = *p;
+	int digits = readDigits(&q, 11, year), part;
+	int64_t n;
+	*hasCommas = 0;
+	if (digits == 0) return 0;
+	while (*q == ',' && isDigit(q[1]))
+	{
+		const char * start = ++q;
+		part = readDigits(&q, 3, &n);
+		if (part != 3 || q - start != 3 || (!*hasCommas && digits > 3) || digits > 8) return 0;
+		*hasCommas = 1;
+		*year = *year * 1000 + n;
+		digits += 3;
+	}
+	*p = q;
+	return digits;
+}
+
+static int readMonth(const char ** p)
+{
+	// The English name of a month, or its first 3 letters.  Return 0 if there is none.
+	static const char * names[] = { "January", "February", "March", "April", "May", "June", "July", "August", "September",
+		"October", "November", "December" };
+	int i, n;
+	for (i = 0; i < 12; i++)
+	{
+		for (n = 0; isLetter((*p)[n]) && lowerCase((*p)[n]) == lowerCase(names[i][n]); n++);
+		if (isLetter((*p)[n]) || (n != 3 && names[i][n] != '\0') || n < 3) continue;
+		*p += n;
+		return i + 1;
+	}
+	return 0;
+}
+
+static int readFraction(const char ** p, int64_t * attos)
+{
+	// The digits after a decimal point.  Return how many there are, or 0 if they are invalid.  The library writes a space after the
+	//	9th.  More than 18 are only allowed if the rest are 0, since nothing is rounded.
+	int digits = 0;
+	*attos = 0;
+	for (;; (*p)++)
+	{
+		if (digits == 9 && **p == ' ' && isDigit((*p)[1])) (*p)++;
+		if (!isDigit(**p)) break;
+		if (digits < 18)
+		{
+			*attos = *attos * 10 + (**p - '0');
+			digits++;
+		}
+		else if (**p != '0') return 0;
+	}
+	if (digits > 0) for (int i = digits; i < 18; i++) *attos *= 10;
+	return digits;
+}
+
+static int readDate(const char ** text, DatetimeText * t, int64_t * year, int * isCompact)
+{
+	// Read a date, month or year.  *year is as it was written.  It is negative only in ISO 8601, where year 0 is 1 BCE.
+	//	2019-07-23, 20190723, 23-Jul-2019, 23 July 2019, 07/23/2019 and 23.07.2019, and without a day, 2019-07, Jul-2019 and 2019
+	const char * p = *text;
+	int64_t n, n2;
+	int digits, hasCommas, sign = 0;
+
+	*isCompact = 0;
+	t->month = t->dayOfMonth = 1;
+	t->datePrecision = 5;
+	if (isLetter(*p))
+	{
+		// Jul-2019
+		t->month = (uint8_t)readMonth(&p);
+		if (t->month == 0 || (*p != '-' && *p != ' ')) return 0;
+		p++;
+		if (readYear(&p, year, &hasCommas) == 0) return 0;
+		t->datePrecision = 4;
+		*text = p;
+		return 1;
+	}
+	if ((*p == '-' || *p == '+') && isDigit(p[1])) sign = (*p++ == '-' ? -1 : 1);
+	digits = readYear(&p, year, &hasCommas);
+	if (digits == 0) return 0;
+	if (sign == 0 && !hasCommas && digits <= 2 && (*p == '/' || (*p == '.' && isDigit(p[1]))))
+	{
+		// Slashes are the US convention, with the month first, and dots are the UK convention, with the day first.
+		//	The year must have 4 digits, since 19 could be 1919 or 2019.
+		char separator = *p++;
+		n = *year;
+		if (readDigits(&p, 2, &n2) == 0 || *p++ != separator || readDigits(&p, 4, year) != 4) return 0;
+		t->month = (uint8_t)(separator == '/' ? n : n2);
+		t->dayOfMonth = (uint8_t)(separator == '/' ? n2 : n);
+		t->datePrecision = 3;
+	}
+	else if (!hasCommas && digits >= 4 && *p == '-' && isDigit(p[1]))
+	{
+		// ISO 8601
+		p++;
+		if (readDigits(&p, 2, &n) == 0) return 0;
+		t->month = (uint8_t)n;
+		t->datePrecision = 4;
+		if (*p == '-' && isDigit(p[1]))
+		{
+			p++;
+			if (readDigits(&p, 2, &n) == 0) return 0;
+			t->dayOfMonth = (uint8_t)n;
+			t->datePrecision = 3;
+		}
+	}
+	else if (sign == 0 && !hasCommas && digits <= 2 && (*p == '-' || *p == ' ') && isLetter(p[1]))
+	{
+		const char * q = p + 1;
+		int month = readMonth(&q);
+		if (month != 0)
+		{
+			// 23-Jul-2019
+			if (*q != '-' && *q != ' ') return 0;
+			q++;
+			t->dayOfMonth = (uint8_t)*year;
+			t->month = (uint8_t)month;
+			t->datePrecision = 3;
+			if (readYear(&q, year, &hasCommas) == 0) return 0;
+			p = q;
+		}
+		// Otherwise it is a year, such as 44 BCE
+	}
+	else if (sign == 0 && !hasCommas && digits == 8)
+	{
+		// 20190723.  A year this large needs commas or a sign.
+		t->dayOfMonth = (uint8_t)(*year % 100);
+		t->month = (uint8_t)(*year / 100 % 100);
+		*year /= 10000;
+		t->datePrecision = 3;
+		*isCompact = 1;
+	}
+	else if (sign == 0 && !hasCommas && digits > 4) return 0;
+	if (sign < 0) *year = -*year;
+	t->isISOYear = (sign != 0 || digits == 4);
+	*text = p;
+	return !isDigit(*p);
+}
+
+static int readTime(const char ** text, DatetimeText * t, int isCompact)
+{
+	// 10h, 10:00, 10:00:00 or 10:00:00.25, and after a date such as 20190723 also 1000, 100000 or 100000.25
+	const char * p = *text, * start = p;
+	int64_t n;
+	int digits = readDigits(&p, 6, &n);
+
+	t->second = 0;
+	t->minute = 0;
+	if (isCompact && (digits == 4 || digits == 6))
+	{
+		t->datePrecision = (digits == 4 ? 1 : 0);
+		if (digits == 6)
+		{
+			t->second = (uint8_t)(n % 100);
+			n /= 100;
+		}
+		t->hour = (uint8_t)(n / 100);
+		t->minute = (uint8_t)(n % 100);
+	}
+	else
+	{
+		if (digits == 0 || digits > 2) return 0;
+		t->hour = (uint8_t)n;
+		t->datePrecision = 2;
+		if (*p == 'h' && !isLetter(p[1]) && !isDigit(p[1]))
+		{
+			*text = p + 1;
+			return 1;
+		}
+		if (*p++ != ':' || readDigits(&p, 2, &n) != 2) return 0;
+		t->minute = (uint8_t)n;
+		t->datePrecision = 1;
+		if (*p == ':')
+		{
+			p++;
+			if (readDigits(&p, 2, &n) != 2) return 0;
+			t->second = (uint8_t)n;
+			t->datePrecision = 0;
+		}
+	}
+	if (t->datePrecision == 0 && (*p == '.' || *p == ','))
+	{
+		int64_t attos;
+		p++;
+		digits = readFraction(&p, &attos);
+		if (digits == 0) return 0;
+		t->nanosecond = (uint32_t)(attos / 1000000000);
+		t->attosecond = (uint32_t)(attos % 1000000000);
+		t->datePrecision = (int8_t)-digits;
+	}
+	*text = p;
+	return p != start;
+}
+
+static int readOffset(const char ** text, DatetimeText * t)
+{
+	// +hh[:mm[:ss[.hundredths]]], also without the colons
+	const char * p = *text;
+	int sign = (*p++ == '-' ? -1 : 1), part;
+	int32_t parts[3] = { 0 };
+	int64_t attos = 0;
+	for (part = 0; part < 3; part++)
+	{
+		if (part > 0 && *p == ':') p++;
+		else if (part > 0 && !isDigit(*p)) break;
+		if (!isDigit(p[0]) || !isDigit(p[1])) return 0;
+		parts[part] = (p[0] - '0') * 10 + (p[1] - '0');
+		p += 2;
+	}
+	if (part == 3 && *p == '.')
+	{
+		p++;
+		if (readFraction(&p, &attos) == 0 || attos % (attosPerSecond / 100) != 0) return 0;
+	}
+	if (isDigit(*p) || parts[0] > 15 || parts[1] > 59 || parts[2] > 59) return 0;
+	t->hasOffset = 1;
+	t->offset = sign * (((parts[0] * 60 + parts[1]) * 60 + parts[2]) * 100 + (int32_t)(attos / (attosPerSecond / 100)));
+	*text = p;
+	return 1;
+}
+
+static int readUnits(const char ** text, int * count, int * precision)
+{
+	// A number of units, such as 5 minutes, 0.25 seconds or 2 kiloyears.  Without a number, as in "to the minute", it is 1.
+	//	A number must have one digit that is not 0, unless it is a whole number of units that has 2, such as 30 minutes.
+	//	The precision can be -19, as in 0.5 attoseconds.
+	static const struct { const char * name; int precision; int power; } units[] = {
+		{ "s", 0, 0 }, { "second", 0, 0 }, { "ms", 0, -3 }, { "millisecond", 0, -3 }, { "us", 0, -6 }, { "microsecond", 0, -6 },
+		{ "ns", 0, -9 }, { "nanosecond", 0, -9 }, { "picosecond", 0, -12 }, { "femtosecond", 0, -15 }, { "attosecond", 0, -18 },
+		{ "minute", 1, 0 }, { "hour", 2, 0 }, { "day", 3, 0 }, { "month", 4, 0 }, { "year", 5, 0 }, { "kiloyear", 5, 3 },
+		{ "megayear", 5, 6 }, { "gigayear", 5, 9 } };
+	const char * p = *text;
+	int digits = 0, zeros = 0, power = 0, point = 0, any = 0, i, hasPowers;
+	const int numUnits = (int)(sizeof(units) / sizeof(units[0]));
+	char name[16];
+
+	for (; isDigit(*p) || (*p == '.' && !point); p++)
+	{
+		if (*p == '.')
+		{
+			point = 1;
+			continue;
+		}
+		any = 1;
+		if (point) power--;
+		if (*p == '0')
+		{
+			// Zeros at the end are a power of 10
+			if (digits != 0) zeros++;
+		}
+		else
+		{
+			for (; zeros > 0 && digits < 1000; zeros--) digits *= 10;
+			digits = digits * 10 + (*p - '0');
+			if (digits > 127) return 0;
+		}
+		if (zeros > 40 || power < -40) return 0;
+	}
+	if (!any)
+	{
+		if (point) return 0;
+		digits = 1;
+	}
+	if (digits == 0) return 0;
+	power += zeros;
+	p = skipBlanks(p);
+	for (i = 0; i < 15 && isLetter(p[i]); i++) name[i] = lowerCase(p[i]);
+	p += i;
+	if (i > 3 && name[i - 1] == 's') i--; // Plural
+	name[i] = '\0';
+	for (i = 0; i < numUnits && strcmp(name, units[i].name) != 0; i++);
+	if (i == numUnits || isLetter(*p) || isDigit(*p)) return 0;
+	power += units[i].power;
+	*precision = units[i].precision;
+	hasPowers = (*precision == 0 || *precision == 5);
+	// Whole numbers of units that do not have powers of 10, such as 30 minutes
+	while (power > 0 && *precision != 5 && digits < 1000)
+	{
+		digits *= 10;
+		power--;
+	}
+	if (power != 0)
+	{
+		if (digits > 9 || !hasPowers || (*precision == 0 && power > 0) || (*precision == 5 && power < 0)) return 0;
+		*precision += power;
+	}
+	*count = digits;
+	*text = p;
+	return digits <= 127 && *precision >= maxPrecision - 1 && *precision <= minUTCPrecision;
+}
+
+static int readToThe(const char ** text, int * precision)
+{
+	// "to the day", or "to the 0.01 seconds"
+	const char * p = *text;
+	int count;
+	if (!readWord(&p, "to")) return 0;
+	p = skipBlanks(p);
+	if (!readWord(&p, "the")) return 0;
+	p = skipBlanks(p);
+	if (!readUnits(&p, &count, precision) || count != 1) return 0;
+	*text = p;
+	return 1;
+}
+
+static int readUncertainty(const char ** text, DatetimeText * t)
+{
+	// What is after +/-: "exact", a number of units, or a number of units "to the" next larger unit.
+	//
+	// The precision is not in the text that the library writes, but it can be found from the digits of the time.  E.g., 10:32
+	//	+/- 30 seconds has a precision of minutes, but 10:32:00 +/- 30 seconds has a precision of seconds.
+	int count, unit, larger;
+	const char * p;
+	if (readWord(text, "exact"))
+	{
+		t->precision = 99;
+		t->uncertainty = 0;
+		return 1;
+	}
+	if (!readUnits(text, &count, &unit)) return 0;
+	p = skipBlanks(*text);
+	if (readToThe(&p, &larger))
+	{
+		if (larger != unit + 1) return 0;
+		*text = p;
+		t->precision = (int8_t)larger;
+		t->uncertainty = (int8_t)-count;
+		return isValidUncertainty(t->uncertainty, t->precision, 0);
+	}
+	if (unit == t->datePrecision - 1 && isValidUncertainty((int8_t)-count, t->datePrecision, 0))
+	{
+		t->precision = t->datePrecision;
+		t->uncertainty = (int8_t)-count;
+		return 1;
+	}
+	t->precision = (int8_t)unit;
+	t->uncertainty = (int8_t)count;
+	return unit >= maxPrecision && isValidUncertainty(t->uncertainty, t->precision, 0);
+}
+
+static int readOptions(const char ** text, DatetimeText * t)
+{
+	// What the PostgreSQL extension writes at the end: (keep instant), (standard), (universal), (Swedish), (Julian) or
+	//	(Julian to 1752-09-02), or several with commas
+	const char * p = *text;
+	do
+	{
+		p = skipBlanks(p + 1);
+		if (readWord(&p, "keep"))
+		{
+			p = skipBlanks(p);
+			if (!readWord(&p, "instant")) return 0;
+			t->keepInstant = 1;
+		}
+		else if (readWord(&p, "standard")) t->frame = 1;
+		else if (readWord(&p, "universal")) t->frame = 0;
+		else if (readWord(&p, "Swedish")) t->calendar = 2;
+		else if (readWord(&p, "Julian"))
+		{
+			t->calendar = 1;
+			p = skipBlanks(p);
+			if (readWord(&p, "to"))
+			{
+				int64_t year, month, day;
+				p = skipBlanks(p);
+				if (readDigits(&p, 4, &year) != 4 || *p++ != '-' || readDigits(&p, 2, &month) != 2 || *p++ != '-' ||
+					readDigits(&p, 2, &day) != 2) return 0;
+				t->calendar = (uint32_t)((year * 100 + month) * 100 + day);
+				if (t->calendar <= 2 || !isValidCalendar(t->calendar)) return 0;
+			}
+		}
+		else return 0;
+		p = skipBlanks(p);
+	} while (*p == ',');
+	if (*p != ')') return 0;
+	*text = p + 1;
+	return 1;
+}
+
+static int setYear(DatetimeText * t, int64_t year, int era)
+{
+	// era is -1 for BCE, 1 for CE and 0 if neither was given
+	if (era != 0 && year < 0) return 0;
+	if (year == 0 && !t->isISOYear)
+	{
+		// The library writes a year close to 1, to the nearest 10 years or more, as 0 or as 0 BCE
+		if (t->precision == 5 && t->uncertainty >= 5)
+		{
+			// 0 +/- 5 years is to the nearest 10 years
+			t->precision = 6;
+			t->uncertainty = (int8_t)-t->uncertainty;
+		}
+		if (t->precision < 6 || t->precision == 99) return 0;
+		year = (era < 0 ? 1 : 0);
+	}
+	else if (era != 0 && year == 0) return 0;
+	else if (era < 0) year = 1 - year;
+	if (year > 99999999999LL || year < -99999999999LL) return 0;
+	t->gigayear = (int8_t)(year / e9);
+	t->year = (int32_t)(year % e9);
+	return 1;
+}
+
+static void setFirstDate(DatetimeText * t)
+{
+	// For a month or a year, find the first day that exists.  A change of calendar can skip the first of the month, and time
+	//	began on 25 December.
+	int isCreation;
+	if (t->datePrecision < 3) return;
+	isCreation = (t->gigayear == -13 && t->year == bbYear);
+	if (isCreation && t->datePrecision == 5) t->month = 12;
+	if (t->datePrecision > 3)
+	{
+		if (isCreation && t->month == 12) t->dayOfMonth = 25;
+		while (t->dayOfMonth < 31 &&
+			createDateCoords(t->gigayear, t->year, t->month, t->dayOfMonth, t->calendar).dateInit == InvalidDayOfMonth) t->dayOfMonth++;
+	}
+	if (isCreation && t->month == 12 && t->dayOfMonth == 25 && (t->hasOffset || t->timezone[0] == '\0')) t->hour = 12;
+}
+
+uint16_t parseDatetimeText(const char text[], DatetimeText * result)
+{
+	// Find the parts of a date and time in text.  Return 0, or UnreadableText.
+	//	This does not check that the date and time exist.  readUTCDatetime and readLocalDatetime do that.
+	const char * p;
+	DatetimeText t = { 0 };
+	int64_t year;
+	int isCompact, era = 0, hasUncertainty = 0, hasCalendar = 0, hasFrame = 0, unit;
+
+	memset(result, 0, sizeof(*result));
+	if (text == NULL) return UnreadableText;
+	t.frame = 2;
+	t.precision = 99;
+	p = skipBlanks(text);
+	if (!readDate(&p, &t, &year, &isCompact)) return UnreadableText;
+	// The library writes BCE before the time
+	{
+		const char * q = skipBlanks(p);
+		if (readWord(&q, "BCE") || readWord(&q, "BC")) era = -1;
+		else if (readWord(&q, "CE") || readWord(&q, "AD")) era = 1;
+		if (era != 0) p = q;
+	}
+	if (t.datePrecision == 3)
+	{
+		const char * q = ((*p == 'T' || *p == 't') && isDigit(p[1]) ? p + 1 : skipBlanks(p));
+		if (isDigit(*q))
+		{
+			if (q == p || !readTime(&q, &t, isCompact)) return UnreadableText;
+			p = q;
+		}
+	}
+	// The rest can be in any order, as the library and the PostgreSQL extension use different ones
+	for (p = skipBlanks(p); *p != '\0'; p = skipBlanks(p))
+	{
+		if (strncmp(p, "+/-", 3) == 0 || strncmp(p, "\xC2\xB1", 2) == 0) // Or the plus-minus sign in UTF-8
+		{
+			p = skipBlanks(p + (*p == '+' ? 3 : 2));
+			if (hasUncertainty++ || !readUncertainty(&p, &t)) return UnreadableText;
+		}
+		else if ((*p == '+' || *p == '-') && t.datePrecision < 3)
+		{
+			if (t.hasOffset || !readOffset(&p, &t)) return UnreadableText;
+		}
+		else if (strncmp(p, "(-)", 3) == 0 || strncmp(p, "(+)", 3) == 0)
+		{
+			if (t.bOrA != 0) return UnreadableText;
+			t.bOrA = (p[1] == '-' ? 1 : 2);
+			p += 3;
+		}
+		else if (*p == '(')
+		{
+			if (!readOptions(&p, &t)) return UnreadableText;
+		}
+		else if (readToThe(&p, &unit))
+		{
+			// The whole unit, which begins at the time that was given
+			if (hasUncertainty++ || unit < maxPrecision || !isWholeUnit((int8_t)unit, 0)) return UnreadableText;
+			t.precision = (int8_t)unit;
+			t.uncertainty = 0;
+		}
+		else if (readWord(&p, "UTC") || readWord(&p, "Z"))
+		{
+			if (t.hasOffset) return UnreadableText;
+			t.hasOffset = t.isUTC = 1;
+		}
+		else if (readWord(&p, "BCE") || readWord(&p, "BC"))
+		{
+			if (era != 0) return UnreadableText;
+			era = -1;
+		}
+		else if (readWord(&p, "CE") || readWord(&p, "AD"))
+		{
+			if (era != 0) return UnreadableText;
+			era = 1;
+		}
+		else if (readWord(&p, "Julian") || readWord(&p, "Swedish"))
+		{
+			if (hasCalendar++) return UnreadableText;
+			t.calendar = (lowerCase(p[-1]) == 'n' ? 1 : 2);
+		}
+		else if (readWord(&p, "Standard") || readWord(&p, "Universal"))
+		{
+			if (hasFrame++) return UnreadableText;
+			t.frame = (lowerCase(p[-1]) == 'd' ? 1 : 0);
+		}
+		else if (isLetter(*p) && t.timezone[0] == '\0')
+		{
+			int n = 0;
+			for (; *p != '\0' && *p != ' ' && !(*p >= '\t' && *p <= '\r'); p++)
+			{
+				if (n >= (int)sizeof(t.timezone) - 1) return UnreadableText;
+				t.timezone[n++] = *p;
+			}
+		}
+		else return UnreadableText;
+	}
+	if (t.frame == 0 && t.timezone[0] == '\0' && !t.hasOffset) t.hasOffset = t.isUTC = 1;
+	// Without an uncertainty, the digits that were given are the precision: 23 July is the whole day, and 10:32 the whole minute.
+	//	With all 18 decimal places, it is exact.
+	t.hasUncertainty = (uint8_t)hasUncertainty;
+	if (!hasUncertainty && t.datePrecision > maxPrecision) t.precision = t.datePrecision;
+	if (!setYear(&t, year, era)) return UnreadableText;
+	setFirstDate(&t);
+	*result = t;
+	return 0;
+}
+
+static uint16_t moveDate(DatetimeText * t, int days)
+{
+	// Move the date by 1 or -1 days that exist on its calendar
+	DateCoords d;
+	int i;
+	for (i = 0; i < 62; i++)
+	{
+		t->dayOfMonth = (uint8_t)(t->dayOfMonth + days);
+		if (t->dayOfMonth == 0 || t->dayOfMonth > 31)
+		{
+			int64_t year = (int64_t)t->gigayear * e9 + t->year;
+			t->dayOfMonth = (days > 0 ? 1 : 31);
+			t->month = (uint8_t)(t->month + days);
+			if (t->month == 0 || t->month > 12)
+			{
+				t->month = (days > 0 ? 1 : 12);
+				year += days;
+				t->gigayear = (int8_t)(year / e9);
+				t->year = (int32_t)(year % e9);
+			}
+		}
+		d = createDateCoords(t->gigayear, t->year, t->month, t->dayOfMonth, t->calendar);
+		if (d.dateInit != InvalidDayOfMonth) return d.dateInit;
+	}
+	return InvalidDayOfMonth;
+}
+
+UTCDatetime createUTCDatetimeFromText(DatetimeText t, uint8_t futureAdjust)
+{
+	// Create a UTCDatetime from the parts of a date and time, which are in UTC or have an offset.  The time zone is not used.
+	//	The time is not cut to the precision, which would change what was written, e.g., 10:32 +/- 1 hour.
+	UTCDatetime utc = { 0 };
+	uint16_t init;
+	if (t.keepInstant) futureAdjust = 2;
+	init = createDateCoords(t.gigayear, t.year, t.month, t.dayOfMonth, t.calendar).dateInit;
+	init |= createTimeCoords(t.hour, t.minute, t.second, t.nanosecond, t.attosecond).timeInit;
+	if (init == 0 && t.offset != 0)
+	{
+		int32_t second = t.second, minutes = t.hour * 60 + t.minute, days;
+		int64_t attos = (int64_t)t.nanosecond * e9 + t.attosecond;
+		if (t.offset % 6000 == 0) minutes -= t.offset / 6000; // A leap second can only have a whole number of minutes
+		else if (second == 60) init = NotALeapSecond;
+		else
+		{
+			int32_t hundredths = second * 100 - t.offset + (int32_t)(attos / (attosPerSecond / 100)), carry;
+			carry = (hundredths >= 0 ? hundredths / 6000 : -((5999 - hundredths) / 6000));
+			hundredths -= carry * 6000;
+			minutes += carry;
+			second = hundredths / 100;
+			attos = attos % (attosPerSecond / 100) + hundredths % 100 * (attosPerSecond / 100);
+		}
+		days = (minutes < 0 ? -1 : minutes >= 1440 ? 1 : 0);
+		minutes -= days * 1440;
+		t.hour = (uint8_t)(minutes / 60);
+		t.minute = (uint8_t)(minutes % 60);
+		t.second = (uint8_t)second;
+		t.nanosecond = (uint32_t)(attos / e9);
+		t.attosecond = (uint32_t)(attos % e9);
+		if (init == 0 && days != 0) init = moveDate(&t, days);
+	}
+	if (init != 0)
+	{
+		utc.taiInit = init;
+		return utc;
+	}
+	utc = createUTCDatetime(t.gigayear, t.year, t.month, t.dayOfMonth, t.hour, t.minute, t.second, t.nanosecond, t.attosecond,
+		99, 0, t.calendar, futureAdjust);
+	if (utc.taiInit != 0) return utc;
+	utc.precision = t.precision;
+	utc.uncertainty = t.uncertainty;
+	return utc;
+}
+
+UTCDatetime readUTCDatetime(const char text[], uint8_t futureAdjust)
+{
+	// Read a UTC time from text.  This reads what asStringUTCDatetime and asISOUTCDatetime write, and other forms: see
+	//	the header.  A time without UTC or an offset is in UTC.  The name of a time zone is an error, for which there is
+	//	readLocalDatetime.
+	UTCDatetime utc = { 0 };
+	DatetimeText t;
+	utc.taiInit = parseDatetimeText(text, &t);
+	if (utc.taiInit == 0 && t.timezone[0] != '\0') utc.taiInit = InvalidTimeZone;
+	if (utc.taiInit == 0 && (t.frame == 1 || t.bOrA != 0)) utc.taiInit = InvalidTimeFrame;
+	return (utc.taiInit != 0 ? utc : createUTCDatetimeFromText(t, futureAdjust));
+}
+
+//******** ISO 8601
+
+const char * asISODatetime(int8_t gigayear, int32_t year, uint8_t month, uint8_t dayOfMonth, uint8_t hour, uint8_t minute,
+	uint8_t second, uint32_t nanosecond, uint32_t attosecond, int8_t precision, int32_t offset, int isUTC, char stringDT[])
+{
+	// Format a date and time as ISO 8601, for asISOUTCDatetime and asISOLocalDatetime
+	//	offset is local time minus UTC in hundredths of a second
+	int64_t fullYear = (int64_t)gigayear * e9 + year, attos = (int64_t)nanosecond * e9 + attosecond;
+	int isMidnight = (hour == 0 && minute == 0 && second == 0 && attos == 0), digits = 0, n;
+	const int size = 130;
+
+	n = sprintf_s(stringDT, size, (fullYear < 0 || fullYear > 9999 ? "%+05lld" : "%04lld"), (long long)fullYear);
+	// Leave out the parts that the precision does not include, unless they have a value
+	if (precision != 99 && precision >= 5 && month == 1 && dayOfMonth == 1 && isMidnight) return stringDT;
+	n += sprintf_s(stringDT + n, size - n, "-%02d", month);
+	if (precision != 99 && precision >= 4 && dayOfMonth == 1 && isMidnight) return stringDT;
+	n += sprintf_s(stringDT + n, size - n, "-%02d", dayOfMonth);
+	if (precision != 99 && precision >= 3 && isMidnight) return stringDT;
+	n += sprintf_s(stringDT + n, size - n, "T%02d:%02d", hour, minute);
+	if (precision == 99 || precision <= 0 || second != 0 || attos != 0) n += sprintf_s(stringDT + n, size - n, ":%02d", second);
+	if (attos != 0 || precision < 0)
+	{
+		int64_t rest = attos;
+		for (digits = 18; digits > (precision < 0 ? -precision : 0) && rest % 10 == 0; digits--) rest /= 10;
+		n += sprintf_s(stringDT + n, size - n, ".%018lld", (long long)attos) - (18 - digits);
+	}
+	if (isUTC) sprintf_s(stringDT + n, size - n, "Z");
+	else
+	{
+		int32_t amount = abs(offset);
+		n += sprintf_s(stringDT + n, size - n, "%c%02d:%02d", (offset < 0 ? '-' : '+'), (int)(amount / 360000), (int)(amount / 6000 % 60));
+		// ISO 8601 does not have these, but time zones did before about 1930
+		if (amount % 6000 != 0) n += sprintf_s(stringDT + n, size - n, ":%02d", (int)(amount / 100 % 60));
+		if (amount % 100 != 0) sprintf_s(stringDT + n, size - n, ".%02d", (int)(amount % 100));
+	}
+	return stringDT;
+}
+
+const char * asISOUTCDatetime(UTCDatetime utc, char stringUTC[])
+{
+	// Format a UTCDatetime as ISO 8601, e.g., 2019-07-23T14:00:00Z
+	//	* stringUTC must be dimensioned at least 130
+	if (utc.taiInit != 0) return strcpy(stringUTC, "Invalid datetime");
+	return asISODatetime(utc.gigayear, utc.year, utc.month, utc.dayOfMonth, utc.hour, utc.minute, utc.second,
+		getUTCNanosecond(utc), getUTCAttosecond(utc), utc.precision, 0, 1, stringUTC);
 }

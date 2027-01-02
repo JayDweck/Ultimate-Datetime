@@ -493,28 +493,60 @@ static Fields storedFields(const LocalValue * v)
 	return f;
 }
 
+static bool libraryOptions(const DatetimeText * t, int8 * precision, int8 * uncertainty, uint8 * flags)
+{
+	// What follows the date and time.  Without an uncertainty, it is exact, as for this extension's own form, and not the digits
+	//	that were given as in the other languages.  So 23-Jul-2019 and 2019-07-23 are the same here.
+	*precision = (t->hasUncertainty ? t->precision : NO_PRECISION);
+	*uncertainty = (t->hasUncertainty ? t->uncertainty : 0);
+	*flags = (uint8) ((t->keepInstant ? KEEP_INSTANT : 0) | (2 - t->frame) << FRAME_SHIFT);
+	return t->hasUncertainty || t->datePrecision <= 3; // A year or a month by itself needs an uncertainty
+}
+
 //******** utc_datetime
+
+static bool parseUTC(const char * text, Clock * clock, int8 * precision, int8 * uncertainty, uint8 * flags, bool * badUncertainty)
+{
+	const char * p = text;
+	bool uncertain;
+	if (!parseClock(&p, clock)) return false;
+	uncertain = parsePlusMinus(&p);
+	if (uncertain && !parseUncertainty(&p, precision, uncertainty))
+	{
+		*badUncertainty = true;
+		return false;
+	}
+	if (!uncertain) uncertain = parseWholeUnit(&p, precision, uncertainty);
+	// A year or a month by itself needs an uncertainty
+	return (uncertain || clock->hasDay) && parseOptions(&p, flags, NULL) && *p == '\0';
+}
 
 PG_FUNCTION_INFO_V1(utc_datetime_in);
 Datum utc_datetime_in(PG_FUNCTION_ARGS)
 {
 	// A date and time, then an optional uncertainty such as +/- 5 minutes, and (keep instant)
-	const char * text = PG_GETARG_CSTRING(0), * p = text;
+	const char * text = PG_GETARG_CSTRING(0);
 	Clock clock;
 	int8 precision = NO_PRECISION, uncertainty = 0;
 	uint8 flags = 0;
 	uint16_t error = 0;
-	bool uncertain;
+	bool badUncertainty = false;
 	UTCDatetime utc;
 
-	if (!parseClock(&p, &clock) || clock.offset % 6000 != 0) goto invalid;
-	uncertain = parsePlusMinus(&p);
-	if (uncertain && !parseUncertainty(&p, &precision, &uncertainty))
-		TEXT_ERROR(errmsg("invalid uncertainty: \"%s\"", text), errhint(UNCERTAINTY_HINT));
-	if (!uncertain) uncertain = parseWholeUnit(&p, &precision, &uncertainty);
-	// A year or a month by itself needs an uncertainty
-	if ((!uncertain && !clock.hasDay) || !parseOptions(&p, &flags, NULL) || *p != '\0') goto invalid;
-	if (clock.offset != 0 && clock.fields.hour < 24 && clock.fields.minute < 60) error = shiftFields(&clock.fields, -clock.offset);
+	if (isCompactDate(text) || !parseUTC(text, &clock, &precision, &uncertainty, &flags, &badUncertainty))
+	{
+		DatetimeText t;
+		if (!parseLibraryText(text, &t, &clock))
+		{
+			if (badUncertainty) TEXT_ERROR(errmsg("invalid uncertainty: \"%s\"", text), errhint(UNCERTAINTY_HINT));
+			goto invalid;
+		}
+		if (!libraryOptions(&t, &precision, &uncertainty, &flags) || t.timezone[0] != '\0' || t.frame == 1 || t.bOrA != 0) goto invalid;
+		flags &= KEEP_INSTANT;
+		if (!toGregorian(&clock.fields, t.calendar)) error = InvalidDayOfMonth;
+	}
+	if (clock.offset % 6000 != 0) goto invalid;
+	if (error == 0 && clock.offset != 0 && clock.fields.hour < 24 && clock.fields.minute < 60) error = shiftFields(&clock.fields, -clock.offset);
 	utc = utcOfFields(&clock.fields);
 	if (error == 0) error = utc.taiInit;
 	if (error != 0)
@@ -646,34 +678,60 @@ static LocalDatetime localOfFields(const Fields * f, uint32 calendar, const char
 		NO_PRECISION, 0, calendar, zone, (uint8_t) frame, (uint8_t) occurrence, 1);
 }
 
+static bool parseLocal(const char * text, Clock * clock, char * zone, int8 * precision, int8 * uncertainty, uint8 * flags, uint32 * calendar,
+	bool * badUncertainty)
+{
+	const char * p = text;
+	int length = 0;
+	bool uncertain;
+	if (!parseClock(&p, clock)) return false;
+	while (p[length] != '\0' && !isspace((unsigned char) p[length]) && length < maxTZNameLength) length++;
+	if (length == 0 || length == maxTZNameLength || !isalpha((unsigned char) *p)) return false;
+	memcpy(zone, p, length);
+	zone[length] = '\0';
+	p = skipSpaces(p + length);
+	uncertain = parsePlusMinus(&p);
+	if (uncertain && !parseUncertainty(&p, precision, uncertainty))
+	{
+		*badUncertainty = true;
+		return false;
+	}
+	if (!uncertain) uncertain = parseWholeUnit(&p, precision, uncertainty);
+	return (uncertain || clock->hasDay) && parseOptions(&p, flags, calendar) && *p == '\0';
+}
+
 PG_FUNCTION_INFO_V1(local_datetime_in);
 Datum local_datetime_in(PG_FUNCTION_ARGS)
 {
 	// A date and time, an optional offset from UTC, a time zone, an optional uncertainty and options.  The offset chooses between
 	//	the two times when the clocks go back.
-	const char * text = PG_GETARG_CSTRING(0), * p = text;
+	const char * text = PG_GETARG_CSTRING(0);
 	char zone[maxTZNameLength + 1], report[1000];
 	Clock clock;
 	int8 precision = NO_PRECISION, uncertainty = 0;
 	uint8 flags = 0;
 	uint32 calendar = 0;
 	LocalDatetime local, second;
-	int length = 0;
-	bool uncertain;
+	int occurrence = 0; // (-) or (+), which only the library writes
+	bool badUncertainty = false;
 
-	if (!parseClock(&p, &clock)) goto invalid;
-	while (p[length] != '\0' && !isspace((unsigned char) p[length]) && length < maxTZNameLength) length++;
-	if (length == 0 || length == maxTZNameLength || !isalpha((unsigned char) *p)) goto invalid;
-	memcpy(zone, p, length);
-	zone[length] = '\0';
-	p = skipSpaces(p + length);
-	uncertain = parsePlusMinus(&p);
-	if (uncertain && !parseUncertainty(&p, &precision, &uncertainty))
-		TEXT_ERROR(errmsg("invalid uncertainty: \"%s\"", text), errhint(UNCERTAINTY_HINT));
-	if (!uncertain) uncertain = parseWholeUnit(&p, &precision, &uncertainty);
-	if ((!uncertain && !clock.hasDay) || !parseOptions(&p, &flags, &calendar) || *p != '\0') goto invalid;
+	if (isCompactDate(text) || !parseLocal(text, &clock, zone, &precision, &uncertainty, &flags, &calendar, &badUncertainty))
+	{
+		DatetimeText t;
+		if (!parseLibraryText(text, &t, &clock))
+		{
+			if (badUncertainty) TEXT_ERROR(errmsg("invalid uncertainty: \"%s\"", text), errhint(UNCERTAINTY_HINT));
+			goto invalid;
+		}
+		if (t.timezone[0] == '\0' && t.isUTC) strcpy(t.timezone, "Etc/UTC"); // The library writes only UTC
+		if (!libraryOptions(&t, &precision, &uncertainty, &flags) || t.timezone[0] == '\0' || strlen(t.timezone) >= maxTZNameLength) goto invalid;
+		strcpy(zone, t.timezone);
+		calendar = t.calendar;
+		occurrence = t.bOrA;
+	}
 
 	local = localOfFields(&clock.fields, calendar, zone, FRAME(flags), 0);
+	if (local.ldtInit == MissingBOrA && occurrence != 0 && !clock.hasOffset) local = localOfFields(&clock.fields, calendar, zone, FRAME(flags), occurrence);
 	if (local.ldtInit == MissingBOrA)
 	{
 		local = localOfFields(&clock.fields, calendar, zone, FRAME(flags), 1);

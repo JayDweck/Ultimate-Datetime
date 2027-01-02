@@ -19,6 +19,8 @@ extern "C" {
 #undef min
 #undef max
 
+#define UltimateDatetimeVersion "2.2.0"
+
 #define e9 1000000000
 #define e18 1000000000000000000
 #define Lower16(A) ((A) & 0177777L)
@@ -590,7 +592,8 @@ enum UTCErrors {
 	InvalidTimeZone		= 0x1000,
 	InvalidTimeFrame	= 0x2000,
 	InvalidDatetime		= 0x4000,
-	MissingBOrA			= 0x8000
+	MissingBOrA			= 0x8000,
+	UnreadableText		= NegativeTime | TimeGtMax // Text that is not a date.  A date cannot have both errors.
 };
 
 static const char* UTCErrorStrings[] =
@@ -1502,6 +1505,63 @@ DLLExport UTCDatetime subtractRelCalFromUTCDatetime(UTCDatetime utc, RelCalCoord
 
 // Format a RelCalCoords as a readable string.  stringRCC must be dimensioned at least 130.
 DLLExport const char * asStringRelCalCoords(RelCalCoords rcc, char stringRCC[]);
+
+// Versions of the library and of its data.  Times that were saved before the last leap second or the time zones changed may need
+//	adjustUTCDatetime or adjustLocalDatetime.  getTimeZoneDataVersion is in LocalDatetime.h.
+DLLExport const char * getLibraryVersion(void);
+DLLExport DateCoords getLastLeapSecond(void);
+
+// Read dates and times from text
+typedef struct
+{
+	// The parts of a date and time in text
+	int8_t gigayear;
+	int32_t year;
+	uint8_t month; // 1 if it was not given, as for the day
+	uint8_t dayOfMonth;
+	uint8_t hour; // 0 if it was not given, as for the rest of the time
+	uint8_t minute;
+	uint8_t second;
+	uint32_t nanosecond;
+	uint32_t attosecond;
+	int8_t precision; // As in a UTCDatetime
+	int8_t uncertainty;
+	int8_t datePrecision; // The smallest part that was given, e.g., 3 for a date and -2 for hundredths of a second
+	uint8_t hasUncertainty; // Otherwise, precision is from datePrecision
+	uint8_t isISOYear; // The year had a sign or 4 digits, so 0 is 1 BCE
+	uint8_t hasOffset; // An offset from UTC, Z or UTC was given
+	uint8_t isUTC;
+	uint8_t frame; // 0 is universal, 1 is standard and 2 is wall time
+	uint8_t bOrA; // For a repeated time, 1 is the first and 2 is the second.  0 if it was not given.
+	uint8_t keepInstant;
+	int32_t offset; // Local time minus UTC, in hundredths of a second
+	uint32_t calendar;
+	char timezone[50]; // Blank if it was not given
+} DatetimeText;
+
+/* Read a UTC time.  The error code is UnreadableText if the text is not a date.
+
+	Dates:	2019-07-23, 20190723, 23-Jul-2019, 23 July 2019, 2019-07, Jul-2019, 2019, 13,800,000,000 BCE
+			07/23/2019 has the month first, as in the US, and 23.07.2019 has the day first, as in the UK.  Avoid both.
+	Times:	10h, 10:00, 10:00:00, 10:00:00.25, and after 20190723, also T1000 or T100000
+	Then, in any order:
+			An offset from UTC, such as -04:00, or Z or UTC
+			An uncertainty, such as +/- 5 minutes, or +/- exact
+			Julian or Swedish
+
+	Without an uncertainty, the precision is that of the digits: 2019-07-23 is the whole day, and 10:00 is the whole minute.
+	A time with 18 decimal places is exact. */
+DLLExport UTCDatetime readUTCDatetime(const char text[], uint8_t futureAdjust);
+// Used by readUTCDatetime, and by readLocalDatetime in LocalDatetime.h
+DLLExport uint16_t parseDatetimeText(const char text[], DatetimeText * result);
+DLLExport UTCDatetime createUTCDatetimeFromText(DatetimeText t, uint8_t futureAdjust);
+
+// Format as ISO 8601, e.g., 2019-07-23T14:00:00Z, for other programs.  This has no uncertainty.
+//	Dates before 15 October 1582 are on the Julian calendar, as everywhere in the library.  Other programs can differ.
+//	The string must be dimensioned at least 130.
+DLLExport const char * asISOUTCDatetime(UTCDatetime utc, char stringUTC[]);
+DLLExport const char * asISODatetime(int8_t gigayear, int32_t year, uint8_t month, uint8_t dayOfMonth, uint8_t hour, uint8_t minute,
+	uint8_t second, uint32_t nanosecond, uint32_t attosecond, int8_t precision, int32_t offset, int isUTC, char stringDT[]);
 
 #ifdef __cplusplus
 }

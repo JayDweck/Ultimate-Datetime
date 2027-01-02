@@ -1,5 +1,6 @@
 #include <stdint.h>
 
+#define timeZoneDataVersion "2026f" // Release of the IANA time zone files
 #define maxTZNameLength 33 // Maximum time zone / link name length observed in IANA time zone files is 32
 #define numTimeZones 440 // Number of time zones in IANA time zone files
 #define numTimeZoneVersions 2333 // Number of time zone versions in IANA time zone files

@@ -13,7 +13,8 @@ if not any("site-packages" in path and (Path(path) / "ultimate_datetime").is_dir
 from ultimate_datetime import (  # noqa: E402
     LAST, LDOM, NDONM, CalCoords, Calendar, DateCoords, DateRangeError, DatetimeError, EndOfMonth, ErrorCode, Frame,
     FutureAdjust, LocalCalCoordsDT, LocalDatetime, Occurrence, Precision, RelCalCoords, RepeatedTimeError,
-    SkippedTimeError, TAIRelDatetime, UncertainFloat, UTCDatetime, UTCOffset, Weekday, time_zones)
+    SkippedTimeError, TAIRelDatetime, UncertainFloat, UTCDatetime, UTCOffset, Weekday, last_leap_second, library_version,
+    time_zone_version, time_zones)
 
 NEW_YORK = "America/New_York"
 try:
@@ -487,6 +488,63 @@ class TestFarFutureAndLimits(unittest.TestCase):
         self.assertEqual((1 - UncertainFloat(0.25)).value, 0.75)
         self.assertEqual((UncertainFloat(2) + UncertainFloat(0.5)).value, 2.5)
         self.assertEqual((UncertainFloat(2) + 3).uncertainty, 0)
+
+
+class TestText(unittest.TestCase):
+    def test_forms(self):
+        day = UTCDatetime(2019, 3, 4, precision=Precision.DAY)
+        for text in ("20190304", "2019-03-04", "4-Mar-2019", "4 March 2019", "03/04/2019", "04.03.2019", str(day), day.to_iso()):
+            self.assertEqual(UTCDatetime.from_text(text), day, text)
+            self.assertIs(UTCDatetime.from_text(text).precision, Precision.DAY)
+        self.assertEqual(UTCDatetime.from_text("03.04.2019").month, 4)
+        t = UTCDatetime.from_text("2019-07-23T10:00-04:00 ± 5 minutes")
+        self.assertEqual((t.hour, t.precision, t.uncertainty), (14, Precision.MINUTE, 5))
+        self.assertIs(UTCDatetime.from_text("20190304 +/- exact").precision, Precision.EXACT)
+
+    def test_local(self):
+        t = LocalDatetime(2018, 11, 4, 1, 30, zone=NEW_YORK, occurrence=2, precision=Precision.MINUTE, uncertainty=-30)
+        self.assertEqual(str(LocalDatetime.from_text(str(t))), str(t))
+        self.assertEqual(t.to_iso(), "2018-11-04T01:30-05:00")
+        self.assertEqual(LocalDatetime.from_text(t.to_iso(), NEW_YORK).to_utc().hour, 6)
+        self.assertEqual(LocalDatetime.from_text("2019-07-23T14:00Z", NEW_YORK), LocalDatetime.from_text("2019-07-23 10:00", NEW_YORK))
+
+    def test_errors(self):
+        for text in ("", "July", "03/04/19", "2019-07-23\0", "2019-07-23 10:00 10:00", "é", "\ud800"):
+            with self.assertRaises(DatetimeError) as caught:
+                UTCDatetime.from_text(text)
+            self.assertEqual(caught.exception.code, ErrorCode.UNREADABLE)
+        for text, kind in (("2018-11-04 01:30", RepeatedTimeError), ("2019-03-10 02:30", SkippedTimeError), ("2019-02-30", DatetimeError)):
+            self.assertRaises(kind, LocalDatetime.from_text, text, NEW_YORK)
+        self.assertRaises(DatetimeError, LocalDatetime.from_text, "2019-07-23 10:00")
+        self.assertRaises(DatetimeError, UTCDatetime.from_text, "2019-07-23 10:00 America/New_York")
+        self.assertRaises(TypeError, UTCDatetime.from_text, 20190304)
+
+    def test_random(self):
+        r = random.Random(5)
+        zones = time_zones()
+        for _ in range(3000):
+            precision = r.choice([Precision.EXACT, *range(-18, 6)])
+            uncertainty = r.randint(0, 9) if precision != Precision.EXACT else 0
+            t = UTCDatetime(r.randint(-5000, 5000), r.randint(1, 12), r.randint(1, 28), r.randint(0, 23), r.randint(0, 59), r.randint(0, 59),
+                            r.randrange(10**9), r.randrange(10**9), precision=precision, uncertainty=uncertainty) if r.random() < 0.9 else UTCDatetime(1582, 10, 4)
+            self.assertEqual(UTCDatetime.from_text(str(t)), t)
+            self.assertEqual(UTCDatetime.from_text(t.to_iso()).tai, t.tai)
+            local = t.to_zone(r.choice(zones))
+            if precision == Precision.EXACT:
+                self.assertEqual(LocalDatetime.from_text(str(local)), local)
+                self.assertEqual(LocalDatetime.from_text(local.to_iso(), local.zone).tai, local.tai)
+
+    def test_clock_changes(self):
+        t = LocalDatetime(2026, 7, 4, zone=NEW_YORK)
+        self.assertEqual(t.next_clock_change().to_iso(), "2026-11-01T01:00:00-05:00")
+        self.assertEqual(t.previous_clock_change().to_iso(), "2026-03-08T03:00:00-04:00")
+        self.assertIsNone(LocalDatetime(2026, 1, 1, zone="Asia/Tokyo").next_clock_change())
+        self.assertIsNone(LocalDatetime(1800, 1, 1, zone="Asia/Tokyo").previous_clock_change())
+
+    def test_versions(self):
+        self.assertRegex(library_version, r"^\d+\.\d+\.\d+$")
+        self.assertRegex(time_zone_version, r"^\d{4}[a-z]$")
+        self.assertGreaterEqual(last_leap_second, DateCoords(2016, 12, 31))
 
 
 class TestThreads(unittest.TestCase):

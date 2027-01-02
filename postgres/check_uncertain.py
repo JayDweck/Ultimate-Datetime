@@ -95,6 +95,16 @@ def random_local():
         return t, text, " (%s)" % ", ".join(words) if words else ""
 
 
+def library_text(t, precision, uncertainty, otherwise):
+    """The time as the library writes it, which PostgreSQL must read as the same value.  The library has no text for the country of a
+    calendar, for the zone of a universal time, for a number such as 1e-16, or for the first of two times when UTC was set back."""
+    if precision < -14 or isinstance(t, LocalDatetime) and (t.calendar > 2 or t.frame == 0) or t.year == 1961:
+        return otherwise
+    if isinstance(t, LocalDatetime) and t.calendar != 0 and {1: "Julian", 2: "Swedish"}[t.calendar] not in str(t):
+        return otherwise  # The text only has a calendar if the date is different on it, and Swedish dates were mostly Julian
+    return str(t) + ("" if precision == 99 else " \u00b1 " + uncertainty_text(precision, uncertainty))
+
+
 def with_uncertainty(t, precision, uncertainty):
     """The same instant with an uncertainty.  The library cuts a new value to its precision, and also a UTC sum, but not a local sum."""
     base = LocalDatetime(2000, 1, 1, zone="Etc/UTC", precision=precision, uncertainty=uncertainty)
@@ -146,8 +156,8 @@ while len(rows) < number:
     except DatetimeError:
         continue
     rows.append("\t".join([text + plus + options, clock(other) + " Z" + (" BC" if other.year <= 0 else "") + ("" if q == 99 else " +/- " + uncertainty_text(q, v)),
-                           zone, str(length), x_text, y_text]))
-    exact = [str(t.tai), offset_text(t), str(other.tai), "t", "t", "t", clock(other_zone) + offset_text(other_zone), str(moved.tai), clock(moved) + offset_text(moved)]
+                           zone, str(length), x_text, y_text, library_text(t, p, u, text + plus + options), library_text(t.to_utc(), p, u, None) or "\\N"]))
+    exact = [str(t.tai), offset_text(t), str(other.tai), "t", "t", "t", "t", "t", clock(other_zone) + offset_text(other_zone), str(moved.tai), clock(moved) + offset_text(moved)]
     exact += ["t" if getattr(uncertain, name)(other) else "f" for name in COMPARISONS]
     exact += [str(int(f)) for f in [t.year if t.year > 0 else t.year - 1, t.month, t.day, t.hour, t.minute, t.second]]
     exact += ["t" if getattr(x, name)(y) else "f" for name in COMPARISONS]
@@ -216,8 +226,8 @@ script = """
 \\set ON_ERROR_STOP 1
 \\timing off
 CREATE EXTENSION IF NOT EXISTS ultimate_datetime;
-CREATE TEMPORARY TABLE v (n serial, a local_datetime, b utc_datetime, zone text, seconds tai_duration, x uncertain_double, y uncertain_double);
-COPY v (a, b, zone, seconds, x, y) FROM stdin;
+CREATE TEMPORARY TABLE v (n serial, a local_datetime, b utc_datetime, zone text, seconds tai_duration, x uncertain_double, y uncertain_double, c local_datetime, d utc_datetime);
+COPY v (a, b, zone, seconds, x, y, c, d) FROM stdin;
 %s
 \\.
 CREATE FUNCTION pg_temp.count(t tai_datetime) RETURNS text LANGUAGE SQL IMMUTABLE AS
@@ -226,6 +236,7 @@ CREATE FUNCTION pg_temp.clock(t local_datetime) RETURNS text LANGUAGE SQL IMMUTA
 SELECT pg_temp.count(a::tai_datetime), substring(a::text from ':[0-9]{2}(?:[.][0-9]+)?([-+][0-9:.]+)'), pg_temp.count(b::tai_datetime),
 	local_datetime_send(a::text::local_datetime) = local_datetime_send(a), utc_datetime_send(b::text::utc_datetime) = utc_datetime_send(b),
 	uncertain_double_send(x::text::uncertain_double) = uncertain_double_send(x) AND uncertain_double_send((x / z)::text::uncertain_double) = uncertain_double_send(x / z),
+	local_datetime_send(c) = local_datetime_send(a), d IS NULL OR utc_datetime_send(d) = utc_datetime_send(a::utc_datetime),
 	pg_temp.clock(to_zone(a, zone)), pg_temp.count((a + seconds)::tai_datetime), pg_temp.clock(a + seconds),
 	%s, %s, %s,
 	uncertainty_seconds(a), x::float8, uncertainty(x), (x + y)::float8, uncertainty(x + y), (x - y)::float8, uncertainty(x - y), (x * y)::float8, uncertainty(x * y),
@@ -242,7 +253,7 @@ answers = [line.split("\t") for line in result.stdout.splitlines()]
 if len(answers) != number:
     raise SystemExit("There are %d answers, not %d" % (len(answers), number))
 wrong, digits = {}, 0
-labels = ["count", "offset", "count of b", "text of a", "text of b", "text of x and x / y", "to_zone", "a + seconds", "clock of a + seconds"] + \
+labels = ["count", "offset", "count of b", "text of a", "text of b", "text of x and x / y", "the library's text of a", "the library's text of a in UTC", "to_zone", "a + seconds", "clock of a + seconds"] + \
     COMPARISONS + UNITS + [name + " (numbers)" for name in COMPARISONS]
 for row, answer, (exact, seconds, numbers) in zip(rows, answers, checks):
     bad = [(label, a, b) for label, a, b in zip(labels, answer, exact) if a != b]

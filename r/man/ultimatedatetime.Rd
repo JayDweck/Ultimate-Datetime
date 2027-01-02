@@ -31,6 +31,14 @@
 \alias{as_local_cal_coords}
 \alias{as_local_datetime}
 \alias{as_difftime}
+\alias{utc_from_text}
+\alias{local_from_text}
+\alias{to_iso}
+\alias{next_clock_change}
+\alias{previous_clock_change}
+\alias{library_version}
+\alias{time_zone_version}
+\alias{last_leap_second}
 \alias{adjust}
 \alias{utc_offset_of}
 \alias{fields}
@@ -67,6 +75,10 @@
   \code{date_from_day_of_year}, \code{date_from_weekday_rule}, \code{cal_coords}, \code{local_cal_coords},
   \code{utc_offset}, \code{uncertain}, \code{utc_now} and \code{local_now}.
 
+  \code{utc_from_text(text)} and \code{local_from_text(text, zone)} read text, such as \code{"2019-03-04 10:00 +/- 5 minutes"}.
+  \code{zone} is for text that has no time zone. Write dates as 20190304 or 2019-03-04. Avoid 03/04/2019, which is
+  4 March, as in the US, and 03.04.2019, which is 3 April, as in the UK.
+
   Dates and times take \code{year}, \code{month}, \code{day}, \code{hour}, \code{minute}, \code{second},
   \code{nanosecond} and \code{attosecond}, in that order, then these named arguments:
   \describe{
@@ -85,6 +97,9 @@
   \code{to_zone}, \code{to_frame}, \code{to_calendar}, \code{to_julian}, \code{to_gregorian}, \code{as_utc},
   \code{as_cal_coords}, \code{as_date_coords}, \code{as_local_cal_coords}, \code{as_local_datetime},
   \code{as.POSIXct}, \code{as.Date}, \code{as_difftime}, \code{utc_offset_of} and \code{adjust}.
+  \code{to_iso} gives ISO 8601 text, and \code{next_clock_change} and \code{previous_clock_change} give when the clocks change
+  in the time zone, or \code{NA} if they do not.
+  \code{library_version()}, \code{time_zone_version()} and \code{last_leap_second()} are what the library has.
   Use \code{x$year} for one field, and \code{fields(x)} for all of them.
 }
 \section{Compare them}{

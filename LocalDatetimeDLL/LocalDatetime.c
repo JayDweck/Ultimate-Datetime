@@ -5947,3 +5947,206 @@ LocalCalCoordsDT gregorianFromCoords(uint32_t calendar, uint32_t timezoneIndex, 
 	//
 	return translateFrame(lccdt, frame);
 }
+
+const char * getTimeZoneDataVersion(void)
+{
+	// The release of the IANA time zone database that the library has, e.g., 2026f
+	return timeZoneDataVersion;
+}
+
+static LocalDatetime createLocalDatetimeFromText(DatetimeText t, const char timezone[], uint8_t bOrA, int8_t precision, uint8_t futureAdjust)
+{
+	return createLocalDatetime(t.gigayear, t.year, t.month, t.dayOfMonth, t.hour, t.minute, t.second, t.nanosecond, t.attosecond,
+		precision, 0, t.calendar, timezone, t.frame, bOrA, futureAdjust);
+}
+
+LocalDatetime readLocalDatetime(const char text[], const char timezone[], uint8_t futureAdjust)
+{
+	// Read a local time from text.  This reads what asStringLocalDatetime and asISOLocalDatetime write, and the other forms of
+	//	readUTCDatetime, with a time zone such as America/New_York.
+	//
+	//	timezone is for text without a time zone.  If the text has an offset from UTC, or is in UTC, it is converted to
+	//	that time zone.  If timezone is blank, a time zone is required in the text, except that UTC is Etc/UTC.
+	//
+	//	If the text has both a time zone and an offset, the offset chooses between repeated times, and it must be right.
+	DatetimeText t;
+	LocalDatetime ldt;
+	uint16_t init = parseDatetimeText(text, &t);
+	const char * zone = (t.timezone[0] != '\0' ? t.timezone : timezone != NULL ? timezone : "");
+
+	if (init != 0) return invalidLocalDatetime(init);
+	if (t.keepInstant) futureAdjust = 2;
+	if (zone[0] == '\0' && t.isUTC) zone = "Etc/UTC";
+	if (zone[0] == '\0' || findTimeZone(zone) == numTimeZones) return invalidLocalDatetime(InvalidTimeZone);
+	if (t.hasOffset)
+	{
+		UTCDatetime utc = createUTCDatetimeFromText(t, futureAdjust);
+		utc.precision = 99;
+		utc.uncertainty = 0;
+		ldt = createLocalDatetimeFromUTCDatetime(utc, zone, t.frame, t.calendar, futureAdjust);
+		if (ldt.ldtInit != 0) return ldt;
+		if (t.timezone[0] != '\0' && (ldt.gigayear != t.gigayear || ldt.year != t.year || ldt.month != t.month ||
+			ldt.dayOfMonth != t.dayOfMonth || ldt.hour != t.hour || ldt.minute != t.minute || ldt.second != t.second ||
+			getLDTNanoSecond(ldt) != t.nanosecond || getLDTAttosecond(ldt) != t.attosecond)) return invalidLocalDatetime(InvalidDatetime);
+	}
+	else
+	{
+		ldt = createLocalDatetimeFromText(t, zone, t.bOrA, 99, futureAdjust);
+		// A day can begin with a repeated time, as when it is created from its elements
+		if (ldt.ldtInit == MissingBOrA && t.datePrecision >= 3) ldt = createLocalDatetimeFromText(t, zone, 1, 99, futureAdjust);
+		if (ldt.ldtInit == InvalidDatetime && t.datePrecision > 0)
+		{
+			// The clocks skip the start of this day, hour or minute, so it begins at the first time that exists
+			if (t.datePrecision >= 3) t.hour = 12;
+			else if (t.datePrecision == 2) t.minute = 59;
+			else t.second = 59;
+			ldt = createLocalDatetimeFromText(t, zone, t.bOrA, t.datePrecision, futureAdjust);
+		}
+	}
+	if (ldt.ldtInit != 0) return ldt;
+	ldt.precision = t.precision;
+	ldt.uncertainty = t.uncertainty;
+	return ldt;
+}
+
+const char * asISOLocalDatetime(LocalDatetime ldt, char stringLDT[])
+{
+	// Format a LocalDatetime as ISO 8601, with its offset from UTC, e.g., 2019-07-23T10:00:00-04:00
+	//	The date is on the calendar of UTC, as ISO 8601 has no others.
+	//	* stringLDT must be dimensioned at least 130
+	UTCDatetime utc;
+	int32_t offset, days;
+	if (ldt.ldtInit != 0) return strcpy(stringLDT, "Invalid datetime");
+	utc = createUTCDatetimeFromLocalDatetime(ldt);
+	if (ldt.calendar != 0)
+	{
+		ldt = createLocalDatetimeFromUTCDatetime(utc, getLDTTimeZoneName(ldt), getFrame(ldt.tzFields), 0, getFutureAdjust(ldt.tzFields));
+		if (ldt.ldtInit != 0) return strcpy(stringLDT, "Invalid datetime");
+	}
+	// The dates are at most 1 day apart
+	days = (ldt.dayOfMonth == utc.dayOfMonth && ldt.month == utc.month ? 0 :
+		ldt.gigayear != utc.gigayear ? (ldt.gigayear > utc.gigayear ? 1 : -1) : ldt.year != utc.year ? (ldt.year > utc.year ? 1 : -1) :
+		ldt.month != utc.month ? (ldt.month > utc.month ? 1 : -1) : ldt.dayOfMonth > utc.dayOfMonth ? 1 : -1);
+	offset = (((days * 24 + ldt.hour - utc.hour) * 60 + ldt.minute - utc.minute) * 60 + ldt.second - utc.second) * 100 +
+		((int32_t)getLDTNanoSecond(ldt) - (int32_t)getUTCNanosecond(utc)) / 10000000;
+	return asISODatetime(ldt.gigayear, ldt.year, ldt.month, ldt.dayOfMonth, ldt.hour, ldt.minute, ldt.second,
+		getLDTNanoSecond(ldt), getLDTAttosecond(ldt), ldt.precision, offset, 0, stringLDT);
+}
+
+static int32_t clockOffset(TAITicks tai, const char timezone[], uint32_t * period)
+{
+	// The offset of the clocks from universal time at an instant, in hundredths of a second
+	LocalCalCoordsDT lcc = createLocalCalCoordsDTFromUTCDatetime(deriveUTCDatetime(tai, 99, 0, 1), timezone, 2, 0, 1);
+	UTCOffset off;
+	int32_t size;
+	if (lcc.lccInit != 0) return INT32_MAX;
+	*period = lcc.periodIndex;
+	off = PeriodTimeZones[lcc.timezoneIndex].periods[lcc.periodIndex].gMTOffset;
+	size = ((((off.days * 24 + off.hours) * 60 + off.minutes) * 60) + off.seconds) * 100 + off.hundredths;
+	return (off.isNegative ? -size : size) + lcc.sToWMinutes * 6000;
+}
+
+typedef struct
+{
+	// A search for the clock change that is nearest to an instant
+	TAITicks start, best;
+	int isNext, found;
+	const char * timezone;
+} ClockChangeSearch;
+
+static void considerClockChange(ClockChangeSearch * s, TAITicks tai)
+{
+	// Use this instant if it is nearer than the best one so far, and if the clocks do change
+	uint32_t period;
+	TAITicks before;
+	if (s->isNext ? !isGreaterTicks(tai, s->start) : !isLessTicks(tai, s->start)) return;
+	if (s->found && (s->isNext ? !isLessTicks(tai, s->best) : !isGreaterTicks(tai, s->best))) return;
+	// A second before, as UTC jumped forward by up to 0.1 second on some dates, such as 1 Jan 1965, when Antarctica/Palmer began.
+	//	The instants in such a jump are not before it in UTC.
+	before = subtractRelTicksFromTicks(tai, createRelTicks(0, 1, 0, 0, 0));
+	if (clockOffset(before, s->timezone, &period) == clockOffset(tai, s->timezone, &period)) return;
+	s->best = tai;
+	s->found = 1;
+}
+
+static void considerSegments(ClockChangeSearch * s, uint32_t timezoneIndex, uint32_t period, int64_t year)
+{
+	// Consider the changes of daylight savings time in a year of a period
+	const TZPeriod * p = &PeriodTimeZones[timezoneIndex].periods[period];
+	const PeriodSegment * segments, * wallSegments;
+	PeriodSegment buffer[2 * maxPeriodSegments];
+	DateCoords nearby = { 0 };
+	int32_t numSegments, i;
+	int64_t moved;
+	UTCDatetime utc;
+	if (year < 1800 || year > 99999999999LL) return; // No rule is this early
+	nearby.gigayear = (int8_t)(year / e9);
+	nearby.year = (int32_t)(year % e9);
+	nearby.month = nearby.dayOfMonth = 1;
+	nearbyYear(&nearby);
+	moved = year - nearby.year;
+	segments = findBracketingSegments(timezoneIndex, period, (uint32_t)nearby.year, 0, &numSegments, &wallSegments, buffer);
+	for (i = 0; i < numSegments; i++)
+	{
+		CalCoords cc = segments[i].fromCoords.cc;
+		int64_t fullYear = (int64_t)cc.date.gigayear * e9 + cc.date.year + moved;
+		if (segments[i].fromCoords.lccInit != 0 || fullYear > 99999999999LL) continue;
+		cc.date.gigayear = (int8_t)(fullYear / e9);
+		cc.date.year = (int32_t)(fullYear % e9);
+		utc = createUTCDatetimeFromCalCoords(cc, 99, 0, 1);
+		if (utc.taiInit != 0 || isLessTicks(utc.tai, p->fromTAI) || !isLessTicks(utc.tai, p->untilTAI)) continue;
+		considerClockChange(s, utc.tai);
+	}
+}
+
+static LocalDatetime findClockChange(LocalDatetime ldt, int isNext)
+{
+	// Find the nearest clock change after or before a LocalDatetime.
+	//
+	// The clocks can change at the start of a period, or of a segment within a period.  The rules are the same in every year
+	//	of a period, so if there is no change in the 2 years after a time or the start of a period, the period has none.
+	ClockChangeSearch s = { 0 };
+	const char * timezone = getLDTTimeZoneName(ldt);
+	uint8_t futureAdjust = getFutureAdjust(ldt.tzFields);
+	uint32_t z, period = 0;
+	int32_t first, p, step = (isNext ? 1 : -1);
+	int64_t year, y;
+	UTCDatetime utc;
+	if (ldt.ldtInit != 0) return ldt;
+	z = findTimeZone(timezone);
+	if (z == numTimeZones) return invalidLocalDatetime(InvalidTimeZone);
+	if (futureAdjust == 0) futureAdjust = 1;
+	s.start = ldt.tai;
+	s.isNext = isNext;
+	s.timezone = timezone;
+	utc = createUTCDatetimeFromLocalDatetime(ldt);
+	if (clockOffset(ldt.tai, timezone, &period) == INT32_MAX) return invalidLocalDatetime(InvalidDatetime);
+	first = (int32_t)period;
+	for (p = first; p >= 0 && p < PeriodTimeZones[z].numPeriods && !s.found; p += step)
+	{
+		const TZPeriod * per = &PeriodTimeZones[z].periods[p];
+		// The first period begins with time itself
+		if (p > 0) considerClockChange(&s, per->fromTAI);
+		if (per->nRuleVersions == 0) continue;
+		if (p == first) year = (int64_t)utc.gigayear * e9 + utc.year;
+		else year = (isNext ? per->fromCoords.cc.date.year : per->untilCoords.cc.date.year);
+		for (y = year - 2; y <= year + 2; y++) considerSegments(&s, z, (uint32_t)p, y);
+	}
+	if (!s.found) return invalidLocalDatetime(isNext ? TimeGtMax : NegativeTime);
+	return createLocalDatetimeFromUTCDatetime(deriveUTCDatetime(s.best, 99, 0, futureAdjust), timezone, 2, ldt.calendar, futureAdjust);
+}
+
+LocalDatetime nextClockChange(LocalDatetime ldt)
+{
+	// Find when the clocks next change in the time zone of a LocalDatetime: for daylight savings time, or because the time
+	//	zone changed.  The result is exact, is in wall time, and is the first instant after the change, e.g., 03:00 when the
+	//	clocks go from 02:00 to 03:00.  It is always later than the LocalDatetime, whose uncertainty is not used.
+	//	If there is no later change, the error code is TimeGtMax.
+	return findClockChange(ldt, 1);
+}
+
+LocalDatetime previousClockChange(LocalDatetime ldt)
+{
+	// As nextClockChange, for the last change before a LocalDatetime.  If there is none, the error code is NegativeTime.
+	return findClockChange(ldt, 0);
+}

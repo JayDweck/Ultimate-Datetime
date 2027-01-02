@@ -6,7 +6,7 @@ The **Installers** workflow tests the installers on every system: when one of th
 
 To make a new version:
 
-1. Change the version in `python/pyproject.toml`, `python/ultimate_datetime/__init__.py`, `csharp/UltimateDatetime/UltimateDatetime.csproj`, `r/DESCRIPTION` and `julia/Project.toml`, and what is new in `release_notes.md` here.
+1. Change the version in `python/pyproject.toml`, `python/ultimate_datetime/__init__.py`, `csharp/UltimateDatetime/UltimateDatetime.csproj`, `r/DESCRIPTION`, `julia/Project.toml`, `javascript/package.json` and `UltimateDatetimeDLL/UltimateDatetime.h`, and what is new in `release_notes.md` here.
 2. Rehearse it: open **Actions**, **Downloads**, **Run workflow**, and choose the branch. That builds every file, and tests the installers with them.
 3. Merge that into `master`, and wait for the **Test** workflow to pass there.
 4. Tag it, with the same version:

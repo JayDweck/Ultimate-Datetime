@@ -382,6 +382,38 @@ bool parseClock(const char ** text, Clock * clock)
 	return true;
 }
 
+bool isCompactDate(const char * text)
+{
+	// 20190723, and not a year of 8 digits such as 20190723-01-01 or 13800000 BC
+	int digits = 0;
+	text = skipSpaces(text);
+	while (isdigit((unsigned char) text[digits])) digits++;
+	if (digits != 8 || text[8] == '-') return false;
+	text = skipSpaces(text + 8);
+	return !parseWord(&text, "BC") && !parseWord(&text, "BCE");
+}
+
+bool parseLibraryText(const char * text, DatetimeText * t, Clock * clock)
+{
+	// The forms that the other languages read and write, such as 23-Jul-2019 10:00 +/- 5 minutes UTC and 20190723.  The types try
+	//	their own form first, which has a few more features, such as a time zone that changed since a backup.
+	if (parseDatetimeText(text, t) != 0) return false;
+	memset(clock, 0, sizeof(*clock));
+	clock->fields.year = (int64) t->gigayear * 1000000000 + t->year;
+	clock->fields.month = t->month;
+	clock->fields.day = t->dayOfMonth;
+	clock->fields.hour = t->hour;
+	clock->fields.minute = t->minute;
+	clock->fields.second = t->second;
+	clock->fields.attos = (int64) t->nanosecond * 1000000000 + t->attosecond;
+	clock->hasMonth = (t->datePrecision <= 4);
+	clock->hasDay = (t->datePrecision <= 3);
+	clock->hasTime = (t->datePrecision < 3);
+	clock->hasOffset = (t->hasOffset != 0);
+	clock->offset = t->offset;
+	return true;
+}
+
 PG_FUNCTION_INFO_V1(tai_datetime_in);
 Datum tai_datetime_in(PG_FUNCTION_ARGS)
 {
@@ -390,7 +422,14 @@ Datum tai_datetime_in(PG_FUNCTION_ARGS)
 	Instant t;
 	uint16_t error = 0;
 
-	if (!parseClock(&p, &clock) || *p != '\0' || !clock.hasDay || clock.offset % 6000 != 0)
+	if (isCompactDate(text) || !parseClock(&p, &clock) || *p != '\0')
+	{
+		// An uncertainty cannot be stored, so it is an error
+		DatetimeText t;
+		if (!parseLibraryText(text, &t, &clock) || (t.hasUncertainty && t.precision != NO_PRECISION) || t.timezone[0] != '\0' || t.calendar != 0 ||
+			t.bOrA != 0 || t.frame == 1 || t.keepInstant) clock.hasDay = false;
+	}
+	if (!clock.hasDay || clock.offset % 6000 != 0)
 		TEXT_ERROR(errmsg("invalid input syntax for type %s: \"%s\"", "tai_datetime", text),
 			errhint("Use a UTC time such as \"2016-12-31 23:59:60.5\", with up to 18 decimal places."));
 	// An hour of 24 and a minute of 60 are errors, whatever the offset is

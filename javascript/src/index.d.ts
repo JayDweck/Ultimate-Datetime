@@ -220,6 +220,8 @@ declare abstract class Instant extends Value {
   /** To the millisecond, without the uncertainty */
   toDate(): Date;
   toUtc(): UTCDatetime;
+  /** ISO 8601, such as 2019-03-04T10:00:00-05:00, without the uncertainty or the name of the time zone */
+  toIso(): string;
 }
 interface Instant extends Comparisons<UTCDatetime | LocalDatetime> {}
 
@@ -231,6 +233,10 @@ export class UTCDatetime extends Instant {
   static fromDate(date: Date, options?: Uncertain & { futureAdjust?: FutureAdjust | number }): UTCDatetime;
   static now(options?: Uncertain): UTCDatetime;
   static fromBytes(bytes: Uint8Array): UTCDatetime;
+  /** Read text, such as '2019-03-04 10:00 ± 5 minutes', or what toString and toIso write.  20190304, 2019-03-04 and 4-Mar-2019 are clear.
+   * Avoid 03/04/2019, which is 4 March, as in the US, and 03.04.2019, which is 3 April, as in the UK.  Without an uncertainty, the digits
+   * are the precision: 20190304 is the whole day. */
+  static fromText(text: string, options?: { futureAdjust?: FutureAdjust | number }): UTCDatetime;
   toZone(zone: string, options?: { frame?: Frame | number; calendar?: Calendar }): LocalDatetime;
   adjust(): UTCDatetime;
   add(other: TAIRelDatetime | RelCalCoords): UTCDatetime;
@@ -247,6 +253,13 @@ export class LocalDatetime extends Instant {
   /** In this computer's time zone, unless you give another */
   static now(zone?: string, options?: Uncertain): LocalDatetime;
   static fromBytes(bytes: Uint8Array): LocalDatetime;
+  /** Read text with a time zone, such as '2019-03-04 10:00 America/New_York'.  The zone is for text that has none.  If that text has an
+   * offset from UTC, or is in UTC, it is converted to the zone.  See UTCDatetime.fromText for the forms of dates. */
+  static fromText(text: string, zone?: string, options?: { futureAdjust?: FutureAdjust | number }): LocalDatetime;
+  /** The first instant after the clocks next change in this time zone, or null if there is no later change */
+  nextClockChange(): LocalDatetime | null;
+  /** The first instant after the clocks last changed before this time, or null if there is no earlier change */
+  previousClockChange(): LocalDatetime | null;
   readonly zone: string;
   readonly calendar: Calendar;
   readonly frame: Frame;
@@ -264,5 +277,12 @@ export class LocalDatetime extends Instant {
 
 /** The names of the time zones, in order */
 export function timeZones(options?: { olderNames?: boolean }): string[];
+
+/** The version of the C library, such as 2.2.0 */
+export const libraryVersion: string;
+/** The release of the IANA time zones, such as 2026f */
+export const timeZoneVersion: string;
+/** The date of the last leap second that the library knows */
+export const lastLeapSecond: DateCoords;
 
 export {}; // So that only the names above with "export" are public

@@ -29,6 +29,7 @@ cumLeapSecondsAdj calcTicks julianUntilCoords gregorianFromCoords julianToUTCGre
 getTickBits getMaxTZNameLength adjustCalCoords addRelTicksAcrossJump
 nextUnit endOfUnit createUncertainTime uncertainTimeOfUTCDatetime uncertainTimeOfLocalDatetime compareUncertainTimes diffUncertainTimes
 halfLengthInSeconds
+parseDatetimeText createUTCDatetimeFromText asISODatetime
 deriveUTCDatetimeNearJump numLeapDays numDaysToSkip lastJulianDate firstGregorianDate""".split())
 
 # These stop the program, on purpose, if the time zones or frames are different
@@ -135,6 +136,18 @@ static char * someZone(void)
 	if (chance(4)) return someText(other[between(0, 7)]);
 	if (chance(40)) return someText(usual[between(0, 14)]);
 	return someText(getTimeZoneName((uint32_t)between(0, 360), chance(80) ? 0 : (uint32_t)between(0, 3)));
+}
+static char * someDateText(void)
+{
+	static const char * const usual[] = { "2019-07-23T10:00:00.25-04:00", "20190723T100000Z", "07/23/2019 10:00", "23.07.2019", "13,826,151,189 BCE", "0 +/- 5 gigayears",
+		"23-Jul-2019 10:00:00.123456789 123456789 +/- 0.5 attosecond America/New_York (+) Julian", "2018-11-04 01:30 America/New_York", "31-Dec-2016 23:59:60 UTC",
+		"1752-09-02 12:00:00-00:01:15 Europe/London to the second (standard, Julian to 1752-09-02, keep instant)", "99,999,999,999 +/- 9 years", "-0043-03-15 \xC2\xB1 12 hours" };
+	static const char characters[] = "0123456789 -+/:.,()TZhJulBCEto\xC2\xB1";
+	char * text = someText(usual[between(0, 11)]);
+	size_t length = strlen(text);
+	int i;
+	for (i = chance(50) ? 0 : (int)between(1, 4); i > 0; i--) text[between(0, (int64_t)length - 1)] = characters[between(0, (int64_t)sizeof(characters) - 2)];
+	return text;
 }
 static char * someOffsetType(void)
 {
@@ -275,6 +288,14 @@ static void showSum(double want, double sum, RelCalCoords r, const char * result
 }
 /* Nothing is after the last year, so a month or year that would end after it is shorter */
 static int atEnd(int gigayear, int64_t year) { return gigayear == 99 && year == 999999999; }
+static int clocksChangedNear(LocalDatetime t)
+{
+	/* Whether the offset from UTC is different an hour before and after */
+	TAIRelDatetime hour = createTAIRelDatetime(0, 0, 1, 0, 0, 0, 0, 0, 99, 0);
+	LocalDatetime before = subtractRelFromLocalDatetime(t, hour, 1), after = addRelToLocalDatetime(t, hour, 1);
+	return before.ldtInit == 0 && after.ldtInit == 0 &&
+		doubleSecondsRelDatetime(utcOffsetOfLocalDatetime(before)) != doubleSecondsRelDatetime(utcOffsetOfLocalDatetime(after));
+}
 static void checkAddCalendar(UTCDatetime u, LocalDatetime t, RelCalCoords r)
 {
 	char text[200];
@@ -298,6 +319,8 @@ static void checkAddCalendar(UTCDatetime u, LocalDatetime t, RelCalCoords r)
 		if (b.gigayear == 0 && (b.year == 1867 || b.year == 1892 || b.year == 1969) && t.precision == 3) jump = 86400;
 		/* These days were skipped in Manila, Guam, Kwajalein, Kiribati, Samoa and Tokelau, so a day that ends in one is shorter */
 		if (b.gigayear == 0 && (b.year == 1844 || b.year == 1845 || b.year == 1993 || b.year == 1994 || b.year == 1995 || b.year == 2011) && t.precision == 3) least = 0;
+		/* An hour that the clocks skipped a part of is shorter, e.g., 00:30 to 01:00 on 1 Jan 1950 in Apia */
+		if (t.precision == 2 && t.uncertainty == 0 && clocksChangedNear(b)) least = 0;
 		if (want > 1e-17 && ((sum < least * want && !atEnd(b.gigayear, b.year)) || sum > most * want + jump)) { wrong("a local time plus a calendar length has another uncertainty"); showSum(want, sum, r, asStringLocalDatetime(b, text), b.tai); }
 	}
 }
@@ -356,6 +379,8 @@ def make_call(result, function, arguments):
                 before.append("char * %s = someZone(); PRINT(\"\\\"%%s\\\" \", %s);" % (variable, variable))
             elif name == "offsetType":
                 before.append("char * %s = someOffsetType(); PRINT(\"\\\"%%s\\\" \", %s);" % (variable, variable))
+            elif name == "text":
+                before.append("char * %s = someDateText(); PRINT(\"\\\"%%s\\\" \", %s);" % (variable, variable))
             elif name == "buffer":
                 before.append("char * %s = newBuffer(1600);" % variable)
             elif name.startswith("string") or name == "tickElemString":

@@ -22,6 +22,12 @@ function fail(code) {
     'E.g., for 50 megayears, use a precision of 12, which is 10 megayears, and 5.';
   throw new DatetimeError(message, code);
 }
+/** For text that could not be read */
+function failReading(code, text) {
+  if (code === 3) throw new DatetimeError(`"${text}" is not a date and time that can be read.  Use a form such as 20190304, 2019-03-04 10:00 or 4-Mar-2019 10:00 ± 5 minutes.`, code);
+  if (code === 0x8000) throw new RepeatedTimeError(`The clocks went back, so the local time in "${text}" happened twice.  Add (-) for the first or (+) for the second, or the offset from UTC, such as -04:00.`, code);
+  fail(code);
+}
 function failLength(code) {
   const message = call('reportTAIRelConstructionError', TEXT, code, BUFFER, 1600, 0).replace('FAILED ', '');
   throw code === 1 ? new DateRangeError(message) : new DatetimeError(message);
@@ -102,6 +108,12 @@ const RANGE = { precision: 'exact', uncertainty: 0 };
 
 const clean = (text) => text.replaceAll('+/-', '±').replace(/\^(-?)0*(\d+)/g, (_, minus, digits) => // Show 10^-05 as 10⁻⁵
   (minus ? '⁻' : '') + [...digits].map((d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]).join(''));
+/** Text to read.  call() shortens long text, which could hide a mistake at its end, and no date is that long. */
+function dateText(value) {
+  if (typeof value !== 'string') throw new TypeError('The date and time must be a string');
+  const text = value.replaceAll('±', '+/-');
+  return text.length > 200 ? '?' : text;
+}
 const withoutZone = (text) => clean(text.replaceAll(' UTC', '').replaceAll(' Universal', ''));
 
 // ---- Values
@@ -394,6 +406,13 @@ export class UTCDatetime extends Instant {
   }
   static now(options = {}) { return UTCDatetime.fromDate(new Date(), { precision: 'millisecond', ...options }); }
   static fromBytes(data) { return fromBytes(UTCDatetime, UTC, data); }
+  static fromText(text, options = {}) {
+    const p = parts(options, { futureAdjust: 'keepTime' }, 'UTCDatetime'), data = call('readUTCDatetime', UTC, dateText(text), adjustment(p.futureAdjust));
+    const code = view(data).getUint16(32, true);
+    if (code) failReading(code, text);
+    return make(UTCDatetime, data);
+  }
+  toIso() { return call('asISOUTCDatetime', TEXT, this[DATA], BUFFER); }
   /** To the millisecond, without the uncertainty */
   toDate() {
     if (this.second === 60) throw new DatetimeError('A Date cannot represent a leap second');
@@ -449,6 +468,19 @@ export class LocalDatetime extends Instant {
   }
   static now(zone = Intl.DateTimeFormat().resolvedOptions().timeZone, options = {}) { return UTCDatetime.now(options).toZone(zone); }
   static fromBytes(data) { return fromBytes(LocalDatetime, LOCAL, data); }
+  static fromText(text, zone = '', options = {}) {
+    const p = parts(options, { futureAdjust: 'keepTime' }, 'LocalDatetime');
+    const data = call('readLocalDatetime', LOCAL, dateText(text), zoneName(zone), adjustment(p.futureAdjust)), code = view(data).getUint16(42, true);
+    if (code) failReading(code, text);
+    return make(LocalDatetime, data);
+  }
+  toIso() { return call('asISOLocalDatetime', TEXT, this[DATA], BUFFER); }
+  nextClockChange() { return this.#change('nextClockChange', 2); }
+  previousClockChange() { return this.#change('previousClockChange', 1); }
+  #change(name, none) {
+    const data = call(name, LOCAL, this[DATA]);
+    return view(data).getUint16(42, true) === none ? null : make(LocalDatetime, data);
+  }
   toDate() { return this.toUtc().toDate(); }
   get #fields() { return view(this[DATA]).getUint32(36, true); }
   get #coords() { return validLocalCal(call('createLocalCalCoordsDTFromLocalDatetime', LOCALCAL, this[DATA])); }
@@ -509,3 +541,8 @@ export function timeZones({ olderNames = false } = {}) {
   for (let zone = 0; name(zone, 0); zone++) for (let i = 0; (i === 0 || olderNames) && name(zone, i); i++) names.push(name(zone, i));
   return names.sort();
 }
+
+// What the C library has.  Saved times may need adjust() after any of these changes.
+export const libraryVersion = call('getLibraryVersion', TEXT);
+export const timeZoneVersion = call('getTimeZoneDataVersion', TEXT);
+export const lastLeapSecond = make(DateCoords, call('getLastLeapSecond', DATE));

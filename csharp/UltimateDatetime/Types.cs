@@ -32,6 +32,8 @@ namespace UltimateDatetime
     [Flags]
     public enum ErrorCode
     {
+        /// <summary>Text that is not a date.  A date cannot have both BeforeBigBang and AfterLastDate.</summary>
+        Unreadable = 0x0003,
         None = 0, BeforeBigBang = 0x0001, AfterLastDate = 0x0002, Year = 0x0004, Month = 0x0008, Day = 0x0010,
         Calendar = 0x0020, Time = 0x0040, Nanosecond = 0x0080, Attosecond = 0x0100, NotALeapSecond = 0x0200,
         Precision = 0x0400, FutureAdjust = 0x0800, Zone = 0x1000, Frame = 0x2000, Skipped = 0x4000, Repeated = 0x8000
@@ -376,6 +378,15 @@ namespace UltimateDatetime
             return new UTCDatetime(Native.deriveUTCDatetime(new CTicks { Seconds = (ulong)seconds, Attoseconds = (ulong)rest },
                 Native.Signed((int)precision), Native.Signed(uncertainty), Native.Byte((int)futureAdjust)));
         }
+        /// <summary>Read text, such as "2019-03-04 10:00 ± 5 minutes", or what ToString and ToIso write.  20190304, 2019-03-04 and
+        /// 4-Mar-2019 are clear.  Avoid 03/04/2019, which is 4 March, as in the US, and 03.04.2019, which is 3 April, as in the UK.
+        /// Without an uncertainty, the digits are the precision: 20190304 is the whole day.</summary>
+        public static UTCDatetime Parse(string text, FutureAdjust futureAdjust = FutureAdjust.KeepTime)
+        {
+            CUtc value = Native.readUTCDatetime(Native.DateText(text), Native.Byte((int)futureAdjust));
+            if (value.Init != 0) Native.RaiseReading(value.Init, text);
+            return new UTCDatetime(value);
+        }
         /// <summary>Create from a DateTimeOffset, on or after 15 October 1582</summary>
         public static UTCDatetime FromDateTimeOffset(DateTimeOffset value, Precision precision = Precision.Exact, int uncertainty = 0, FutureAdjust futureAdjust = FutureAdjust.KeepTime)
         {
@@ -421,6 +432,12 @@ namespace UltimateDatetime
             new LocalDatetime(Native.createLocalDatetimeFromUTCDatetime(Value, Native.Text(zone), Native.Byte((int)frame), Native.Calendar(calendar), NextAdjust));
         /// <summary>Update a value that was saved before leap seconds were added to the library</summary>
         public UTCDatetime Adjust() => new UTCDatetime(Native.adjustUTCDatetime(Value));
+        /// <summary>ISO 8601, such as 2019-03-04T10:00:00Z, without the uncertainty</summary>
+        public unsafe string ToIso()
+        {
+            byte* s = stackalloc byte[130];
+            return Native.Text(Native.asISOUTCDatetime(Value, s));
+        }
         public override string ToString() => ToString(Calendar.Gregorian);
         public unsafe string ToString(Calendar calendar)
         {
@@ -478,6 +495,25 @@ namespace UltimateDatetime
                 Native.Byte(minute), Native.Byte(second), Native.Fraction(nanosecond), Native.Fraction(attosecond), Native.Signed((int)precision),
                 Native.Signed(uncertainty), Native.Calendar(calendar), Native.Text(zone), Native.Byte((int)frame), Native.Byte((int)occurrence),
                 Native.Byte((int)futureAdjust))) { }
+        /// <summary>Read text with a time zone, such as "2019-03-04 10:00 America/New_York".  The zone is for text that has none.  If that
+        /// text has an offset from UTC, or is in UTC, it is converted to the zone.  See UTCDatetime.Parse for the forms of dates.</summary>
+        public static LocalDatetime Parse(string text, string? zone = null, FutureAdjust futureAdjust = FutureAdjust.KeepTime)
+        {
+            CLocal value = Native.readLocalDatetime(Native.DateText(text), Native.Text(zone ?? ""), Native.Byte((int)futureAdjust));
+            if (value.Init != 0) Native.RaiseReading(value.Init, text);
+            return new LocalDatetime(value);
+        }
+        /// <summary>ISO 8601, such as 2019-03-04T10:00:00-05:00, without the time zone or the uncertainty</summary>
+        public unsafe string ToIso()
+        {
+            byte* s = stackalloc byte[130];
+            return Native.Text(Native.asISOLocalDatetime(Value, s));
+        }
+        /// <summary>The first instant after the clocks next change in this time zone, or null if there is no later change</summary>
+        public LocalDatetime? NextClockChange() => Change(Native.nextClockChange(Value), ErrorCode.AfterLastDate);
+        /// <summary>The first instant after the clocks last changed before this time, or null if there is no earlier change</summary>
+        public LocalDatetime? PreviousClockChange() => Change(Native.previousClockChange(Value), ErrorCode.BeforeBigBang);
+        private static LocalDatetime? Change(CLocal value, ErrorCode none) => value.Init == (int)none ? null : new LocalDatetime(value);
         /// <summary>The time of the computer's clock, in a time zone</summary>
         public static LocalDatetime Now(string zone, Precision precision = Precision.Microsecond, int uncertainty = 0) => UTCDatetime.Now(precision, uncertainty).ToZone(zone);
         /// <summary>Create from the date and time of a DateTime, as a local time in a zone.  Its Kind is ignored.</summary>
@@ -622,5 +658,16 @@ namespace UltimateDatetime
             return names;
         }
         private static string Name(uint zone, uint name) => Native.Text(Native.getTimeZoneName(zone, name));
+    }
+
+    /// <summary>What the C library has.  Saved times may need Adjust after any of these changes.</summary>
+    public static class Library
+    {
+        /// <summary>The version, such as 2.2.0</summary>
+        public static string Version => Native.Text(Native.getLibraryVersion());
+        /// <summary>The release of the IANA time zones, such as 2026f</summary>
+        public static string TimeZoneVersion => Native.Text(Native.getTimeZoneDataVersion());
+        /// <summary>The date of the last leap second that it knows</summary>
+        public static DateCoords LastLeapSecond => new DateCoords(Native.getLastLeapSecond());
     }
 }

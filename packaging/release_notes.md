@@ -1,27 +1,37 @@
 Dates and times from the Big Bang to the year 100 billion, to a resolution of one attosecond, with precision, uncertainty, leap seconds, time zones and historical calendars.
 
-## New in 2.1.0
+## New in 2.2.0
 
-**Julia has a real package.** Add it once, then `using UltimateDatetime` loads it in a moment. [The manual](https://github.com/JayDweck/Ultimate-Datetime/blob/master/MANUAL.md#14-julia) describes it.
+**Read dates and times from text**, in every language. Whatever the library writes, it can read back, with the uncertainty and the time zone:
 
-- An invalid date or time is an exception, such as `SkippedTimeError`, in place of a printed message and an empty `Nullable`.
-- Times can be sorted, and used in `unique`, `Set` and `Dict`, even if they are uncertain.
-- Ranges, such as `start:RelCalCoords(months=1):stop`, and whole arrays, such as `times .+ TAIRelDatetime(hours=1)`.
-- Conversion to and from Julia's own `Dates`, and `now`.
-- Long names for the arguments, such as `year` and `precision=:minute`, beside the short ones.
+```python
+>>> LocalDatetime.from_text("20190304 10:00 America/New_York ± 5 minutes")
+<LocalDatetime 04-Mar-2019 10:00 ± 5 minutes America/New_York>
+```
 
-**The demonstrations show their code.** As you change a date, you see how to do the same in the language that you chose, and can copy it.
+Write dates as `20190304` or `2019-03-04`, which everybody reads in the same way. **Avoid `03/04/2019`, which is read as 4 March, as in the US, and `03.04.2019`, which is read as 3 April, as in the UK.** [The manual](https://github.com/JayDweck/Ultimate-Datetime/blob/master/MANUAL.md#dates-in-text) has all the forms.
 
-**Installers** for Windows, Linux and macOS, for people who use the library and for those who change it.
+- **ISO 8601**, such as `2019-03-04T10:00:00-05:00`, to exchange dates with other programs.
+- **The next or previous clock change** of a time zone.
+- **The versions** of the library and its time zones, and the last leap second that it knows. Save them with your values, to know when to adjust them.
+- **PostgreSQL** also reads the text of the other languages. There, a time without an uncertainty is still exact.
 
-### If you use Julia
+| | Read text | ISO 8601 | Clock changes |
+|---|---|---|---|
+| C | `readUTCDatetime`, `readLocalDatetime` | `asISOUTCDatetime`, `asISOLocalDatetime` | `nextClockChange`, `previousClockChange` |
+| C++ | `fromText` | `toIso` | `nextClockChange`, `previousClockChange` |
+| C# | `Parse` | `ToIso` | `NextClockChange`, `PreviousClockChange` |
+| JavaScript | `fromText` | `toIso` | `nextClockChange`, `previousClockChange` |
+| Julia | `UTCDatetime(text)`, `LocalDatetime(text)` | `isoString` | `nextClockChange`, `previousClockChange` |
+| Python | `from_text` | `to_iso` | `next_clock_change`, `previous_clock_change` |
+| R | `utc_from_text`, `local_from_text` | `to_iso` | `next_clock_change`, `previous_clock_change` |
 
-The package replaces `UltimateDT.jl`. Your types, operators and short names are the same. Change `include("Julia Integration/UltimateDT.jl")` to `using UltimateDatetime`, and catch a `DatetimeError` where you tested for an empty `Nullable`. A `DateCoords` is shown without a time, and a `CalCoords` without "UTC". The other languages have no changes of this kind.
+### Results that changed
 
-### Also new, and corrected
+- **1 to 4 billion BCE, to the nearest 10 billion years, is now 0.** It was not rounded, and 2 to 4 billion BCE was shown as "0,000,000,000 BCE".
+- **In PostgreSQL, 8 digits are now a date.** `20190304 +/- 5 minutes` was in the year 20,190,304. Write that year as `20190304-01-01`.
 
-- The difference of a local time from UTC is found by the C library. In Python, `utc_offset` is about 12 times faster. It is new in Julia, as `utcOffset`, and in C, as `utcOffsetOfLocalDatetime`.
-- R left out powers of 10 if it could not show characters such as ⁻¹, so an uncertain 0.1 was shown as "1.0 x 10". It now shows `10^-1`.
+If you use a version before 2.1.0 with Julia, please read [what it changed](https://github.com/JayDweck/Ultimate-Datetime/releases/tag/v2.1.0).
 
 If you use a version before 2.0.0, please read [what it changed](https://github.com/JayDweck/Ultimate-Datetime/releases/tag/v2.0.0): a date without an uncertainty is now the whole day.
 

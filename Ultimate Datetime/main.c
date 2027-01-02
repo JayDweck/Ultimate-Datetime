@@ -501,6 +501,10 @@ static void regressionChecks(FILE *ofp)
 		reportCheck(ofp, sum.uncertainty == -12 && canEqualUTCDatetimes(sum, AT(22, 15)) && !canEqualUTCDatetimes(sum, AT(23, 15)),
 			"July 23rd +/- 12 hours is from noon to noon");
 		reportCheck(ofp, createUTCDatetime(0, 2015, 1, 1, 0, 0, 0, 0, 0, 6, 0, 0, 1).uncertainty == -5, "A decade is approximate");
+		sum = createUTCDatetime(-3, -999999999, 1, 1, 0, 0, 0, 0, 0, 15, 0, 0, 1);
+		reportCheck(ofp, sum.gigayear == 0 && sum.year == 1 && strcmp(asStringUTCDatetime(sum, stringResult, 0), "0 BCE +/- 5 gigayears UTC") == 0 &&
+			createUTCDatetime(-4, -5, 1, 1, 0, 0, 0, 0, 0, 15, 0, 0, 1).gigayear == 0 && createUTCDatetime(-5, 0, 1, 1, 0, 0, 0, 0, 0, 15, 0, 0, 1).gigayear == -9,
+			"4 billion BCE is 0 to the nearest 10 billion years");
 		#undef AT
 	}
 

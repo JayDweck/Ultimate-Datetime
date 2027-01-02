@@ -80,5 +80,7 @@ extern const char * skipSpaces(const char * p);
 extern int parseNumber(const char ** p, int maxDigits, int64 * value);
 extern bool parseWord(const char ** p, const char * word);
 extern bool parseClock(const char ** p, Clock * clock);
+extern bool isCompactDate(const char * text);
+extern bool parseLibraryText(const char * text, DatetimeText * t, Clock * clock);
 
 #endif

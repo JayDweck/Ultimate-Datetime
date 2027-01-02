@@ -217,6 +217,7 @@ Checked with 240,000 times, half close to the jumps: all were within 1 attosecon
 - **5.36 Results outside the range of dates.** Subtracting past the Big Bang returned the Big Bang; it is now `NegativeTime`. Julia showed nonsense after the last date, and now reports an error.
 - **5.37 The C headers could only be included in one file.** They now have include guards and `static inline` functions.
 - **5.38 Smaller ones.** `&= !Flag` cleared every error instead of one, in 6 places. Zero could be negative, so it was not equal to zero. An `UncertainDouble` of 1.5 became 1.5000000000000002. A ratio with a denominator of 0 displayed as "I x 10F", now "Infinity". Julia's `TAIRelDatetime` ignored the days when `dfrac` or `splusfrac` was given, and now reports an error.
+- **5.39 To the nearest 10 billion years, 1 to 4 billion BCE was not rounded to 0** (found on 2027-01-01 by reading text back). It kept its value, and 2 to 4 billion BCE was written as "0,000,000,000 BCE". The rounded number of billions was only used if it was not 0. Values saved by 2.1.0 keep their ticks.
 
 For 120,000 random cases, dates, local times, comparisons and weekday results are identical before and after these fixes; only the last digits of decimal calculations changed.
 - **5.17 (fixed)** The Visual Studio solution maps the x64 **Release** configuration to **Debug**, so a Release build produces Debug DLLs (from reading).
