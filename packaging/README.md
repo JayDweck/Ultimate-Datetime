@@ -20,6 +20,8 @@ To make a new version:
 6. To put the Python packages of that release on [PyPI](https://pypi.org/project/ultimate-datetime/), open **Actions**, **PyPI**, **Run workflow**, and type the tag. A version on PyPI cannot be replaced.
 7. To put the C# package on [NuGet](https://www.nuget.org/packages/UltimateDatetime), do the same with **NuGet**. It makes one package from the libraries of all systems in the release, and runs the C# tests with it on each of them first.
 
+R needs nothing: [R-universe](https://jaydweck.r-universe.dev) builds the package from `master` by itself, after each change. The repository `jaydweck.r-universe.dev` tells it where that is.
+
 | File | What it does |
 |---|---|
 | `make_downloads.py` | Puts the files for a download in a folder, and compresses it |

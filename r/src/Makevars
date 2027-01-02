@@ -1,3 +1,2 @@
 # The C library is compiled into this package.  udt.c and loc.c include its source files from the project folder.
-# -w hides warnings about the style of the generated time zone tables.
-PKG_CFLAGS = $(C_VISIBILITY) -w
+PKG_CFLAGS = $(C_VISIBILITY)

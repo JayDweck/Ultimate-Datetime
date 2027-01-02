@@ -2015,7 +2015,11 @@ The R package, `r/`, needs R 4.2 or later. Everything in it works on whole vecto
 
 ### Install it
 
-The package compiles the C library itself, so you don't need to build that first. R needs its usual tools for compiling packages: [Rtools](https://cran.r-project.org/bin/windows/Rtools/) on Windows, Xcode's command line tools on macOS, or `r-base-dev` on Debian and Ubuntu. Then, in R, with the project folder as the working directory:
+```r
+install.packages("ultimatedatetime", repos = c("https://jaydweck.r-universe.dev", "https://cloud.r-project.org"))
+```
+
+On Windows and macOS, that is ready to use. Elsewhere, R compiles it, which takes less than a minute. To install it from the project folder instead, you don't need to build the C library first, as the package compiles that itself. R needs its usual tools for compiling packages: [Rtools](https://cran.r-project.org/bin/windows/Rtools/) on Windows, Xcode's command line tools on macOS, or `r-base-dev` on Debian and Ubuntu. Then, in R, with the project folder as the working directory:
 
 ```r
 install.packages("./r", repos = NULL, type = "source")
