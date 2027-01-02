@@ -2,7 +2,7 @@
 import ctypes
 import os
 import sys
-from ctypes import POINTER, Structure, c_char_p, c_double, c_int, c_int8, c_int32, c_uint8, c_uint16, c_uint32, c_uint64
+from ctypes import POINTER, Structure, c_char_p, c_double, c_int, c_int8, c_int32, c_int64, c_uint8, c_uint16, c_uint32, c_uint64
 from pathlib import Path
 
 E9 = 10**9
@@ -70,6 +70,18 @@ class Uncertain(Structure):
     _fields_ = [("value", c_double), ("precision", c_double), ("uncertainty", c_double)]
 
 
+class Unix(Structure):
+    _fields_ = [("seconds", c_int64), ("nanosecond", c_uint32), ("attosecond", c_uint32), ("init", c_uint16)]
+
+
+class Julian(Structure):
+    _fields_ = [("day", c_int64), ("fraction", c_double), ("init", c_uint16)]
+
+
+class GPS(Structure):
+    _fields_ = [("week", c_int64), ("second", c_uint32), ("nanosecond", c_uint32), ("attosecond", c_uint32), ("init", c_uint16)]
+
+
 def _file_name(name):
     if sys.platform == "win32":
         return name + ".dll"
@@ -116,7 +128,7 @@ def addresses():
             for library in (udt, loc) for name, function in vars(library).items()
             if hasattr(function, "argtypes") and not isinstance(function, type)}
 
-i8, i32, u8, u16, u32, dbl, text = c_int8, c_int32, c_uint8, c_uint16, c_uint32, c_double, c_char_p
+i8, i32, i64, u8, u16, u32, dbl, text = c_int8, c_int32, c_int64, c_uint8, c_uint16, c_uint32, c_double, c_char_p
 
 DATE = [i8, i32, u8, u8]  # gigayear, year, month, day
 TIME = [u8, u8, u8, u32, u32]  # hour, minute, second, nanosecond, attosecond
@@ -192,6 +204,17 @@ _declare(udt, {
     "readUTCDatetime": (UTC, [text, u8]),
     "asISOUTCDatetime": (text, [UTC, text]),
     "getLibraryVersion": (text, []),
+    "readTAIRelDatetime": (Rel, [text]),
+    "readRelCalCoords": (RelCal, [text]),
+    "unixTimeOfUTCDatetime": (Unix, [UTC]),
+    "createUTCDatetimeFromUnixTime": (UTC, [i64, u32, u32, i8, i8, u8]),
+    "julianDateOfUTCDatetime": (Julian, [UTC]),
+    "createUTCDatetimeFromJulianDate": (UTC, [i64, dbl, i8, i8, u8]),
+    "gpsTimeOfUTCDatetime": (GPS, [UTC]),
+    "createUTCDatetimeFromGPSTime": (UTC, [i64, u32, u32, u32, i8, i8, u8]),
+    "roundUTCDatetime": (UTC, [UTC, i8, u8, u8]),
+    "commonRangeUTCDatetimes": (c_int, [POINTER(UTC), c_int, POINTER(UTC), POINTER(UTC)]),
+    "probabilityLessUTCDatetimes": (dbl, [UTC, UTC]),
     "getLastLeapSecond": (Date, []),
     "reportUTCConstructionError": (text, [u16, text, c_int, c_int]),
     "reportTAIRelConstructionError": (text, [u8, text, c_int, c_int]),
@@ -209,6 +232,10 @@ _declare(loc, {
     "nextClockChange": (Local, [Local]),
     "previousClockChange": (Local, [Local]),
     "getTimeZoneDataVersion": (text, []),
+    "getTimeZoneAbbreviation": (text, [Local, text]),
+    "roundLocalDatetime": (Local, [Local, i8, u8, u8]),
+    "commonRangeLocalDatetimes": (c_int, [POINTER(Local), c_int, POINTER(Local), POINTER(Local)]),
+    "probabilityLessLocalDatetimes": (dbl, [Local, Local]),
     "translateLocalDatetime": (Local, [Local, text, u8]),
     "asStringLocalDatetime": (text, [Local, text]),
     "getLDTTimeZoneName": (text, [Local]),

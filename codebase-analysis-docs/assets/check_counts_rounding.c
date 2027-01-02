@@ -28,11 +28,11 @@ static void expectCal(const char * text, const char * expected)
 	if (r.rccInit != 0) sprintf(s, "%02x", r.rccInit); else asStringRelCalCoords(r, s);
 	expect("period", text, s, expected);
 }
-static void expectCounts(const char * text, const char * unix, const char * julian, const char * gps)
+static void expectCounts(const char * text, const char * unixTime, const char * julian, const char * gps)
 {
 	UTCDatetime u = readUTCDatetime(text, 1);
 	UnixTime x = unixTimeOfUTCDatetime(u); JulianDate j = julianDateOfUTCDatetime(u); GPSTime g = gpsTimeOfUTCDatetime(u);
-	sprintf(s, "%lld.%09u", (long long)x.seconds, x.nanosecond); /* Negative seconds plus a positive fraction */ expect("Unix", text, s, unix);
+	sprintf(s, "%lld.%09u", (long long)x.seconds, x.nanosecond); /* Negative seconds plus a positive fraction */ expect("Unix", text, s, unixTime);
 	sprintf(s, "%lld %.9f", (long long)j.day, j.fraction); expect("Julian", text, s, julian);
 	sprintf(s, "%lld %u.%09u", (long long)g.week, g.second, g.nanosecond); expect("GPS", text, s, gps);
 }
