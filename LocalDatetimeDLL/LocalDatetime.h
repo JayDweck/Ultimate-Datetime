@@ -993,6 +993,12 @@ DLLExport LocalDatetime readLocalDatetime(const char text[], const char timezone
 // Format a LocalDatetime as ISO 8601, e.g., 2019-07-23T10:00:00-04:00.  stringLDT must be dimensioned at least 130.
 DLLExport const char * asISOLocalDatetime(LocalDatetime ldt, char stringLDT[]);
 
+// Find when the clocks next change in the time zone of a LocalDatetime, or last changed before it: for daylight savings time,
+//	or because the time zone changed.  The result is the first instant after the change, e.g., 03:00 when the clocks go from
+//	02:00 to 03:00.  If there is none, the error code is TimeGtMax for the next and NegativeTime for the previous.
+DLLExport LocalDatetime nextClockChange(LocalDatetime ldt);
+DLLExport LocalDatetime previousClockChange(LocalDatetime ldt);
+
 #ifdef __cplusplus
 }
 #endif
