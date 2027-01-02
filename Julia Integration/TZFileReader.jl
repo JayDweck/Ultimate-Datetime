@@ -488,8 +488,11 @@ function addBoundaryRules(versions::Array{TZRule})
       if (!previousYearHasRules && (last.hoursSaved != 0 || last.minutesSaved != 0) &&
           effectiveOrder(active[1]) != 10100)
         # Standard time until the first transition of the year
+        #   Its letters are those of the last change, which can be many years before, or of the first standard time
         standard = [v for v in group if v.hoursSaved == 0 && v.minutesSaved == 0]
-        push!(out, jan1(name, year, year, 0, 0, length(standard) > 0 ? standard[1].abbrevChars : ""))
+        letters = (current !== nothing && current.hoursSaved == 0 && current.minutesSaved == 0 ? current.abbrevChars :
+                   length(standard) > 0 ? standard[1].abbrevChars : "")
+        push!(out, jan1(name, year, year, 0, 0, letters))
       end
       current = last
       previousYearHasRules = true

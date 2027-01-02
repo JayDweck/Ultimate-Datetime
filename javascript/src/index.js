@@ -1,5 +1,5 @@
 // Ultimate Datetime for JavaScript.  The types are in index.d.ts, and the manual is at https://github.com/JayDweck/Ultimate-Datetime
-import { call, UTC, LOCAL, REL, DATE, CAL, RELCAL, LOCALCAL, OFFSET, UNCERTAIN, TEXT, NUMBER, BUFFER } from './native.js';
+import { callList, call, UTC, LOCAL, REL, DATE, CAL, RELCAL, LOCALCAL, OFFSET, UNCERTAIN, TEXT, NUMBER, BUFFER } from './native.js';
 
 const DATA = Symbol('data');
 const E9 = 1e9, N9 = 10n ** 9n, N18 = 10n ** 18n;
@@ -31,6 +31,10 @@ function failReading(code, text) {
 function failLength(code) {
   const message = call('reportTAIRelConstructionError', TEXT, code, BUFFER, 1600, 0).replace('FAILED ', '');
   throw code === 1 ? new DateRangeError(message) : new DatetimeError(message);
+}
+/** For text that is not a length of time */
+function failReadingLength(text, form) {
+  throw new DatetimeError(`"${text}" is not a length of time that can be read.  Use a form such as ${form}.`, 3);
 }
 const view = (data) => new DataView(data.buffer, data.byteOffset, data.byteLength);
 // Where each structure has its error code
@@ -114,6 +118,7 @@ function dateText(value) {
   const text = value.replaceAll('±', '+/-');
   return text.length > 200 ? '?' : text;
 }
+const lengthText = (value) => { if (typeof value !== 'string') throw new TypeError('The length of time must be a string'); return dateText(value); };
 const withoutZone = (text) => clean(text.replaceAll(' UTC', '').replaceAll(' Universal', ''));
 
 // ---- Values
@@ -189,6 +194,11 @@ export class TAIRelDatetime extends Value {
   static fromDays(days, options = {}) {
     return make(TAIRelDatetime, call('createTAIRelDatetimeFromDayFrac', REL, finite(days, 'days'), ...range(parts(options, RANGE, 'TAIRelDatetime'))));
   }
+  static fromText(text) {
+    const data = call('readTAIRelDatetime', REL, lengthText(text));
+    if (data[32] === 3) failReadingLength(text, '3d 4h ± 5 minutes, or 90 min.  Months and years need a RelCalCoords');
+    return make(TAIRelDatetime, data);
+  }
   static fromBytes(data) { return fromBytes(TAIRelDatetime, REL, data); }
   get totalAttoseconds() {
     const seconds = view(this[DATA]).getBigUint64(16, true), rest = view(this[DATA]).getBigUint64(24, true);
@@ -242,6 +252,11 @@ export class RelCalCoords extends Value {
     if (allYears >= 256n * N9 || allDays >= 0xffffffffn) failLength(1);
     return call('createRelCalCoords', RELCAL, Number(allYears / N9), Number(allYears % N9), Number(allMonths % 12n), Number(allDays), 0, 0,
       Number(rest / N18), Number(rest / N9 % N9), Number(rest % N9), negative ? 1 : 0, ...range(p), byte(named(ENDS_OF_MONTH, p.endOfMonth, 'endOfMonth'), 'endOfMonth'));
+  }
+  static fromText(text) {
+    const data = call('readRelCalCoords', RELCAL, lengthText(text));
+    if (data[30] === 3) failReadingLength(text, '1 year 2 months, or 3 days 4h');
+    return make(RelCalCoords, data);
   }
   static fromBytes(data) { return fromBytes(RelCalCoords, RELCAL, data); }
   #part(value) { return this[DATA][0] && value ? -value : value; }
@@ -358,6 +373,18 @@ export class CalCoords extends Value {
 }
 
 // What UTCDatetime and LocalDatetime both have.  The first 14 bytes, and the ticks, are in the same places.
+const UNIX_UNITS = { second: 1n, millisecond: 1000n, microsecond: 1000000n, nanosecond: N9 };
+function unixUnits(unit) {
+  if (!Object.hasOwn(UNIX_UNITS, unit)) throw new TypeError(`The unit of a Unix time must be one of ${Object.keys(UNIX_UNITS).join(', ')}, and not ${String(unit)}`);
+  return UNIX_UNITS[unit];
+}
+/** Divide BigInts, rounding down.  The result is the quotient and the rest. */
+function divide(a, b) {
+  const rest = ((a % b) + b) % b;
+  return [(a - rest) / b, rest];
+}
+const int64 = (value) => (value > 2n ** 62n ? 2n ** 62n : value < -(2n ** 62n) ? -(2n ** 62n) : value); // The library says which end it is beyond
+
 class Instant extends Value {
   get year() { return fullYear(this[DATA]); }
   get month() { return this[DATA][1]; }
@@ -371,6 +398,31 @@ class Instant extends Value {
   /** Attoseconds of TAI since the Big Bang, as a BigInt */
   get tai() { return ticks(this[DATA]); }
   equals(other) { return other instanceof Instant && this.isEqualRange(other); }
+  toUnix(unit = 'second') {
+    const units = unixUnits(unit), data = view(call('unixTimeOfUTCDatetime', 24, this.toUtc()[DATA]));
+    const total = data.getBigInt64(0, true) * units + BigInt(data.getUint32(8, true)) / (N9 / units);
+    return units > 1000n ? total : Number(total);
+  }
+  toJulianDate() {
+    const data = view(call('julianDateOfUTCDatetime', 24, this.toUtc()[DATA]));
+    return Number(data.getBigInt64(0, true)) + data.getFloat64(8, true);
+  }
+  toGps() {
+    const data = view(call('gpsTimeOfUTCDatetime', 24, this.toUtc()[DATA]));
+    return { week: Number(data.getBigInt64(0, true)), seconds: data.getUint32(8, true) + (data.getUint32(12, true) + data.getUint32(16, true) / 1e9) / 1e9 };
+  }
+  roundTo(unit, count = 1) { return this.#round(unit, count, 0); }
+  roundDown(unit, count = 1) { return this.#round(unit, count, 1); }
+  roundUp(unit, count = 1) { return this.#round(unit, count, 2); }
+  #round(unit, count, mode) {
+    const [name, Type, size] = this instanceof UTCDatetime ? ['roundUTCDatetime', UTCDatetime, UTC] : ['roundLocalDatetime', LocalDatetime, LOCAL];
+    return make(Type, call(name, size, this[DATA], signed(named(PRECISIONS, unit, 'unit'), 'unit'), byte(count, 'count'), mode));
+  }
+  probabilityBefore(other) {
+    expect(other, UTCDatetime, LocalDatetime);
+    if (this instanceof UTCDatetime && other instanceof UTCDatetime) return call('probabilityLessUTCDatetimes', NUMBER, this[DATA], other[DATA]);
+    return call('probabilityLessLocalDatetimes', NUMBER, inUtcZone(this)[DATA], inUtcZone(other)[DATA]);
+  }
   /** -1, 0 or 1, from the middle of each range, to sort */
   compareTo(other) { return this.isLessMidpoint(other) ? -1 : this.isGreaterMidpoint(other) ? 1 : 0; }
 }
@@ -395,6 +447,27 @@ export class UTCDatetime extends Instant {
     view(data).setBigUint64(0, total / N18, true);
     view(data).setBigUint64(8, total % N18, true);
     return make(UTCDatetime, call('deriveUTCDatetime', UTC, data, ...range(p), adjustment(p.futureAdjust)));
+  }
+  static fromUnix(value, unit = 'second', options = {}) {
+    const units = unixUnits(unit), p = parts(options, { ...RANGE, futureAdjust: 'keepTime' }, 'UTCDatetime');
+    // A number such as 0.1 is not exact, so round it to the nearest microsecond
+    const nanoseconds = typeof value === 'bigint' ? value * (N9 / units)
+      : Number.isSafeInteger(value) ? BigInt(value) * (N9 / units) : BigInt(Math.round(finite(value, 'value') * 1e6 / Number(units))) * 1000n;
+    const [seconds, rest] = divide(nanoseconds, N9);
+    return make(UTCDatetime, call('createUTCDatetimeFromUnixTime', UTC, int64(seconds), Number(rest), 0, ...range(p), adjustment(p.futureAdjust)));
+  }
+  static fromJulianDate(date, options = {}) {
+    const { fraction: more, ...others } = options, p = parts(others, { ...RANGE, futureAdjust: 'keepTime' }, 'UTCDatetime');
+    const day = Math.floor(finite(date, 'date'));
+    const rest = more === undefined ? Math.round((date - day) * 86400000) / 86400000 : finite(more, 'fraction') + (date - day);
+    return make(UTCDatetime, call('createUTCDatetimeFromJulianDate', UTC, int64(BigInt(day)), rest, ...range(p), adjustment(p.futureAdjust)));
+  }
+  static fromGps(week, seconds = 0, options = {}) {
+    const p = parts(options, { ...RANGE, futureAdjust: 'keepTime' }, 'UTCDatetime');
+    const weeks = Math.floor(finite(seconds, 'seconds') / 604800), nanoseconds = BigInt(Math.round((seconds - weeks * 604800) * 1e9));
+    const second = nanoseconds / N9;
+    return make(UTCDatetime, call('createUTCDatetimeFromGPSTime', UTC, int64(BigInt(integer(week, 'week')) + BigInt(weeks) + second / 604800n), Number(second % 604800n),
+      Number(nanoseconds % N9), 0, ...range(p), adjustment(p.futureAdjust)));
   }
   static fromDate(date, options = {}) {
     if (!(date instanceof Date) || Number.isNaN(date.getTime())) throw new TypeError('Expected a valid Date');
@@ -475,6 +548,7 @@ export class LocalDatetime extends Instant {
     return make(LocalDatetime, data);
   }
   toIso() { return call('asISOLocalDatetime', TEXT, this[DATA], BUFFER); }
+  get zoneAbbreviation() { return call('getTimeZoneAbbreviation', TEXT, this[DATA], BUFFER); }
   nextClockChange() { return this.#change('nextClockChange', 2); }
   previousClockChange() { return this.#change('previousClockChange', 1); }
   #change(name, none) {
@@ -519,6 +593,18 @@ export class LocalDatetime extends Instant {
     expect(other, UTCDatetime, LocalDatetime);
     return make(RelCalCoords, call('calendarDifferenceLocalDatetimes', RELCAL, this[DATA], inUtcZone(other)[DATA]));
   }
+}
+
+/** The earliest and latest times that are possible for all of several uncertain times, or null if they do not agree */
+export function commonRange(...times) {
+  if (times.length === 0) throw new TypeError('commonRange needs one or more times');
+  times.forEach((time) => expect(time, UTCDatetime, LocalDatetime));
+  const isUtc = times.every((time) => time instanceof UTCDatetime);
+  const both = isUtc ? callList('commonRangeUTCDatetimes', UTC, times.map((time) => time[DATA]))
+    : callList('commonRangeLocalDatetimes', LOCAL, times.map((time) => inUtcZone(time)[DATA]));
+  if (!both) return null;
+  const [earliest, latest] = both.map((data) => make(isUtc ? UTCDatetime : LocalDatetime, data));
+  return times[0] instanceof UTCDatetime ? { earliest: earliest.toUtc(), latest: latest.toUtc() } : { earliest, latest };
 }
 
 // The 20 comparisons that consider uncertainty

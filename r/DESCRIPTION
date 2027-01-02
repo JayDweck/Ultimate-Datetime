@@ -1,6 +1,6 @@
 Package: ultimatedatetime
 Title: Dates and Times with Uncertainty, Leap Seconds, Time Zones and Calendars
-Version: 2.2.0
+Version: 2.3.0
 Authors@R: person("Jay", "Dweck", role = c("aut", "cre"), email = "JayDweck@users.noreply.github.com")
 Description: Represents any instant from the Big Bang to the year 100 billion, to a
     resolution of one attosecond, with a precision and an uncertainty. It handles leap

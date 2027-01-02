@@ -2,6 +2,7 @@
 import ctypes
 import datetime as _dt
 import enum
+import fractions
 import functools
 import math
 import operator
@@ -155,6 +156,26 @@ def _text(value):
         raise TypeError("The date and time must be a string")
     # C would stop at a character of 0, and ignore the rest
     return b"" if "\0" in value else value.encode("utf-8", "replace")
+
+
+def _raise_length(code, text, form):
+    if code == 0x03:
+        raise DatetimeError("%r is not a length of time that can be read.  Use a form such as %s." % (text, form), ErrorCode.UNREADABLE)
+
+
+def _attoseconds(value, digits):
+    """A number of seconds as an exact number of attoseconds.  A float is first rounded to some digits after the decimal point,
+    since it is never exactly 0.1, for example."""
+    if isinstance(value, float):
+        value = fractions.Fraction(round(_finite(value) * 10**digits), 10**digits)
+    elif not hasattr(value, "__index__"):
+        value = fractions.Fraction(value)
+    return round(value * E18)
+
+
+def _limited(value):
+    """An integer for C.  One that is too large is still too large."""
+    return max(-2**62, min(2**62, value))
 
 
 _PRECISION_HELP = (".  The largest uncertainty is 59 seconds, 59 minutes, 23 hours, 29 days or 11 months, and 9 of any "
@@ -435,6 +456,15 @@ class TAIRelDatetime(_Value):
             _signed(precision), _signed(uncertainty)))
 
     @classmethod
+    def from_text(cls, text):
+        """Read a length of time, such as "3d 4h ± 5 minutes", "90 min", "10:30:00", or "P3DT4H" from ISO 8601, or what str() writes.
+
+        Without an uncertainty it is exact.  For months and years, use RelCalCoords."""
+        value = _udt.readTAIRelDatetime(_text(text))
+        _raise_length(value.relInit, text, "3d 4h ± 5 minutes, or 90 min.  Months and years need a RelCalCoords")
+        return _wrap(cls, value)
+
+    @classmethod
     def from_seconds(cls, seconds, *, precision=Precision.EXACT, uncertainty=0):
         """Create from a number of seconds, which can have a fraction.
 
@@ -573,6 +603,13 @@ class RelCalCoords(_Value):
         return _wrap(cls, _udt.createRelCalCoords(
             years // E9, years % E9, months, days, 0, 0, total // E18, total // E9 % E9, total % E9, negative,
             _signed(precision), _signed(uncertainty), _byte(end_of_month)))
+
+    @classmethod
+    def from_text(cls, text):
+        """Read a period on the calendar, such as "1 year 2 months", or "P1Y2M" from ISO 8601, or what str() writes"""
+        value = _udt.readRelCalCoords(_text(text))
+        _raise_length(value.rccInit, text, "1 year 2 months, or 3 days 4h")
+        return _wrap(cls, value)
 
     def _part(self, value):
         return -value if self._c.isNegative else value
@@ -1049,6 +1086,54 @@ class _Instant(_Value, _YearFields):
     def __radd__(self, other):
         return self.__add__(other)
 
+    def round_to(self, unit, count=1):
+        """The nearest start of a unit, such as Precision.HOUR, or the later one if it is halfway.  The result is exact.
+
+        count is how many units.  E.g., round_to(Precision.MINUTE, 15) is to a quarter of an hour, and round_to(Precision.MONTH, 3) is
+        to a quarter of a year.  It must divide 60 seconds or minutes, 24 hours or 12 months, and is 1 for other units.
+        A local time is rounded in its time zone.  The uncertainty is not used."""
+        return self._round(unit, count, 0)
+
+    def round_down(self, unit, count=1):
+        """The start of the unit that this is in, such as midnight for Precision.DAY.  See round_to."""
+        return self._round(unit, count, 1)
+
+    def round_up(self, unit, count=1):
+        """The start of the next unit, unless this is the start of one.  See round_to."""
+        return self._round(unit, count, 2)
+
+    def probability_before(self, other):
+        """The probability that this is before another time, from 0 to 1.
+
+        Every time in a range is equally likely, and the two errors are separate.  They are not if both times came from the same
+        clock.  If two exact times are equal, neither is before the other, so it is 0."""
+        if not isinstance(other, _Instant):
+            raise TypeError("Cannot compare a %s with a %s" % (type(self).__name__, type(other).__name__))
+        if isinstance(self, UTCDatetime) and isinstance(other, UTCDatetime):
+            return _udt.probabilityLessUTCDatetimes(self._c, other._c)
+        return _loc.probabilityLessLocalDatetimes(_local_of(self), _local_of(other))
+
+    def _utc_c(self):
+        return self._c if isinstance(self, UTCDatetime) else _loc.createUTCDatetimeFromLocalDatetime(self._c)
+
+    def to_unix(self, unit=Precision.SECOND):
+        """The Unix time, which is the number of seconds since 1970 in UTC without leap seconds, as an integer that is rounded down.
+
+        unit can be Precision.MILLISECOND, MICROSECOND or NANOSECOND, for a number of those."""
+        value = _udt.unixTimeOfUTCDatetime(self._utc_c())
+        return ((value.seconds * E9 + value.nanosecond) * E9 + value.attosecond) // 10**(18 + _unix_unit(unit))
+
+    def to_julian_date(self):
+        """The Julian date in UTC, as astronomers use, such as 2451545.0 for noon on 1 January 2000.  A float has room for about
+        0.00004 seconds.  Subtract 2400000.5 for a modified Julian date."""
+        value = _udt.julianDateOfUTCDatetime(self._utc_c())
+        return value.day + value.fraction
+
+    def to_gps(self):
+        """The GPS time: the number of weeks since 6 January 1980, which does not return to 0 after 1,024, and the seconds of the week"""
+        value = _udt.gpsTimeOfUTCDatetime(self._utc_c())
+        return value.week, value.second + (value.nanosecond + value.attosecond / E9) / E9
+
     def calendar_difference(self, other):
         """This time minus another, as a RelCalCoords, such as 1 year, 2 months and 5 days.  The uncertainties are added.
 
@@ -1058,6 +1143,12 @@ class _Instant(_Value, _YearFields):
         if isinstance(self, UTCDatetime) and isinstance(other, UTCDatetime):
             return _wrap(RelCalCoords, _udt.calendarDifferenceUTCDatetimes(self._c, other._c))
         return _wrap(RelCalCoords, _loc.calendarDifferenceLocalDatetimes(_local_of(self), _local_of(other)))
+
+
+def _unix_unit(unit):
+    if unit not in (0, -3, -6, -9):
+        raise ValueError("The unit of a Unix time must be Precision.SECOND, MILLISECOND, MICROSECOND or NANOSECOND")
+    return int(unit)
 
 
 def _local_of(value):
@@ -1117,6 +1208,37 @@ class UTCDatetime(_Instant):
             _raise(ErrorCode.AFTER_LAST_DATE)
         return _wrap(cls, _udt.deriveUTCDatetime(_n.Ticks(*divmod(attoseconds, E18)), _signed(precision),
                                                  _signed(uncertainty), _byte(future_adjust)))
+
+    @classmethod
+    def from_unix(cls, value, unit=Precision.SECOND, *, precision=Precision.EXACT, uncertainty=0, future_adjust=FutureAdjust.KEEP_TIME):
+        """Create from a Unix time, as given by to_unix.  A float is rounded to the nearest microsecond."""
+        unit = _unix_unit(unit)
+        second, attosecond = divmod(_attoseconds(value, 6 + unit if unit >= -6 else 0) * 10**18 // 10**(18 - unit), E18)
+        return _wrap(cls, _udt.createUTCDatetimeFromUnixTime(
+            _limited(second), attosecond // E9, attosecond % E9, _signed(precision), _signed(uncertainty), _byte(future_adjust)))
+
+    @classmethod
+    def from_julian_date(cls, date, fraction=None, *, precision=Precision.EXACT, uncertainty=0, future_adjust=FutureAdjust.KEEP_TIME):
+        """Create from a Julian date in UTC, rounded to the nearest millisecond, since a float has room for no more.
+
+        For more, give it in two parts, such as (2451545, 0.25), which are added and rounded to the nearest nanosecond."""
+        day = math.floor(date)
+        if fraction is None:
+            fraction = round(float(date - day) * 86400000) / 86400000
+        else:
+            fraction = _finite(fraction) + float(date - day)
+        return _wrap(cls, _udt.createUTCDatetimeFromJulianDate(
+            _limited(day), fraction, _signed(precision), _signed(uncertainty), _byte(future_adjust)))
+
+    @classmethod
+    def from_gps(cls, week, seconds=0, *, precision=Precision.EXACT, uncertainty=0, future_adjust=FutureAdjust.KEEP_TIME):
+        """Create from a GPS time, as given by to_gps.  A receiver can give a week that returned to 0, to which you must add 1,024 or
+        2,048.  A float is rounded to the nearest nanosecond."""
+        second, attosecond = divmod(_attoseconds(seconds, 9), E18)
+        weeks, second = divmod(second, 604800)
+        return _wrap(cls, _udt.createUTCDatetimeFromGPSTime(
+            _limited(operator.index(week) + weeks), second, attosecond // E9, attosecond % E9, _signed(precision), _signed(uncertainty),
+            _byte(future_adjust)))
 
     @classmethod
     def from_datetime(cls, value, *, precision=Precision.EXACT, uncertainty=0, future_adjust=FutureAdjust.KEEP_TIME):
@@ -1185,6 +1307,9 @@ class UTCDatetime(_Instant):
     def to_iso(self):
         """Format as ISO 8601, such as 2019-03-04T10:00:00Z, which does not include the uncertainty"""
         return _n.string(_udt.asISOUTCDatetime, self._c)
+
+    def _round(self, unit, count, mode):
+        return _wrap(UTCDatetime, _udt.roundUTCDatetime(self._c, _signed(unit), _byte(count), mode))
 
     def adjust(self):
         """Update a value that was saved before leap seconds were added to the library"""
@@ -1378,6 +1503,16 @@ class LocalDatetime(_Instant):
         value = _loc.previousClockChange(self._c)
         return None if value.ldtInit == ErrorCode.BEFORE_BIG_BANG else _wrap(LocalDatetime, value)
 
+    def _round(self, unit, count, mode):
+        return _wrap(LocalDatetime, _loc.roundLocalDatetime(self._c, _signed(unit), _byte(count), mode))
+
+    @property
+    def zone_abbreviation(self):
+        """What the clocks of this time zone are called at this time, such as EST, or EDT in summer.  Different places can use the same
+        one, and some have only numbers, such as +03, so use zone to identify a place."""
+        buffer = ctypes.create_string_buffer(20)
+        return _loc.getTimeZoneAbbreviation(self._c, buffer).decode("ascii")
+
     def adjust(self):
         """Update a value that was saved before the leap seconds or time zones in the library were changed"""
         return _wrap(LocalDatetime, _loc.adjustLocalDatetime(self._c))
@@ -1540,6 +1675,23 @@ def time_zones(*, older_names=False):
             index += 1
             name = _loc.getTimeZoneName(zone, index).decode("ascii")
         zone += 1
+
+
+def common_range(*times):
+    """The earliest and latest times that are possible for all of several uncertain times, or None if they do not agree.
+
+    E.g., 10:00 ± 10 minutes and 10:15 ± 10 minutes have 10:05 to 10:10 in common.  The results are exact, and are in the time zone of
+    the first one.  With one time, they are the ends of its range."""
+    if not times or not all(isinstance(t, _Instant) for t in times):
+        raise TypeError("common_range needs one or more UTCDatetimes or LocalDatetimes")
+    cls = UTCDatetime if all(isinstance(t, UTCDatetime) for t in times) else LocalDatetime
+    values = [t._c if cls is UTCDatetime else _local_of(t) for t in times]
+    function = _udt.commonRangeUTCDatetimes if cls is UTCDatetime else _loc.commonRangeLocalDatetimes
+    earliest, latest = cls._struct(), cls._struct()
+    if not function((cls._struct * len(values))(*values), len(values), ctypes.byref(earliest), ctypes.byref(latest)):
+        return None
+    result = _wrap(cls, earliest), _wrap(cls, latest)
+    return tuple(t.to_utc() for t in result) if cls is LocalDatetime and isinstance(times[0], UTCDatetime) else result
 
 
 # What the C library has.  Saved times may need adjust() after any of these changes.

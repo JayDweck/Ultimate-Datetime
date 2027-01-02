@@ -999,6 +999,21 @@ DLLExport const char * asISOLocalDatetime(LocalDatetime ldt, char stringLDT[]);
 DLLExport LocalDatetime nextClockChange(LocalDatetime ldt);
 DLLExport LocalDatetime previousClockChange(LocalDatetime ldt);
 
+// The abbreviation that the clocks of the time zone use at a time, e.g., EST, or EDT in summer.  Different places can use the same one,
+//	and some have only numbers, e.g., +03.  Before standard time, it is LMT, for local mean time.
+//	abbreviation must be dimensioned at least 20.  It is blank if ldt is invalid.
+DLLExport const char * getTimeZoneAbbreviation(LocalDatetime ldt, char abbreviation[]);
+
+// As roundUTCDatetime, in the time zone.  If the clocks skip or repeat the start of a unit, use the nearest start before or after the
+//	time that exists.  E.g., the hour after 01:30 can begin at 01:00 again, or at 03:00.
+DLLExport LocalDatetime roundLocalDatetime(LocalDatetime ldt, int8_t precision, uint8_t count, uint8_t mode);
+
+// As commonRangeUTCDatetimes.  The results are in the time zone, frame and calendar of the first time.
+DLLExport int commonRangeLocalDatetimes(const LocalDatetime times[], int count, LocalDatetime * earliest, LocalDatetime * latest);
+
+// As probabilityLessUTCDatetimes
+DLLExport double probabilityLessLocalDatetimes(LocalDatetime u1, LocalDatetime u2);
+
 #ifdef __cplusplus
 }
 #endif

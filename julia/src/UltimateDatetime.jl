@@ -16,6 +16,7 @@ export LDOM, NDONM, EOMError
 export showDatetime, translate, adjust, calendarDifference, utcOffset, translateToUniversal, timeZoneName
 export now, totalSeconds, uncertaintySeconds
 export isoString, nextClockChange, previousClockChange, libraryVersion, timeZoneVersion, lastLeapSecond
+export toUnix, fromUnix, toJulianDate, fromJulianDate, toGps, fromGps, roundTo, roundDown, roundUp, zoneAbbreviation, commonRange, probabilityBefore
 export DatetimeError, InvalidDatetimeError, SkippedTimeError, RepeatedTimeError, DateRangeError
 
 include("library.jl")
@@ -32,5 +33,6 @@ include("localcoords.jl")
 include("local.jl")
 include("errors.jl")
 include("read.jl")
+include("counts.jl")
 include("base.jl")
 end

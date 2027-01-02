@@ -743,6 +743,49 @@ end
     @test occursin(r"^\d+\.\d+\.\d+$", libraryVersion()) && occursin(r"^\d{4}[a-z]$", timeZoneVersion())
     @test lastLeapSecond() >= DateCoords(12,31,2016)
 end
+@testset "Lengths in text" begin
+    @test string(TAIRelDatetime("3d 4h ± 5 minutes")) == string(TAIRelDatetime(d=3,h=4,p=1,u=5))
+    for text in ("90 min", "1.5 hours", "1:30", "PT1H30M", "1h 30m")
+        @test TAIRelDatetime(text) === TAIRelDatetime(h=1,m=30)
+    end
+    @test RelCalCoords("-P1Y2M3DT4H") === RelCalCoords(y=-1,m=-2,d=-3,h=-4) && RelCalCoords("1 month NDONM") === RelCalCoords(m=1,eom=NDONM)
+    for bad in ("", "5", "1 month", "4h 3d", "3d\0")
+        @test try TAIRelDatetime(bad); false catch e; e isa InvalidDatetimeError && e.code == 0x0003 end
+    end
+    @test_throws InvalidDatetimeError RelCalCoords("1 month 1 year")
+    @test_throws DateRangeError TAIRelDatetime("99999999999999 days")
+end
+@testset "Other counts of time" begin
+    t = UTCDatetime(y=2019,m=7,d=23,h=14,min=30,s=15,ns=250000000)
+    @test toUnix(t) === 1563892215 && toUnix(t, :millisecond) === 1563892215250 && toUnix(LocalDatetime(t, "Asia/Tokyo")) == toUnix(t)
+    @test all(unit -> fromUnix(toUnix(t, unit), unit) === t, (:millisecond, :microsecond, :nanosecond)) && fromUnix(1563892215.25) === t
+    @test fromUnix(-1, :millisecond) === UTCDatetime(y=1969,m=12,d=31,h=23,min=59,s=59,ns=999000000) && toUnix(fromUnix(-1, :millisecond)) == -1
+    @test fromUnix(0) === UTCDatetime(Dates.unix2datetime(0)) && fromUnix(0, p=:day).precision == 3
+    @test_throws ArgumentError toUnix(t, :day)
+    @test_throws DateRangeError toUnix(UTCDatetime(y=5000), :nanosecond)
+    @test_throws DateRangeError fromUnix(typemax(Int64))
+    @test toJulianDate(UTCDatetime(y=2000,h=12)) === 2451545.0 && fromJulianDate(2458687.9166666665) === UTCDatetime(y=2019,m=7,d=23,h=10)
+    @test fromJulianDate(2451545, 0.25) === UTCDatetime(y=2000,h=18) && fromJulianDate(2451545) === UTCDatetime(y=2000,h=12)
+    @test_throws DateRangeError fromJulianDate(1e30)
+    @test_throws ArgumentError fromJulianDate(NaN)
+    @test toGps(t) === (week = 2063, seconds = 225033.25) && fromGps(2063, 225033.25) === t && fromGps(0, 604800) === fromGps(1)
+end
+@testset "Rounding" begin
+    t = LocalDatetime(8,16,2019,"America/New_York",h=10,min=7,s=30)
+    @test roundTo(t, :minute, 15) === LocalDatetime(8,16,2019,"America/New_York",h=10,min=15) && roundDown(t, :day) === LocalDatetime(8,16,2019,"America/New_York")
+    @test roundUp(t, :month, 3) === LocalDatetime(10,1,2019,"America/New_York") && roundDown(UTCDatetime(t), 5) === UTCDatetime(y=2019)
+    @test_throws InvalidDatetimeError roundTo(t, :minute, 7)
+    @test_throws InvalidDatetimeError roundTo(t, :decade)
+    @test zoneAbbreviation(t) == "EDT" && zoneAbbreviation(LocalDatetime(1,1,2019,"America/New_York")) == "EST"
+end
+@testset "Uncertain times together" begin
+    a, b = UTCDatetime(y=2019,m=7,d=23,h=10,p=1,u=10), UTCDatetime(y=2019,m=7,d=23,h=10,min=15,p=1,u=10)
+    @test commonRange(a, b) === (earliest = UTCDatetime(y=2019,m=7,d=23,h=10,min=5), latest = UTCDatetime(y=2019,m=7,d=23,h=10,min=10))
+    @test commonRange(a, UTCDatetime(y=2020)) === nothing && commonRange(a, b, UTCDatetime(y=2019,m=7,d=23,h=10,min=11)) === nothing
+    @test commonRange(LocalDatetime(b, "America/New_York"), a).earliest === LocalDatetime(7,23,2019,"America/New_York",h=6,min=5)
+    @test commonRange(a, LocalDatetime(b, "America/New_York")) === commonRange(a, b)
+    @test probabilityBefore(a, b) === 0.96875 && probabilityBefore(LocalDatetime(b, "Asia/Tokyo"), a) === 0.03125 && probabilityBefore(a, UTCDatetime(y=2020)) === 1.0
+end
 @testset "Arrays" begin
     times = [UTCDatetime(y=2019,m=7,d=d) for d in 1:3]
     @test times .+ TAIRelDatetime(h=1) == [UTCDatetime(y=2019,m=7,d=d,h=1) for d in 1:3]

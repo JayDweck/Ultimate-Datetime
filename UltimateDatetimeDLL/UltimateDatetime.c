@@ -11579,16 +11579,17 @@ static int readOffset(const char ** text, DatetimeText * t)
 	return 1;
 }
 
-static int readUnits(const char ** text, int * count, int * precision)
+static int readUnits(const char ** text, int * count, int * precision, int isLength)
 {
 	// A number of units, such as 5 minutes, 0.25 seconds or 2 kiloyears.  Without a number, as in "to the minute", it is 1.
 	//	A number must have one digit that is not 0, unless it is a whole number of units that has 2, such as 30 minutes.
 	//	The precision can be -19, as in 0.5 attoseconds.
+	//	A TAIRelDatetime (isLength) has no months or years, and its precision can be a power of 10 days.
 	static const struct { const char * name; int precision; int power; } units[] = {
 		{ "s", 0, 0 }, { "second", 0, 0 }, { "ms", 0, -3 }, { "millisecond", 0, -3 }, { "us", 0, -6 }, { "microsecond", 0, -6 },
 		{ "ns", 0, -9 }, { "nanosecond", 0, -9 }, { "picosecond", 0, -12 }, { "femtosecond", 0, -15 }, { "attosecond", 0, -18 },
 		{ "minute", 1, 0 }, { "hour", 2, 0 }, { "day", 3, 0 }, { "month", 4, 0 }, { "year", 5, 0 }, { "kiloyear", 5, 3 },
-		{ "megayear", 5, 6 }, { "gigayear", 5, 9 } };
+		{ "megayear", 5, 6 }, { "gigayear", 5, 9 }, { "kiloday", 3, 3 }, { "megaday", 3, 6 }, { "gigaday", 3, 9 }, { "teraday", 3, 12 } };
 	const char * p = *text;
 	int digits = 0, zeros = 0, power = 0, point = 0, any = 0, i, hasPowers;
 	const int numUnits = (int)(sizeof(units) / sizeof(units[0]));
@@ -11632,21 +11633,22 @@ static int readUnits(const char ** text, int * count, int * precision)
 	if (i == numUnits || isLetter(*p) || isDigit(*p)) return 0;
 	power += units[i].power;
 	*precision = units[i].precision;
-	hasPowers = (*precision == 0 || *precision == 5);
+	if (isLength ? *precision > 3 : i >= numUnits - 4) return 0;
+	hasPowers = (*precision == 0 || *precision == 5 || (isLength && *precision == 3));
 	// Whole numbers of units that do not have powers of 10, such as 30 minutes
-	while (power > 0 && *precision != 5 && digits < 1000)
+	while (power > 0 && *precision != 5 && !(isLength && *precision == 3) && digits < 1000)
 	{
 		digits *= 10;
 		power--;
 	}
 	if (power != 0)
 	{
-		if (digits > 9 || !hasPowers || (*precision == 0 && power > 0) || (*precision == 5 && power < 0)) return 0;
+		if (digits > 9 || !hasPowers || (*precision == 0 && power > 0) || (*precision >= 3 && power < 0)) return 0;
 		*precision += power;
 	}
 	*count = digits;
 	*text = p;
-	return digits <= 127 && *precision >= maxPrecision - 1 && *precision <= minUTCPrecision;
+	return digits <= 127 && *precision >= maxPrecision - 1 && *precision <= (isLength ? minRelPrecision : minUTCPrecision);
 }
 
 static int readToThe(const char ** text, int * precision)
@@ -11658,12 +11660,12 @@ static int readToThe(const char ** text, int * precision)
 	p = skipBlanks(p);
 	if (!readWord(&p, "the")) return 0;
 	p = skipBlanks(p);
-	if (!readUnits(&p, &count, precision) || count != 1) return 0;
+	if (!readUnits(&p, &count, precision, 0) || count != 1) return 0;
 	*text = p;
 	return 1;
 }
 
-static int readUncertainty(const char ** text, DatetimeText * t)
+static int readUncertainty(const char ** text, DatetimeText * t, int isLength)
 {
 	// What is after +/-: "exact", a number of units, or a number of units "to the" next larger unit.
 	//
@@ -11677,9 +11679,9 @@ static int readUncertainty(const char ** text, DatetimeText * t)
 		t->uncertainty = 0;
 		return 1;
 	}
-	if (!readUnits(text, &count, &unit)) return 0;
+	if (!readUnits(text, &count, &unit, isLength)) return 0;
 	p = skipBlanks(*text);
-	if (readToThe(&p, &larger))
+	if (!isLength && readToThe(&p, &larger))
 	{
 		if (larger != unit + 1) return 0;
 		*text = p;
@@ -11687,7 +11689,7 @@ static int readUncertainty(const char ** text, DatetimeText * t)
 		t->uncertainty = (int8_t)-count;
 		return isValidUncertainty(t->uncertainty, t->precision, 0);
 	}
-	if (unit == t->datePrecision - 1 && isValidUncertainty((int8_t)-count, t->datePrecision, 0))
+	if (unit == t->datePrecision - 1 && isValidUncertainty((int8_t)-count, t->datePrecision, (int8_t)isLength))
 	{
 		t->precision = t->datePrecision;
 		t->uncertainty = (int8_t)-count;
@@ -11695,7 +11697,7 @@ static int readUncertainty(const char ** text, DatetimeText * t)
 	}
 	t->precision = (int8_t)unit;
 	t->uncertainty = (int8_t)count;
-	return unit >= maxPrecision && isValidUncertainty(t->uncertainty, t->precision, 0);
+	return unit >= maxPrecision && isValidUncertainty(t->uncertainty, t->precision, (int8_t)isLength);
 }
 
 static int readOptions(const char ** text, DatetimeText * t)
@@ -11815,7 +11817,7 @@ uint16_t parseDatetimeText(const char text[], DatetimeText * result)
 		if (strncmp(p, "+/-", 3) == 0 || strncmp(p, "\xC2\xB1", 2) == 0) // Or the plus-minus sign in UTF-8
 		{
 			p = skipBlanks(p + (*p == '+' ? 3 : 2));
-			if (hasUncertainty++ || !readUncertainty(&p, &t)) return UnreadableText;
+			if (hasUncertainty++ || !readUncertainty(&p, &t, 0)) return UnreadableText;
 		}
 		else if ((*p == '+' || *p == '-') && t.datePrecision < 3)
 		{
@@ -12016,4 +12018,590 @@ const char * asISOUTCDatetime(UTCDatetime utc, char stringUTC[])
 	if (utc.taiInit != 0) return strcpy(stringUTC, "Invalid datetime");
 	return asISODatetime(utc.gigayear, utc.year, utc.month, utc.dayOfMonth, utc.hour, utc.minute, utc.second,
 		getUTCNanosecond(utc), getUTCAttosecond(utc), utc.precision, 0, 1, stringUTC);
+}
+
+//******** Read lengths of time
+
+typedef struct
+{
+	// The parts of a length of time in text
+	uint64_t years, months, days, seconds; // The hours and minutes are in the seconds
+	uint64_t nanoseconds, attoseconds;
+	int isNegative, endOfMonth;
+	int numParts; // If it is 0, there is nothing
+	int last; // The precision of the last part, e.g., 2 for hours, which are followed by smaller parts
+	int isFinished; // The last part had a decimal point
+	DatetimeText t; // datePrecision, precision and uncertainty
+} LengthText;
+
+static int addPart(LengthText * l, uint64_t n, int digits, int64_t fraction, int unit, int power)
+{
+	// Add a part, such as 1.5 hours.  fraction is in attoseconds, and digits is how many it has.  unit is as a precision, with 4 for
+	//	months, and 30 for weeks.  power is -3 for milliseconds.
+	static const uint64_t size[] = { 1, 60, 3600, 86400 };
+	int order = (unit == 30 ? 4 : unit < 4 ? unit : unit + 1); // Seconds are 0, days are 3, weeks are 4, months are 5 and years are 6
+	uint64_t nanos, attos;
+	if (l->isFinished || (l->numParts > 0 && (order > l->last || (order == l->last && power >= 0)))) return 0;
+	if (order > 4 && digits > 0) return 0; // Months do not have a fixed length
+	l->last = order;
+	l->numParts++;
+	l->t.datePrecision = (int8_t)(order == 4 ? 3 : order > 4 ? order - 1 : order == 0 && power + digits != 0 ? power - digits : order);
+	if (l->t.datePrecision < maxPrecision) l->t.datePrecision = maxPrecision;
+	if (digits > 0) l->isFinished = 1;
+	if (order == 6) l->years = n;
+	else if (order == 5) l->months = n;
+	else if (order == 4)
+	{
+		if (digits > 0) return 0;
+		l->days = n * 7;
+	}
+	else if (order == 3 && digits == 0) l->days += n;
+	else if (power < 0)
+	{
+		// Milliseconds to attoseconds
+		uint64_t perSecond = 1;
+		for (int i = power; i < 0; i++) perSecond *= 10;
+		l->seconds += n / perSecond;
+		n = n % perSecond * (e18 / perSecond);
+		n += (uint64_t)fraction / perSecond; // Digits after the 18th are lost
+		if (digits > 0 && (uint64_t)fraction % perSecond != 0) return 0;
+		l->nanoseconds += n / e9;
+		l->attoseconds += n % e9;
+	}
+	else
+	{
+		if (order == 3) l->days += n;
+		else l->seconds += n * size[order];
+		nanos = (uint64_t)fraction / e9 * size[order];
+		attos = (uint64_t)fraction % e9 * size[order];
+		l->nanoseconds += nanos + attos / e9;
+		l->attoseconds += attos % e9;
+	}
+	l->nanoseconds += l->attoseconds / e9;
+	l->attoseconds %= e9;
+	l->seconds += l->nanoseconds / e9;
+	l->nanoseconds %= e9;
+	return 1;
+}
+
+static int readNumber(const char ** text, uint64_t * n, int * digits, int64_t * fraction)
+{
+	// A number of up to 14 digits, such as 12,345 or 1.5.  *digits is the number after the decimal point.
+	const char * p = *text;
+	int count = 0;
+	*n = 0;
+	*digits = 0;
+	*fraction = 0;
+	for (; isDigit(*p) || (*p == ',' && isDigit(p[-1]) && isDigit(p[1]) && isDigit(p[2]) && isDigit(p[3]) && !isDigit(p[4])); p++)
+	{
+		if (*p == ',') continue;
+		if (++count > 14) return 0;
+		*n = *n * 10 + (uint64_t)(*p - '0');
+	}
+	if (count == 0) return 0;
+	if (*p == '.')
+	{
+		p++;
+		*digits = readFraction(&p, fraction);
+		if (*digits == 0) return 0;
+	}
+	*text = p;
+	return 1;
+}
+
+static int readISOLength(const char ** text, LengthText * l)
+{
+	// P1Y2M3W4DT5H6M7.5S, without the P
+	const char * p = *text;
+	int isTime = 0, digits, unit;
+	uint64_t n;
+	int64_t fraction;
+	for (;;)
+	{
+		if (!isTime && (*p == 'T' || *p == 't'))
+		{
+			isTime = 1;
+			p++;
+			if (!isDigit(*p)) return 0;
+		}
+		if (!isDigit(*p)) break;
+		if (!readNumber(&p, &n, &digits, &fraction)) return 0;
+		switch (lowerCase(*p++))
+		{
+		case 'y': unit = (isTime ? -1 : 5); break;
+		case 'm': unit = (isTime ? 1 : 4); break;
+		case 'w': unit = (isTime ? -1 : 30); break;
+		case 'd': unit = (isTime ? -1 : 3); break;
+		case 'h': unit = (isTime ? 2 : -1); break;
+		case 's': unit = (isTime ? 0 : -1); break;
+		default: unit = -1;
+		}
+		if (unit < 0 || !addPart(l, n, digits, fraction, unit, 0)) return 0;
+	}
+	*text = p;
+	return l->numParts > 0;
+}
+
+static int readLength(const char text[], LengthText * l, int isCalendar)
+{
+	// Read the parts of a length of time
+	static const struct { const char * name; int unit; int power; } units[] = {
+		{ "y", 5, 0 }, { "yr", 5, 0 }, { "year", 5, 0 }, { "mo", 4, 0 }, { "month", 4, 0 }, { "w", 30, 0 }, { "week", 30, 0 },
+		{ "d", 3, 0 }, { "day", 3, 0 }, { "h", 2, 0 }, { "hr", 2, 0 }, { "hour", 2, 0 }, { "m", 1, 0 }, { "min", 1, 0 }, { "minute", 1, 0 },
+		{ "s", 0, 0 }, { "sec", 0, 0 }, { "second", 0, 0 }, { "ms", 0, -3 }, { "millisecond", 0, -3 }, { "us", 0, -6 },
+		{ "microsecond", 0, -6 }, { "ns", 0, -9 }, { "nanosecond", 0, -9 }, { "picosecond", 0, -12 }, { "femtosecond", 0, -15 },
+		{ "attosecond", 0, -18 } };
+	const int numUnits = (int)(sizeof(units) / sizeof(units[0]));
+	const char * p, * q;
+	char name[16];
+	int i, digits, hasUncertainty = 0;
+	uint64_t n;
+	int64_t fraction, minutes, seconds;
+
+	memset(l, 0, sizeof(*l));
+	l->t.precision = 99;
+	l->endOfMonth = LDOM;
+	if (text == NULL) return 0;
+	p = skipBlanks(text);
+	if (*p == '-' || *p == '+') l->isNegative = (*p++ == '-');
+	else if (strncmp(p, "\xE2\x88\x92", 3) == 0) // The minus sign in UTF-8
+	{
+		l->isNegative = 1;
+		p += 3;
+	}
+	p = skipBlanks(p);
+	if ((*p == 'P' || *p == 'p') && (!isLetter(p[1]) || lowerCase(p[1]) == 't'))
+	{
+		p++;
+		if (!readISOLength(&p, l)) return 0;
+	}
+	for (p = skipBlanks(p); *p != '\0'; p = skipBlanks(p))
+	{
+		if (strncmp(p, "+/-", 3) == 0 || strncmp(p, "\xC2\xB1", 2) == 0)
+		{
+			p = skipBlanks(p + (*p == '+' ? 3 : 2));
+			if (l->numParts == 0 || hasUncertainty++ || !readUncertainty(&p, &l->t, !isCalendar)) return 0;
+			l->isFinished = 1;
+			continue;
+		}
+		if (l->numParts > 0 && !isCalendar && readWord(&p, "TAI"))
+		{
+			l->isFinished = 1;
+			continue;
+		}
+		if (l->numParts > 0 && isCalendar && l->endOfMonth == LDOM)
+		{
+			if (readWord(&p, "NDONM")) l->endOfMonth = NDONM;
+			else if (readWord(&p, "EOMError")) l->endOfMonth = EOMError;
+			if (l->endOfMonth != LDOM)
+			{
+				l->isFinished = 1;
+				continue;
+			}
+		}
+		if (!isDigit(*p) || !readNumber(&p, &n, &digits, &fraction)) return 0;
+		if (*p == ':' && digits == 0)
+		{
+			// As a clock, such as 10:30 or 10:30:00.25
+			p++;
+			if (readDigits(&p, 2, &minutes) != 2 || minutes > 59 || !addPart(l, n, 0, 0, 2, 0) ||
+				!addPart(l, (uint64_t)minutes, 0, 0, 1, 0)) return 0;
+			if (*p == ':')
+			{
+				p++;
+				if (readDigits(&p, 2, &seconds) != 2 || seconds > 59) return 0;
+				if (*p == '.')
+				{
+					p++;
+					digits = readFraction(&p, &fraction);
+					if (digits == 0) return 0;
+				}
+				if (!addPart(l, (uint64_t)seconds, digits, fraction, 0, 0)) return 0;
+			}
+			if (*p != '\0' && *p != ' ' && !(*p >= '\t' && *p <= '\r')) return 0;
+			l->isFinished = 1;
+			continue;
+		}
+		q = skipBlanks(p);
+		for (i = 0; i < 15 && isLetter(q[i]); i++) name[i] = lowerCase(q[i]);
+		if (isLetter(q[i])) return 0;
+		p = q + i;
+		if (i > 2 && name[i - 1] == 's') i--; // Plural, but not ms
+		name[i] = '\0';
+		for (i = 0; i < numUnits && strcmp(name, units[i].name) != 0; i++);
+		if (i == numUnits || !addPart(l, n, digits, fraction, units[i].unit, units[i].power)) return 0;
+		if (*p == ',' && p[1] == ' ') p++; // 3 days, 4 hours
+	}
+	return l->numParts > 0;
+}
+
+TAIRelDatetime readTAIRelDatetime(const char text[])
+{
+	// Read a length of time from text.  See the header.
+	TAIRelDatetime rel = { 0 };
+	LengthText l;
+	uint64_t days;
+	rel.precision = 99;
+	rel.relInit = UnreadableLength;
+	if (!readLength(text, &l, 0) || l.years != 0 || l.months != 0 || l.last > 4) return rel;
+	days = l.days + l.seconds / 86400;
+	if (days / e9 > maxGigaSIDays)
+	{
+		rel.relInit = RelTimeGtMax;
+		return rel;
+	}
+	// This is rounded to the precision, as when it is created from its elements
+	return createTAIRelDatetime((uint16_t)(days / e9), (uint32_t)(days % e9), (uint8_t)(l.seconds / 3600 % 24), (uint8_t)(l.seconds / 60 % 60),
+		(uint8_t)(l.seconds % 60), (uint32_t)l.nanoseconds, (uint32_t)l.attoseconds, l.isNegative, l.t.precision, l.t.uncertainty);
+}
+
+RelCalCoords readRelCalCoords(const char text[])
+{
+	// Read a period on the calendar from text.  See the header.
+	RelCalCoords rcc = { 0 };
+	LengthText l;
+	uint64_t years, days;
+	rcc.precision = 99;
+	rcc.rccInit = UnreadableLength;
+	if (!readLength(text, &l, 1)) return rcc;
+	years = l.years + l.months / 12;
+	days = l.days + l.seconds / 86400;
+	if (years / e9 > 113 || days > UINT32_MAX)
+	{
+		rcc.rccInit = RelTimeGtMax;
+		return rcc;
+	}
+	return createRelCalCoords((uint8_t)(years / e9), (uint32_t)(years % e9), (uint32_t)(l.months % 12), (uint32_t)days,
+		(uint32_t)(l.seconds / 3600 % 24), (uint32_t)(l.seconds / 60 % 60), (uint32_t)(l.seconds % 60), (uint32_t)l.nanoseconds,
+		(uint32_t)l.attoseconds, (uint8_t)l.isNegative, l.t.precision, l.t.uncertainty, (uint8_t)l.endOfMonth);
+}
+
+//******** Other counts of time
+
+#define dayNumber1970 719470 // dayNumber of 1 January 1970
+
+static int64_t daysSince1970(UTCDatetime utc)
+{
+	return dayNumber(createDateCoords(utc.gigayear, utc.year, utc.month, utc.dayOfMonth, 0)) - dayNumber1970;
+}
+
+static UTCDatetime createUTCDatetimeFromDayNumber(int64_t n, int64_t nanoseconds, uint32_t attosecond, int8_t precision, int8_t uncertainty,
+	uint8_t futureAdjust)
+{
+	// nanoseconds are since midnight, and can be in a leap second
+	UTCDatetime utc = { 0 };
+	DateCoords date;
+	int64_t seconds = nanoseconds / e9;
+	int isLeap = (seconds >= 86400);
+	if (n < -5100000000000LL || n > 36600000000000LL)
+	{
+		utc.taiInit = (n < 0 ? NegativeTime : TimeGtMax);
+		return utc;
+	}
+	date = dateFromDayNumber(n + dayNumber1970, 0);
+	if (isLeap) seconds--;
+	return createUTCDatetime(date.gigayear, date.year, date.month, date.dayOfMonth, (uint8_t)(seconds / 3600),
+		(uint8_t)(seconds / 60 % 60), (uint8_t)(seconds % 60 + isLeap), (uint32_t)(nanoseconds % e9), attosecond, precision, uncertainty, 0, futureAdjust);
+}
+
+UnixTime unixTimeOfUTCDatetime(UTCDatetime utc)
+{
+	// Return the Unix time of a UTCDatetime
+	UnixTime u = { 0 };
+	u.init = utc.taiInit;
+	if (u.init != 0) return u;
+	u.seconds = daysSince1970(utc) * 86400 + (utc.hour * 60 + utc.minute) * 60 + utc.second;
+	u.nanosecond = getUTCNanosecond(utc);
+	u.attosecond = getUTCAttosecond(utc);
+	return u;
+}
+
+UTCDatetime createUTCDatetimeFromUnixTime(int64_t seconds, uint32_t nanosecond, uint32_t attosecond, int8_t precision, int8_t uncertainty,
+	uint8_t futureAdjust)
+{
+	// Create a UTCDatetime from a Unix time.  This is never in a leap second.
+	UTCDatetime utc = { 0 };
+	int64_t day = floorDivide(seconds, 86400);
+	if (nanosecond >= e9 || attosecond >= e9)
+	{
+		utc.taiInit = (nanosecond >= e9 ? NanoGtMax : AttoGtMax);
+		return utc;
+	}
+	return createUTCDatetimeFromDayNumber(day, (seconds - day * 86400) * e9 + nanosecond, attosecond, precision, uncertainty, futureAdjust);
+}
+
+static int secondsInDay(int64_t n)
+{
+	// 86,401 for a day that ends with a leap second
+	DateCoords date = dateFromDayNumber(n + dayNumber1970, 0);
+	return 86400 + (isLeapSecondDay(date.gigayear, date.year, date.month, date.dayOfMonth) != 0);
+}
+
+JulianDate julianDateOfUTCDatetime(UTCDatetime utc)
+{
+	// Return the Julian date of a UTCDatetime
+	JulianDate jd = { 0 };
+	int64_t n;
+	double seconds;
+	jd.init = utc.taiInit;
+	if (jd.init != 0) return jd;
+	n = daysSince1970(utc);
+	seconds = (utc.hour * 60 + utc.minute) * 60 + utc.second + getUTCNanosecond(utc) / 1e9 + getUTCAttosecond(utc) / 1e18;
+	jd.day = n + 2440587;
+	jd.fraction = seconds / secondsInDay(n) + 0.5;
+	if (jd.fraction >= 1.)
+	{
+		// Subtract before adding, to keep the small digits
+		jd.fraction = seconds / secondsInDay(n) - 0.5;
+		jd.day++;
+	}
+	return jd;
+}
+
+UTCDatetime createUTCDatetimeFromJulianDate(int64_t day, double fraction, int8_t precision, int8_t uncertainty, uint8_t futureAdjust)
+{
+	// Create a UTCDatetime from a Julian date, to the nearest nanosecond
+	UTCDatetime utc = { 0 };
+	double whole = floor(fraction);
+	int64_t n, length, nanoseconds;
+	if (!(fabs(fraction) < 1e14) || day > 100000000000000LL || day < -100000000000000LL) // Or NaN
+	{
+		utc.taiInit = (fraction + (double)day < 0. ? NegativeTime : TimeGtMax);
+		return utc;
+	}
+	n = day + (int64_t)whole - 2440588;
+	fraction -= whole;
+	// Move from noon to midnight
+	if (fraction >= 0.5)
+	{
+		n++;
+		fraction -= 0.5;
+	}
+	else fraction += 0.5;
+	if (n < -5100000000000LL || n > 36600000000000LL)
+	{
+		utc.taiInit = (n < 0 ? NegativeTime : TimeGtMax);
+		return utc;
+	}
+	length = (int64_t)secondsInDay(n) * e9;
+	nanoseconds = (int64_t)floor(fraction * (double)length + 0.5);
+	if (nanoseconds >= length)
+	{
+		n++;
+		nanoseconds -= length;
+	}
+	return createUTCDatetimeFromDayNumber(n, nanoseconds, 0, precision, uncertainty, futureAdjust);
+}
+
+#define secondsPerWeek 604800
+
+static TAITicks startOfGPS(void)
+{
+	return createUTCDatetime(0, 1980, 1, 6, 0, 0, 0, 0, 0, 99, 0, 0, 1).tai;
+}
+
+GPSTime gpsTimeOfUTCDatetime(UTCDatetime utc)
+{
+	// Return the GPS time of a UTCDatetime
+	GPSTime g = { 0 };
+	TAIRelTicks r;
+	int64_t seconds, nanos, attos;
+	g.init = utc.taiInit;
+	if (g.init != 0) return g;
+	r = diffTicks(utc.tai, startOfGPS());
+	seconds = (int64_t)getGigaseconds(r) * e9 + getSeconds(r);
+	nanos = getNanoseconds(r);
+	attos = getAttoseconds(r);
+	if (isNegativeRelTicks(r))
+	{
+		seconds = -seconds;
+		if (attos > 0)
+		{
+			attos = e9 - attos;
+			nanos++;
+		}
+		if (nanos > 0)
+		{
+			nanos = e9 - nanos;
+			seconds--;
+		}
+	}
+	g.week = floorDivide(seconds, secondsPerWeek);
+	g.second = (uint32_t)(seconds - g.week * secondsPerWeek);
+	g.nanosecond = (uint32_t)nanos;
+	g.attosecond = (uint32_t)attos;
+	return g;
+}
+
+UTCDatetime createUTCDatetimeFromGPSTime(int64_t week, uint32_t second, uint32_t nanosecond, uint32_t attosecond, int8_t precision,
+	int8_t uncertainty, uint8_t futureAdjust)
+{
+	// Create a UTCDatetime from a GPS time
+	UTCDatetime utc = { 0 };
+	TAIRelTicks r;
+	int64_t seconds;
+	uint64_t size;
+	if (second >= secondsPerWeek) utc.taiInit = HourMinSecGtMax;
+	else if (nanosecond >= e9) utc.taiInit = NanoGtMax;
+	else if (attosecond >= e9) utc.taiInit = AttoGtMax;
+	else if (week < -1000000000000LL) utc.taiInit = NegativeTime;
+	else if (week > 6000000000000LL) utc.taiInit = TimeGtMax;
+	if (utc.taiInit != 0) return utc;
+	seconds = week * secondsPerWeek + second;
+	size = (uint64_t)(seconds < 0 ? -seconds : seconds);
+	r = createRelTicks((uint32_t)(size / e9), (uint32_t)(size % e9), 0, 0, seconds < 0);
+	// In one step, as the start of the first week is before the Big Bang
+	r = addRelTicks(r, createRelTicks(0, 0, nanosecond, attosecond, 0));
+	return deriveUTCDatetime(addRelTicksToTicks(startOfGPS(), r), precision, uncertainty, futureAdjust);
+}
+
+//******** Round
+
+int isValidRounding(int8_t precision, uint8_t count, uint8_t mode)
+{
+	// Whether a time can be rounded to this many units
+	int larger = (precision == 0 || precision == 1 ? 60 : precision == 2 ? 24 : precision == 4 ? 12 : 1);
+	return precision >= maxPrecision && precision <= 5 && mode <= RoundUp && count >= 1 && larger % count == 0;
+}
+
+CalCoords startOfUnits(CalCoords cc, int8_t precision, uint8_t count)
+{
+	// Return the start of the unit that a time is in, such as its hour, or of several units, such as its quarter of an hour
+	CalCoords start = cc;
+	if (precision < 0)
+	{
+		int64_t step = 1, fraction = (int64_t)cc.time.nanosecond * e9 + cc.time.attosecond;
+		for (int i = maxPrecision; i < precision; i++) step *= 10;
+		fraction -= fraction % step;
+		start.time.nanosecond = (uint32_t)(fraction / e9);
+		start.time.attosecond = (uint32_t)(fraction % e9);
+		return start;
+	}
+	start.time.nanosecond = start.time.attosecond = 0;
+	// A leap second is in the last unit of its minute
+	if (precision == 0 && count > 1) start.time.second = (uint8_t)(min(cc.time.second, 59) / count * count);
+	if (precision >= 1) start.time.second = 0;
+	if (precision == 1) start.time.minute = (uint8_t)(cc.time.minute / count * count);
+	if (precision >= 2) start.time.minute = 0;
+	if (precision == 2) start.time.hour = (uint8_t)(cc.time.hour / count * count);
+	if (precision >= 3) start.time.hour = 0;
+	if (precision == 4) start.date.month = (uint8_t)((cc.date.month - 1) / count * count + 1);
+	if (precision == 5) start.date.month = 1;
+	if (precision >= 4) start.date.dayOfMonth = 1;
+	if (precision >= 4 && start.date.gigayear == 0 && isSkipped(start.date.year, start.date.month, start.date.dayOfMonth, start.date.calendar))
+	{
+		// A change of calendar skipped the first of the month, so use the first day that exists
+		uint32_t calendar = start.date.calendar;
+		start.date = firstGregorianDate(calendar);
+		start.date.calendar = calendar;
+	}
+	return start;
+}
+
+CalCoords nextUnits(CalCoords cc, int8_t precision, uint8_t count)
+{
+	// Return the start of the unit after one that begins at cc, which is from startOfUnits
+	if (precision == 0 && count > 1 && cc.time.second + count >= 60)
+	{
+		// Also after a leap second
+		cc.time.second = 0;
+		return nextUnit(cc, 1);
+	}
+	for (int i = 0; i < count; i++) cc = nextUnit(cc, precision);
+	return cc;
+}
+
+UTCDatetime roundUTCDatetime(UTCDatetime utc, int8_t precision, uint8_t count, uint8_t mode)
+{
+	// Round a UTCDatetime to a number of units.  See the header.
+	UTCDatetime start, end;
+	CalCoords cc;
+	uint8_t futureAdjust = (utc.futureAdjust == 0 ? 1 : utc.futureAdjust);
+	if (utc.taiInit != 0) return utc;
+	if (!isValidRounding(precision, count, mode))
+	{
+		utc.taiInit = InvalidPrecision;
+		return utc;
+	}
+	cc = startOfUnits(calCoordsOfUTCDatetime(utc), precision, count);
+	start = createUTCDatetimeFromCalCoords(cc, 99, 0, futureAdjust);
+	if (mode == RoundDown || (start.taiInit == 0 && isEqualTicks(start.tai, utc.tai))) return start;
+	end = createUTCDatetimeFromCalCoords(nextUnits(cc, precision, count), 99, 0, futureAdjust);
+	if (mode == RoundUp || start.taiInit != 0) return end;
+	if (end.taiInit != 0)
+	{
+		// Time ends during this unit
+		TAIRelTicks toEnd = diffTicks(EndOfTimePlus, utc.tai);
+		return (isLessRelTicks(diffTicks(utc.tai, start.tai), toEnd) ? start : end);
+	}
+	return (isLessRelTicks(diffTicks(utc.tai, start.tai), diffTicks(end.tai, utc.tai)) ? start : end);
+}
+
+//******** Combine uncertain times
+
+int commonRangeUTCDatetimes(const UTCDatetime times[], int count, UTCDatetime * earliest, UTCDatetime * latest)
+{
+	// Find the times that several UTCDatetimes have in common.  See the header.
+	UncertainTime first = { 0 }, last = { 0 }, t;
+	uint16_t init = (count < 1 ? InvalidDatetime : 0);
+	uint8_t futureAdjust = 1;
+	int i;
+	for (i = 0; i < count && init == 0; i++)
+	{
+		t = uncertainTimeOfUTCDatetime(times[i]);
+		init = t.init;
+		if (times[i].futureAdjust == 2) futureAdjust = 2;
+		if (i == 0 || isGreaterTicks(t.range.minimum, first.range.minimum)) first = t;
+		if (i == 0 || isLessTicks(t.range.maximum, last.range.maximum)) last = t;
+	}
+	memset(earliest, 0, sizeof(*earliest));
+	memset(latest, 0, sizeof(*latest));
+	if (init == 0 && isGreaterTicks(first.range.minimum, last.range.maximum)) init = InvalidDatetime;
+	if (init != 0)
+	{
+		earliest->taiInit = latest->taiInit = init;
+		return 0;
+	}
+	*earliest = deriveUTCDatetimeNearJump(first.range.minimum, 99, 0, futureAdjust, first.isBeforeJump);
+	*latest = deriveUTCDatetimeNearJump(last.range.maximum, 99, 0, futureAdjust, last.isBeforeJump);
+	return 1;
+}
+
+static double fractionBelow(double length, double x)
+{
+	// The part of a range from 0 to length that is less than x
+	return (x <= 0. ? 0. : x >= length ? 1. : x / length);
+}
+
+double probabilityLessUncertainTimes(UncertainTime t1, UncertainTime t2)
+{
+	// The probability that t1 is before t2.  See the header.
+	//
+	//	Each range is a + length1 and c + length2, in seconds from the first one.  For each time in range 1, find the part of range 2
+	//	that is after it.  That is 1 until c, then goes down in a straight line to 0.
+	double length1, length2, c, low, high, result;
+	TAITicks tai2;
+	if (t1.init != 0 || t2.init != 0) return NAN;
+	// These use ticks, which are exact.  In seconds, two ranges that touch could appear to overlap by a tiny amount.
+	if (compareUncertainTimes(t1, t2, MustBeGreater)) return 0.;
+	if (compareUncertainTimes(t2, t1, MustBeGreater)) return 1.;
+	// Adjust for the times when UTC was set back, as compareUncertainTimes does
+	tai2 = comparableTicks(t1, t2);
+	c = doubleSeconds(diffTicks(t2.range.minimum, t1.range.minimum));
+	if (!isEqualTicks(tai2, t2.tai)) c += doubleSeconds(diffTicks(tai2, t2.tai));
+	length1 = doubleSeconds(diffTicks(t1.range.maximum, t1.range.minimum));
+	length2 = doubleSeconds(diffTicks(t2.range.maximum, t2.range.minimum));
+	if (length1 == 0. && length2 == 0.) return c > 0.;
+	if (length2 == 0.) return fractionBelow(length1, c);
+	if (length1 == 0.) return 1. - fractionBelow(length2, -c);
+	low = fmax(0., c);
+	high = fmin(length1, c + length2);
+	if (high <= low) return fractionBelow(length1, c); // Range 2 is before or after range 1, or too short to matter
+	result = low / length1 + (high - low) / length1 * ((c + length2 - low) + (c + length2 - high)) / (2. * length2);
+	return fmin(result, 1.);
+}
+
+double probabilityLessUTCDatetimes(UTCDatetime u1, UTCDatetime u2)
+{
+	return probabilityLessUncertainTimes(uncertainTimeOfUTCDatetime(u1), uncertainTimeOfUTCDatetime(u2));
 }

@@ -61,6 +61,7 @@ run check_threads_dates "wrong results with 8 threads: 0" 1
 run check_edge_cases "failed 0" 1
 run check_read_text "failed 0" 1
 run check_clock_changes "failed 0" 1
+run check_counts_rounding "failed 0" 1
 
 # Results of the time zone functions, in 8 parts.  These are only compared between platforms.
 echo "Running compare_time_zone_versions"

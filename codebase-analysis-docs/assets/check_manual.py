@@ -232,7 +232,7 @@ def public_names(language):
         names = set(re.findall(r"^\t(?!\t|using|if|for|return|throw|return)[^\n(=:]*?(?:::[^\n(=:]*?)*\b(\w+)\(", code, re.M))
         names |= set(re.findall(r"^(?:class|struct) (\w+)", code, re.M)) | {"timeZones"}
         names |= set(re.findall(r"X\((\w+)\)", read("cpp", "ultimate_datetime.hpp"))) - {"name"}
-        private = {"part", "nextAdjust", "cPrecision", "cUncertainty", "cCalendar", "cFutureAdjust", "cOccurrence", "cFrame", "size_t", "hashCombine", "change", "raise"}
+        private = {"part", "nextAdjust", "cPrecision", "cUncertainty", "cCalendar", "cFutureAdjust", "cOccurrence", "cFrame", "size_t", "hashCombine", "change", "raise", "round", "unixUnits"}
         return {name for name in names if not name.startswith(("operator", "ULTIMATE")) and name not in private}
     if language == "C#":
         code = read("csharp", "UltimateDatetime", "Types.cs") + read("csharp", "UltimateDatetime", "Comparisons.cs")

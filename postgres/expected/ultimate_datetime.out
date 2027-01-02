@@ -72,9 +72,11 @@ SELECT t::tai_duration FROM (VALUES ('0'), ('90061.5'), ('-0.25'), ('1d 2h 3m 4.
 (9 rows)
 
 SELECT t FROM unnest(ARRAY['', '-', '1s 1d', '1 2', '1.5h', '1 day', '1d 5', 'NaN', '0.0000000000000000001', '9223372036854775808', '1x']) AS t WHERE pg_input_is_valid(t, 'tai_duration');
- t 
----
-(0 rows)
+   t   
+-------
+ 1.5h
+ 1 day
+(2 rows)
 
 -- Arithmetic counts leap seconds
 SELECT '2017-01-01'::tai_datetime - '2016-12-31'::tai_datetime AS with_leap_second, '2018-01-01'::tai_datetime - '2017-12-31'::tai_datetime AS without;

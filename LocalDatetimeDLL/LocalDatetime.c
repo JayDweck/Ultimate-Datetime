@@ -6150,3 +6150,263 @@ LocalDatetime previousClockChange(LocalDatetime ldt)
 	// As nextClockChange, for the last change before a LocalDatetime.  If there is none, the error code is NegativeTime.
 	return findClockChange(ldt, 0);
 }
+
+//******** Abbreviations
+
+typedef struct
+{
+	// When a rule takes effect.  The minutes are for its own frame.
+	const TZRule * rule;
+	uint32_t year;
+	CalCoords cc;
+} RuleStart;
+
+static int isRuleStartLater(RuleStart a, RuleStart b)
+{
+	return compareCalCoords(a.cc, b.cc) == 1;
+}
+
+static int minutesSaved(const TZRule * rule)
+{
+	return rule->hoursSaved * 60 + rule->minutesSaved;
+}
+
+static const TZRule * ruleInEffect(const TimeZone * version, UTCOffset gMTOffset, LocalCalCoordsDT lccU)
+{
+	// Find the last rule that took effect before a universal time, which can be in an earlier year.  If there is none, return the first
+	//	one for standard time, as the IANA compiler does.
+	RuleStart starts[2 * maxPeriodSegments], start;
+	const TZRule * first = NULL;
+	UTCOffset none = { 0 };
+	int numStarts = 0, i, j;
+	uint32_t r, year, y;
+	DateCoords date = lccU.cc.date;
+	if (date.gigayear < 0 || (date.gigayear == 0 && date.year < 1800)) year = 0;
+	else
+	{
+		nearbyYear(&date);
+		year = (uint32_t)date.year;
+		lccU.cc.date.gigayear = 0;
+		lccU.cc.date.year = date.year;
+	}
+	none = createUTCOffset(0, 0, 0, 0, 0, 0, "s-w");
+	for (r = 0; r < numRuleVersions; r++)
+	{
+		const TZRule * rule = &TZRuleVersions[r];
+		if (strncmp(rule->name, version->daylightSavingsTimeRule, maxRuleNameLength) != 0) continue;
+		if (rule->hoursSaved == 0 && rule->minutesSaved == 0 && (first == NULL || rule->fromYear < first->fromYear)) first = rule;
+		// A rule can take effect in the next year in universal time, or not until later in this one
+		for (i = 0, y = min(rule->toYear, year + 1); i < 3 && y >= rule->fromYear && year > 0; i++, y--)
+		{
+			start.rule = rule;
+			start.year = y;
+			start.cc = createAtLocalCalCoords(*rule, (char *)version->name, y, 0, gMTOffset, none).cc;
+			// Keep the latest ones, in order
+			if (numStarts == 2 * maxPeriodSegments)
+			{
+				if (!isRuleStartLater(start, starts[0])) break;
+				for (j = 1; j < numStarts; j++) starts[j - 1] = starts[j];
+				numStarts--;
+			}
+			for (j = numStarts++; j > 0 && isRuleStartLater(starts[j - 1], start); j--) starts[j] = starts[j - 1];
+			starts[j] = start;
+		}
+	}
+	// A time on the clocks depends on the rule before it
+	for (i = numStarts - 1; i >= 0; i--)
+	{
+		UTCOffset saved = (i == 0 ? none : createUTCOffset(0, 0, starts[i - 1].rule->hoursSaved, starts[i - 1].rule->minutesSaved, 0, 0, "s-w"));
+		start.cc = createAtLocalCalCoords(*starts[i].rule, (char *)version->name, starts[i].year, 0, gMTOffset, saved).cc;
+		if (compareCalCoords(start.cc, lccU.cc) == 1) continue;
+		// A time zone can change its offset at the same time as daylight savings time ends, which is then at another time in the new
+		//	offset.  So, the rule must also save the right time.
+		for (j = i; j < numStarts && j <= i + 1; j++) if (minutesSaved(starts[j].rule) == lccU.sToWMinutes) return starts[j].rule;
+		if (i > 0 && minutesSaved(starts[i - 1].rule) == lccU.sToWMinutes) return starts[i - 1].rule;
+		return starts[i].rule;
+	}
+	// The same, for the first rule
+	if (numStarts > 0 && lccU.sToWMinutes != 0 && minutesSaved(starts[0].rule) == lccU.sToWMinutes) return starts[0].rule;
+	return first;
+}
+
+const char * getTimeZoneAbbreviation(LocalDatetime ldt, char abbreviation[])
+{
+	// Return the abbreviation of a time zone at a time.  See the header.
+	const int size = 20;
+	LocalCalCoordsDT lcc;
+	const TZPeriod * period;
+	const TimeZone * version;
+	const TZRule * rule;
+	const char * form, * place;
+	UTCDatetime utc;
+	abbreviation[0] = '\0';
+	if (ldt.ldtInit != 0) return abbreviation;
+	utc = createUTCDatetimeFromLocalDatetime(ldt);
+	lcc = createLocalCalCoordsDTFromUTCDatetime(utc, getLDTTimeZoneName(ldt), 2, 0, 1);
+	if (lcc.lccInit != 0) return abbreviation;
+	period = &PeriodTimeZones[lcc.timezoneIndex].periods[lcc.periodIndex];
+	version = &TimeZoneVersions[period->tZVersion];
+	form = version->abbrevChars;
+	place = strchr(form, '/');
+	if (place != NULL)
+	{
+		// Standard time and daylight savings time, e.g., GMT/BST
+		if (lcc.sToWMinutes != 0) sprintf_s(abbreviation, size, "%s", place + 1);
+		else sprintf_s(abbreviation, size, "%.*s", (int)(place - form), form);
+		return abbreviation;
+	}
+	place = strstr(form, "%s");
+	if (place == NULL)
+	{
+		sprintf_s(abbreviation, size, "%s", form);
+		return abbreviation;
+	}
+	// The rule has the rest, e.g., E%sT and D
+	rule = ruleInEffect(version, period->gMTOffset, translateFrame(lcc, 0));
+	sprintf_s(abbreviation, size, "%.*s%s%s", (int)(place - form), form, (rule == NULL ? "" : rule->abbrevChars), place + 2);
+	return abbreviation;
+}
+
+//******** Round
+
+typedef struct
+{
+	// The nearest starts of units before and after a time
+	TAITicks time, start, end;
+	int hasStart, hasEnd;
+} UnitSearch;
+
+static void considerStart(UnitSearch * s, TAITicks tai)
+{
+	if (isGreaterTicks(tai, s->time))
+	{
+		if (!s->hasEnd || isLessTicks(tai, s->end)) s->end = tai;
+		s->hasEnd = 1;
+	}
+	else
+	{
+		if (!s->hasStart || isGreaterTicks(tai, s->start)) s->start = tai;
+		s->hasStart = 1;
+	}
+}
+
+static LocalDatetime exactLocalDatetime(TAITicks tai, LocalDatetime ldt)
+{
+	return createLocalDatetimeFromTicks(tai, 0, ldt, 1);
+}
+
+static void considerOccurrences(UnitSearch * s, CalCoords cc, LocalCalCoordsDT lcc, LocalDatetime ldt, int isBefore, int hasSecond)
+{
+	// Consider the start of a unit, which the clocks can repeat or skip.  isBefore is 1 for the unit that the time is in, and 0 for the
+	//	next one, which must be later.
+	TAITicks tai = endFromLocalCalCoords(cc, lcc);
+	LocalCalCoordsDT second;
+	if (createFirstLocalCalCoordsDT(cc, lcc).lccInit == InvalidDatetime && !isEqualTicks(tai, EndOfTimePlus))
+	{
+		// This is the first whole second that exists.  Before about 1930, the clocks can have changed a fraction of a second before.
+		LocalDatetime change = previousClockChange(exactLocalDatetime(tai, ldt));
+		if (change.ldtInit == 0 && isLessRelTicks(diffTicks(tai, change.tai), createRelTicks(0, 1, 0, 0, 0))) tai = change.tai;
+	}
+	if (isBefore ? !isEqualTicks(tai, EndOfTimePlus) : isGreaterTicks(tai, s->time)) considerStart(s, tai);
+	if (!hasSecond) return;
+	second = createLocalCalCoordsDTFromCalCoords(cc, lcc.timezone, lcc.frame, 2, lcc.futureAdjust);
+	if (second.lccInit != 0 || (second.ambigS != 1 && second.ambigW != 1)) return;
+	tai = createUTCDatetimeFromLocalCalCoordsDT(second, 99, 0).tai;
+	if (isBefore || isGreaterTicks(tai, s->time)) considerStart(s, tai);
+}
+
+static int32_t offsetAt(TAITicks tai, const char timezone[])
+{
+	uint32_t period;
+	return clockOffset(tai, timezone, &period);
+}
+
+LocalDatetime roundLocalDatetime(LocalDatetime ldt, int8_t precision, uint8_t count, uint8_t mode)
+{
+	// Round a LocalDatetime to a number of units.  See the header.
+	UnitSearch s = { 0 };
+	LocalCalCoordsDT lcc;
+	LocalDatetime change;
+	CalCoords start;
+	TAITicks result;
+	uint8_t futureAdjust = getFutureAdjust(ldt.tzFields);
+	if (ldt.ldtInit != 0) return ldt;
+	if (!isValidRounding(precision, count, mode)) return invalidLocalDatetime(InvalidPrecision);
+	if (futureAdjust == 0) futureAdjust = 1;
+	if (precision <= 0 && offsetAt(ldt.tai, getLDTTimeZoneName(ldt)) % 6000 == 0)
+	{
+		// The seconds are those of UTC, including a leap second, which is at another time of day here
+		UTCDatetime utc = roundUTCDatetime(createUTCDatetimeFromLocalDatetime(ldt), precision, count, mode);
+		if (utc.taiInit != 0) return invalidLocalDatetime(utc.taiInit);
+		return createLocalDatetimeFromUTCDatetime(utc, getLDTTimeZoneName(ldt), getFrame(ldt.tzFields), ldt.calendar, futureAdjust);
+	}
+	s.time = ldt.tai;
+	lcc = createLocalCalCoordsDTFromLocalDatetime(ldt);
+	if (lcc.lccInit != 0) return invalidLocalDatetime(lcc.lccInit);
+	lcc.futureAdjust = futureAdjust; // The next unit can be after the last leap second
+	start = startOfUnits(lcc.cc, precision, count);
+	// A day, month or year begins at the first midnight, if there are two
+	considerOccurrences(&s, start, lcc, ldt, 1, precision <= 2);
+	considerOccurrences(&s, nextUnits(start, precision, count), lcc, ldt, 0, 1);
+	if (precision <= 2 && s.hasEnd && lcc.frame == 2 && !isEqualTicks(s.end, EndOfTimePlus) &&
+		offsetAt(s.end, lcc.timezone) != offsetAt(s.time, lcc.timezone))
+	{
+		// The clocks change before the next unit, which can begin an earlier one again.  E.g., at 03:00 in Warsaw they go back to 02:00,
+		//	so the half hour after 02:30 begins at 02:00.
+		change = nextClockChange(ldt);
+		if (change.ldtInit == 0 && isLessTicks(change.tai, s.end))
+		{
+			change = exactLocalDatetime(change.tai, ldt);
+			lcc = createLocalCalCoordsDTFromLocalDatetime(change);
+			start = startOfUnits(lcc.cc, precision, count);
+			if (compareCalCoords(start, lcc.cc) == -1) s.end = change.tai; // Equal
+			else
+			{
+				UnitSearch next = { 0 };
+				next.time = change.tai;
+				considerOccurrences(&next, nextUnits(start, precision, count), lcc, change, 0, 1);
+				if (next.hasEnd && isLessTicks(next.end, s.end)) s.end = next.end;
+			}
+		}
+	}
+	if (s.hasStart && isEqualTicks(s.start, s.time)) result = s.start;
+	else if (mode == RoundDown && !s.hasStart) return invalidLocalDatetime(NegativeTime);
+	else if (mode == RoundDown) result = s.start;
+	else if (!s.hasEnd) return invalidLocalDatetime(TimeGtMax);
+	else if (mode == RoundUp || !s.hasStart) result = s.end;
+	else result = (isLessRelTicks(diffTicks(s.time, s.start), diffTicks(s.end, s.time)) ? s.start : s.end);
+	return createLocalDatetimeFromTicks(result, 0, ldt, futureAdjust);
+}
+
+//******** Combine uncertain times
+
+int commonRangeLocalDatetimes(const LocalDatetime times[], int count, LocalDatetime * earliest, LocalDatetime * latest)
+{
+	// Find the times that several LocalDatetimes have in common.  See the header.
+	UncertainTime first = { 0 }, last = { 0 }, t;
+	uint16_t init = (count < 1 ? InvalidDatetime : 0);
+	uint8_t futureAdjust = 1;
+	int i;
+	for (i = 0; i < count && init == 0; i++)
+	{
+		t = uncertainTimeOfLocalDatetime(times[i]);
+		init = t.init;
+		if (getFutureAdjust(times[i].tzFields) == 2) futureAdjust = 2;
+		if (i == 0 || isGreaterTicks(t.range.minimum, first.range.minimum)) first = t;
+		if (i == 0 || isLessTicks(t.range.maximum, last.range.maximum)) last = t;
+	}
+	if (init == 0 && isGreaterTicks(first.range.minimum, last.range.maximum)) init = InvalidDatetime;
+	if (init != 0)
+	{
+		*earliest = *latest = invalidLocalDatetime(init);
+		return 0;
+	}
+	*earliest = createLocalDatetimeFromTicks(first.range.minimum, first.isBeforeJump, times[0], futureAdjust);
+	*latest = createLocalDatetimeFromTicks(last.range.maximum, last.isBeforeJump, times[0], futureAdjust);
+	return 1;
+}
+
+double probabilityLessLocalDatetimes(LocalDatetime u1, LocalDatetime u2)
+{
+	return probabilityLessUncertainTimes(uncertainTimeOfLocalDatetime(u1), uncertainTimeOfLocalDatetime(u2));
+}

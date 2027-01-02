@@ -19,7 +19,7 @@ extern "C" {
 #undef min
 #undef max
 
-#define UltimateDatetimeVersion "2.2.0"
+#define UltimateDatetimeVersion "2.3.0"
 
 #define e9 1000000000
 #define e18 1000000000000000000
@@ -625,7 +625,8 @@ enum TAIRelErrors {
 	NanosGtMax				= 0x0020,
 	AttosGtMax				= 0x0040,
 	InvalidEndOfMonth		= 0x0040, // Only for a RelCalCoords
-	InvalidRelPrecision		= 0x0080
+	InvalidRelPrecision		= 0x0080,
+	UnreadableLength		= RelTimeGtMax | DaysGtMax // Text that is not a length of time
 };
 
 static const char* TAIRelErrorStrings[] =
@@ -1562,6 +1563,87 @@ DLLExport UTCDatetime createUTCDatetimeFromText(DatetimeText t, uint8_t futureAd
 DLLExport const char * asISOUTCDatetime(UTCDatetime utc, char stringUTC[]);
 DLLExport const char * asISODatetime(int8_t gigayear, int32_t year, uint8_t month, uint8_t dayOfMonth, uint8_t hour, uint8_t minute,
 	uint8_t second, uint32_t nanosecond, uint32_t attosecond, int8_t precision, int32_t offset, int isUTC, char stringDT[]);
+
+/* Read a length of time.  The error code is UnreadableLength if the text is not one.
+
+	What the library writes:	-3d 4h 5m 6.5s +/- 2 seconds TAI, and 1 year 2 months 3 days
+	With other names:			2 weeks, 3 days 4 hours, 90 min, 1.5 hours, 250 ms
+	As a clock:					10:30:00, or 3 days 10:30
+	ISO 8601:					P3DT4H30M, and P1Y2M3D
+
+	Only the last part can have a decimal point.  A sign applies to all of the parts.
+	Unlike a date, a length is exact without an uncertainty.  With one, a TAIRelDatetime is rounded to its precision, as by createTAIRelDatetime.
+	A TAIRelDatetime cannot have months or years, which do not have a fixed length. */
+DLLExport TAIRelDatetime readTAIRelDatetime(const char text[]);
+DLLExport RelCalCoords readRelCalCoords(const char text[]);
+
+// Other counts of time
+//	They are for UTC, and ignore the uncertainty.  Their init is the error code of the UTCDatetime.
+typedef struct
+{
+	// The number of seconds since 1 January 1970 00:00:00 UTC, without leap seconds.  A leap second has the same number as the
+	//	second after it, as in POSIX.  The nanosecond and attosecond are always added, also to negative seconds.
+	int64_t seconds;
+	uint32_t nanosecond;
+	uint32_t attosecond;
+	uint16_t init;
+} UnixTime;
+
+typedef struct
+{
+	// The Julian date in UTC is day + fraction.  A Julian day begins at noon.  A day with a leap second is divided into 86,401
+	//	parts, as in the SOFA library of astronomers.
+	int64_t day;
+	double fraction; // At least 0, and less than 1
+	uint16_t init;
+} JulianDate;
+
+typedef struct
+{
+	// The time of the GPS satellites, which have no leap seconds, from 6 January 1980 00:00:00 UTC.  The week does not return to 0
+	//	after 1,024 weeks, and is negative before 1980.
+	int64_t week;
+	uint32_t second; // Of the week, from Sunday
+	uint32_t nanosecond;
+	uint32_t attosecond;
+	uint16_t init;
+} GPSTime;
+
+DLLExport UnixTime unixTimeOfUTCDatetime(UTCDatetime utc);
+DLLExport UTCDatetime createUTCDatetimeFromUnixTime(int64_t seconds, uint32_t nanosecond, uint32_t attosecond, int8_t precision,
+	int8_t uncertainty, uint8_t futureAdjust);
+DLLExport JulianDate julianDateOfUTCDatetime(UTCDatetime utc);
+// Julian dates are rounded to the nearest nanosecond.  The fraction can be any size, e.g., (2400000, 58000.5).
+DLLExport UTCDatetime createUTCDatetimeFromJulianDate(int64_t day, double fraction, int8_t precision, int8_t uncertainty,
+	uint8_t futureAdjust);
+DLLExport GPSTime gpsTimeOfUTCDatetime(UTCDatetime utc);
+DLLExport UTCDatetime createUTCDatetimeFromGPSTime(int64_t week, uint32_t second, uint32_t nanosecond, uint32_t attosecond,
+	int8_t precision, int8_t uncertainty, uint8_t futureAdjust);
+
+/* Round a time to the start of a unit: its precision, from -18 to 5 (a year), and how many, e.g., 1 and 15 for quarters of an hour.
+	The number must divide the next larger unit: 60 seconds or minutes, 24 hours and 12 months.  It is 1 for other units.
+	The result is exact.  The uncertainty is not used, and a whole unit is rounded from its start. */
+enum RoundingModes {
+	RoundNearest = 0,	// To the nearest, and later if it is halfway
+	RoundDown = 1,		// To the start of the unit that the time is in
+	RoundUp = 2			// To the start of the next unit, unless the time is at the start of one
+};
+DLLExport UTCDatetime roundUTCDatetime(UTCDatetime utc, int8_t precision, uint8_t count, uint8_t mode);
+// Used by roundUTCDatetime, and by roundLocalDatetime in LocalDatetime.h
+DLLExport int isValidRounding(int8_t precision, uint8_t count, uint8_t mode);
+DLLExport CalCoords startOfUnits(CalCoords cc, int8_t precision, uint8_t count);
+DLLExport CalCoords nextUnits(CalCoords cc, int8_t precision, uint8_t count);
+
+// Find the times that several uncertain times have in common, e.g., 10:05 to 10:10 for 10:00 +/- 10 minutes and
+//	10:15 +/- 10 minutes.  Return 1 if there are any.  Otherwise, or if a time is invalid, return 0 and two invalid times.
+//	With one time, this is its range.
+DLLExport int commonRangeUTCDatetimes(const UTCDatetime times[], int count, UTCDatetime * earliest, UTCDatetime * latest);
+
+// The probability that u1 is before u2, from 0 to 1, or NaN if a time is invalid.
+//	Every time in a range is equally likely, and the errors of the two times are separate.  The errors are not separate if both
+//	times are from the same clock.  For two exact times it is 1 or 0, and it is 0 if they are equal.
+DLLExport double probabilityLessUTCDatetimes(UTCDatetime u1, UTCDatetime u2);
+DLLExport double probabilityLessUncertainTimes(UncertainTime t1, UncertainTime t2);
 
 #ifdef __cplusplus
 }

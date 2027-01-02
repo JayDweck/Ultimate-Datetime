@@ -251,6 +251,44 @@ static void lengths()
 	CHECK(stream.str() == "10 +/- 2 1h 0m 0.000000000 000000000s TAI");
 }
 
+static void version23()
+{
+	// Lengths from text
+	TEXT(TAIRelDatetime::fromText("3d 4h +/- 5 minutes"), "3d 4h 0m +/- 5 minutes TAI");
+	for (const char * text : { "90 min", "1.5 hours", "1:30", "PT1H30M", "1h 30m" }) CHECK(TAIRelDatetime::fromText(text) == TAIRelDatetime::minutes(90));
+	TEXT(RelCalCoords::fromText("-P1Y2M3DT4H"), "-1 year 2 months 3 days 4h");
+	for (const char * text : { "", "5", "1 month", "4h 3d" }) CHECK(codeOf([&] { TAIRelDatetime::fromText(text); }) == ErrorCode::Unreadable);
+	CHECK(codeOf([] { RelCalCoords::fromText("1 month 1 year"); }) == ErrorCode::Unreadable);
+	THROWS(DatetimeError, TAIRelDatetime::fromText(std::string("3d\0", 3)));
+	THROWS(DateRangeError, TAIRelDatetime::fromText("99999999999999 days"));
+	// Other counts
+	const UTCDatetime t({ 2019, 7, 23, 14, 30, 15, 250000000 });
+	CHECK(t.toUnix() == 1563892215 && t.toUnix(Precision::Millisecond) == 1563892215250 && t.toZone(newYork).toUnix() == t.toUnix());
+	for (Precision unit : { Precision::Millisecond, Precision::Microsecond, Precision::Nanosecond }) CHECK(UTCDatetime::fromUnix(t.toUnix(unit), unit) == t);
+	CHECK(UTCDatetime::fromUnix(-1, Precision::Millisecond) == UTCDatetime({ 1969, 12, 31, 23, 59, 59, 999000000 }) && UTCDatetime::fromUnix(-1, Precision::Millisecond).toUnix() == -1);
+	THROWS(DatetimeError, t.toUnix(Precision::Day));
+	THROWS(DateRangeError, UTCDatetime({ 5000 }).toUnix(Precision::Nanosecond));
+	THROWS(DateRangeError, UTCDatetime::fromUnix((std::numeric_limits<std::int64_t>::max)()));
+	CHECK(UTCDatetime({ 2000, 1, 1, 12 }).toJulianDate() == 2451545. && UTCDatetime::fromJulianDate(2458687.9166666665) == UTCDatetime({ 2019, 7, 23, 10 }));
+	CHECK(UTCDatetime::fromJulianDate(2451545, 0.25) == UTCDatetime({ 2000, 1, 1, 18 }) && UTCDatetime::fromJulianDate(2451545) == UTCDatetime({ 2000, 1, 1, 12 }));
+	THROWS(DateRangeError, UTCDatetime::fromJulianDate(1e30));
+	CHECK(t.toGps().week == 2063 && t.toGps().seconds == 225033.25 && UTCDatetime::fromGps(2063, 225033.25) == t && UTCDatetime::fromGps(0, 604800) == UTCDatetime::fromGps(1));
+	// Rounding
+	const LocalDatetime local({ 2019, 8, 16, 10, 7, 30 }, newYork);
+	CHECK(local.roundTo(Precision::Minute, 15) == LocalDatetime({ 2019, 8, 16, 10, 15 }, newYork) && local.roundDown(Precision::Day) == LocalDatetime({ 2019, 8, 16 }, newYork));
+	CHECK(local.roundUp(Precision::Month, 3) == LocalDatetime({ 2019, 10, 1 }, newYork) && t.roundDown(Precision::Year) == UTCDatetime({ 2019 }));
+	THROWS(DatetimeError, local.roundTo(Precision::Minute, 7));
+	CHECK(local.zoneAbbreviation() == "EDT" && LocalDatetime({ 2019, 1, 1 }, newYork).zoneAbbreviation() == "EST");
+	// Uncertain times together
+	const Options ten = Options().precision(Precision::Minute, 10);
+	const UTCDatetime a({ 2019, 7, 23, 10 }, ten), b({ 2019, 7, 23, 10, 15 }, ten);
+	auto common = commonRange(a, b);
+	CHECK(common && common->first == UTCDatetime({ 2019, 7, 23, 10, 5 }) && common->second == UTCDatetime({ 2019, 7, 23, 10, 10 }));
+	CHECK(!commonRange(a, UTCDatetime({ 2020 })) && !commonRange(std::vector<UTCDatetime>{ a, b, UTCDatetime({ 2019, 7, 23, 10, 11 }) }));
+	CHECK(commonRange(b.toZone(newYork), a.toZone("Asia/Tokyo"))->first.str() == LocalDatetime({ 2019, 7, 23, 6, 5 }, newYork).str());
+	CHECK(a.probabilityBefore(b) == 0.96875 && b.toZone(newYork).probabilityBefore(a) == 0.03125 && a.probabilityBefore(UTCDatetime({ 2020 })) == 1);
+}
+
 static void threads()
 {
 	auto result = [](int i)
@@ -274,7 +312,7 @@ int main()
 	{
 		CHECK(cppLayout() == cLayout());
 		CHECK(cTimeZones() == timeZones().size());
-		utc(); errors(); comparisons(); local(); text(); calendars(); lengths(); threads();
+		utc(); errors(); comparisons(); local(); text(); calendars(); lengths(); version23(); threads();
 	}
 	catch (const std::exception & e)
 	{
