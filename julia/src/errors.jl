@@ -10,7 +10,7 @@ struct SkippedTimeError <: DatetimeError
     message::String
     code::UInt16
 end
-"The clocks went back and repeated this local time, and `ba` was not given"
+"The clocks went back and repeated this local time, and `occurrence`, or `ba`, was not given"
 struct RepeatedTimeError <: DatetimeError
     message::String
     code::UInt16
@@ -38,7 +38,7 @@ offsetReasons(code) = reasons((code, sbuf) -> ccall((:reportUTCOffsetConstructio
 
 @noinline function throwDate(code)
     code == 0x4000 && throw(SkippedTimeError("The clocks went forward and skipped this local time", code))
-    code == 0x8000 && throw(RepeatedTimeError("The clocks went back, so this local time happened twice.  Use ba=1 for the first or ba=2 for the second.", code))
+    code == 0x8000 && throw(RepeatedTimeError("The clocks went back, so this local time happened twice.  Use occurrence=1 for the first or occurrence=2 for the second.", code))
     message = dateReasons(code) * (code & 0x0400 != 0 ? PRECISION_HELP : "")
     throw((code == 0x0001 || code == 0x0002 ? DateRangeError : InvalidDatetimeError)(message, code))
 end

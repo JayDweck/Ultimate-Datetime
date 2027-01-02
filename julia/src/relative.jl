@@ -54,7 +54,7 @@ function show(io::IO, z::TAIRelDatetime)
     GC.@preserve sbuf begin
         buf = ccall((:asStringTAIRelDatetime,UDTPath), Cstring,
             (TAIRelDatetime, Ptr{UInt8}), z, sbuf)
-        print(io, unsafe_string(buf))
+        print(io, beautify(unsafe_string(buf)))
     end
 end
 # Negate TAIRelDatetime

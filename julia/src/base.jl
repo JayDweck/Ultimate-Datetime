@@ -127,6 +127,9 @@ Dates.dayofyear(x::DateCoords) = Int(ccall((:dayOfYearFromDate,UDTPath), UInt32,
 Dates.dayofweek(x::Union{Instant, CalCoords}) = Dates.dayofweek(DateCoords(x))
 Dates.dayofyear(x::Union{Instant, CalCoords}) = Dates.dayofyear(DateCoords(x))
 
+Dates.dayname(x::Union{Instant, CalCoords, DateCoords}) = Dates.dayname(Dates.dayofweek(x))
+Dates.monthname(x::Union{Instant, CalCoords, DateCoords}) = Dates.monthname(Dates.month(x))
+
 const DATES_RANGE = "Dates uses the Gregorian calendar for every date, so only those from 15 October 1582 to the end of 9999 can be converted"
 inDates(y, m, d) = (1582, 10, 15) <= (y, m, d) <= (9999, 12, 31) || throw(ArgumentError(DATES_RANGE))
 

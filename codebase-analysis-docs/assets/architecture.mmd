@@ -3,7 +3,7 @@ flowchart TD
   GEN --> HDR["rules.h / timezones.h"]
   HDR --> LOC["LocalDatetimeDLL: offsets, zones, local times"]
   LOC --> UDT["UltimateDatetimeDLL: ticks, UTC, calendars, uncertainty"]
-  JL["UltimateDT.jl (Julia API)"] --> LOC
+  JL["julia (Julia package)"] --> LOC
   JL --> UDT
   TEST["main.c (test driver)"] --> LOC
   TEST --> UDT

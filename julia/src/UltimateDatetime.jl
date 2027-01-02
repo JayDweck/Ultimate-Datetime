@@ -5,6 +5,7 @@ seconds, time zones and historical calendars.  Chapter 14 of MANUAL.md describes
 module UltimateDatetime
 using Libdl
 import Dates
+import Dates: adjust, now # Dates has these names too, so add methods to them
 # The following is necessary to overload the operators for the new datatypes
 import Base: ==, !=, >, <, >=, <=, +, -, *, /, abs, convert, promote_rule, show
 export ==′, !=′, ==″, !=″, ==‴, !=‴, >′, >″, >=′, >=″, <′, <″, <=′, <=″
@@ -13,7 +14,7 @@ export UTCOffset, CalCoords, RelCalCoords, LocalCalCoordsDT, LocalDatetime
 export asJulian, asGregorian, asCalendar
 export LDOM, NDONM, EOMError
 export showDatetime, translate, adjust, calendarDifference, utcOffset, translateToUniversal, timeZoneName
-export totalSeconds, uncertaintySeconds
+export now, totalSeconds, uncertaintySeconds
 export DatetimeError, InvalidDatetimeError, SkippedTimeError, RepeatedTimeError, DateRangeError
 
 include("library.jl")

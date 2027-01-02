@@ -2,7 +2,6 @@
 module FileProcessor # Clears definitions
 # The following is necessary to overload the operators for the new datatypes
 using Base
-using Nullables
 using Dates
 # Establish the directory containing the time zone file and the directory to store the
 #  header files, relative to the location of this script.  A different output directory

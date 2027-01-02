@@ -217,7 +217,7 @@ function RelCalCoords(; gy=0, y=0, years=y, m=0, months=m, d=0, days=d, h=0, hou
     part = abs(Int128(nanoseconds) * 10^9 + attoseconds)
     total = abs(((Int128(days) * 24 + hours) * 60 + minutes) * 60 + seconds) + part ÷ 10^18
     part %= 10^18
-    (month ÷ 12 ÷ 10^9 > 255 || total ÷ 86400 > typemax(UInt32)) && throw(DateRangeError("The period is longer than all of time", 0x01))
+    (month ÷ 12 ÷ 10^9 > 255 || total ÷ 86400 > typemax(UInt32)) && throwLength(0x01)
     return checked(ccall((:createRelCalCoords,UDTPath), RelCalCoords,
             (UInt8, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt8, Int8, Int8, UInt8),
             month ÷ 12 ÷ 10^9, month ÷ 12 % 10^9, month % 12, total ÷ 86400, total ÷ 3600 % 24, total ÷ 60 % 60, total % 60, part ÷ 10^9, part % 10^9,

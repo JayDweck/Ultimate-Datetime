@@ -107,20 +107,20 @@ This builds the libraries in `build/` and runs the C tests. It is tested automat
 
 ## Using it from Julia
 
-Tested with Julia 1.10 and 1.13. Install two packages once:
+Tested with Julia 1.10 and 1.13. Add the package once, from the project folder:
 
 ```julia
 using Pkg
-Pkg.add(["Nullables", "UnicodePlots"])
+Pkg.develop(path="julia")
 ```
 
-Then load the library, which also runs its tests:
+Then, in any session:
 
 ```julia
-include("Julia Integration/UltimateDT.jl")
+using UltimateDatetime
 ```
 
-For a guided tour, run `julia "Julia Integration/JuliaCon 2019 Demonstration.jl"` and press Enter to move through each step.
+For a guided tour, add the package `UnicodePlots`, then run `julia "Julia Integration/JuliaCon 2019 Demonstration.jl"` and press Enter to move through each step.
 
 ## Using it from Python
 

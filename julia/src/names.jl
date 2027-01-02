@@ -10,7 +10,7 @@ byte(x::Integer) = 0 <= x <= 254 ? x % UInt8 : 0xff
 byte(x::Number) = byte(Integer(x))
 signedByte(x) = -127 <= x <= 127 ? Int8(x) : Int8(-128)
 # Billions of years are separate
-gigayear(gy, y) = gy == 0 ? signedByte(y ÷ 10^9) : signedByte(gy)
+gigayear(gy, y) = Int8(clamp(gy == 0 ? y ÷ 10^9 : gy, -128, 127)) # The library says which end a year is beyond
 yearPart(gy, y) = gy == 0 ? Int32(y % 10^9) : Int32(y)
 # An exact length has units of 10, 100 and more days in place of months and years
 lengthPrecision(p) = p isa Symbol && named(p, PRECISIONS) in 4:14 ? throw(ArgumentError("A :$p has no exact length")) : signedByte(named(p, PRECISIONS))

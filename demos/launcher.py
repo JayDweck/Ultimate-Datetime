@@ -117,7 +117,6 @@ LANGUAGES = {
 
 # What a program prints without the package that it needs, and what to do about it
 PACKAGES = {
-    "Package Nullables not found": 'Julia needs a package.  In Julia, run:  using Pkg; Pkg.add("Nullables")  Then open this window again.',
     "ultimatedatetime": "R needs the Ultimate Datetime package for R.  The manual says how to install it.  Then open this window again.",
     "No module named 'ultimate_datetime'": "Python needs the Ultimate Datetime package.  The manual says how to install it.  Then open this window again.",
 }

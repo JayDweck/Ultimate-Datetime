@@ -342,12 +342,23 @@ get_julia() {
 		echo "Julia|juliaup|" >> "$PROGRAMS"
 		find_julia || { problem "Julia was not installed"; return 1; }
 	fi
+}
+
+get_old_julia_packages() { # Version 2.0.0 was not a package
 	step "Adding the packages Nullables and UnicodePlots to Julia"
 	"$JULIA" -e 'using Pkg; Pkg.add(["Nullables", "UnicodePlots"])' > "$WORK/julia.txt" 2>&1 || { tail -n 15 "$WORK/julia.txt"; problem "Julia could not install its packages"; return 1; }
 }
 
 install_julia() {
 	get_julia || return 1
+	if [ -f "$FOLDER/julia/Project.toml" ]; then
+		step "Adding Ultimate Datetime to Julia"
+		"$JULIA" -e 'using Pkg; Pkg.develop(path=ARGS[1]); using UltimateDatetime; println("works ", DateCoords(7, 23, 2019))' "$FOLDER/julia" > "$WORK/julia.txt" 2>&1
+		grep -q "^works 23-Jul-2019" "$WORK/julia.txt" || { tail -n 15 "$WORK/julia.txt"; problem "Julia could not add the package"; return 1; }
+		NOTE="in Julia: using UltimateDatetime"
+		return 0
+	fi
+	get_old_julia_packages || return 1
 	step "Running the Julia tests, which takes a minute or two"
 	"$JULIA" "$FOLDER/Julia Integration/UltimateDT.jl" < /dev/null > "$WORK/julia.txt" 2>&1 || { tail -n 15 "$WORK/julia.txt"; problem "The Julia tests failed"; return 1; }
 	NOTE="in Julia: include(\"$FOLDER/Julia Integration/UltimateDT.jl\")"
@@ -466,6 +477,9 @@ uninstall() {
 	if have Rscript; then
 		Rscript -e 'if (nzchar(system.file(package = "ultimatedatetime"))) remove.packages("ultimatedatetime", dirname(find.package("ultimatedatetime")))' > /dev/null 2>&1
 	fi
+	if find_julia; then
+		"$JULIA" -e 'using Pkg; haskey(Pkg.project().dependencies, "UltimateDatetime") && Pkg.rm("UltimateDatetime")' > /dev/null 2>&1
+	fi
 	remove_files
 	# This made the folder for Python, and nothing else should be in it
 	if [ -f "$TARGET/python/pyvenv.cfg" ]; then rm -rf "$TARGET/python"; fi
@@ -518,7 +532,7 @@ choose() {
 		[ $WANT_DEMOS = n ] || echo "The demonstrations$(have cmake || also 1 ', and CMake to build those in C and C++')"
 		[ $WANT_PYTHON = n ] || echo "$(also $found 'Python, and ')Ultimate Datetime and NumPy in a separate Python environment"
 		[ $WANT_R = n ] || echo "$(also $found_r 'R, and ')Ultimate Datetime for R"
-		[ $WANT_JULIA = n ] || echo "$([ $found_julia = 0 ] || printf '%s' 'Julia, and ')the Julia packages Nullables and UnicodePlots"
+		[ $WANT_JULIA = n ] || echo "$([ $found_julia = 0 ] || printf '%s' 'Julia, and ')Ultimate Datetime for Julia, with the packages that it needs"
 		[ $WANT_POSTGRES = n ] || echo "$(also $found_postgres 'PostgreSQL, and ')the PostgreSQL extension"
 	} > "$WORK/choices"
 	# On a Mac, other programs come from Homebrew
@@ -634,7 +648,12 @@ test_r() {
 }
 
 test_julia() {
-	get_julia && try "Running the Julia tests, which takes a minute or two" "$JULIA" "Julia Integration/UltimateDT.jl" && NOTE='julia "Julia Integration/UltimateDT.jl"'
+	get_julia || return 1
+	if [ -f "$CLONE/julia/Project.toml" ]; then
+		try "Running the Julia tests, which takes a minute or two" "$JULIA" --project=julia -e 'using Pkg; Pkg.test()' && NOTE="julia --project=julia -e 'using Pkg; Pkg.test()'"
+		return
+	fi
+	get_old_julia_packages && try "Running the Julia tests, which takes a minute or two" "$JULIA" "Julia Integration/UltimateDT.jl" && NOTE='julia "Julia Integration/UltimateDT.jl"'
 }
 
 test_postgres() {

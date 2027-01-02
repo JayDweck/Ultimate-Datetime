@@ -68,7 +68,8 @@ The generator only runs when IANA changes the time zones, so the two headers are
 | `UltimateDatetimeDLL/` | The core: ticks, UTC, calendars, leap seconds, precision, uncertain numbers |
 | `LocalDatetimeDLL/` | Time zones and local times. `rules.h` and `timezones.h` are generated, so never edit them. |
 | `TZ Database/` | The IANA data, and the permanent number of each time zone |
-| `Julia Integration/` | The Julia interface, the time zone generator and the JuliaCon demonstration |
+| `julia/` | The Julia package |
+| `Julia Integration/` | The time zone generator and the JuliaCon demonstration |
 | `python/`, `cpp/`, `csharp/`, `r/` | The other language interfaces |
 | `postgres/` | The PostgreSQL extension |
 | `demos/` | Demonstrations that share one set of web pages |
@@ -1003,7 +1004,13 @@ The extension does not link with the C libraries. `_native.py` loads them, and g
 
 ### Julia
 
-`UltimateDT.jl` has one Julia `struct` for each C one, and passes them by value. `UDTPath` and `LocPath` must stay `const`, so that Julia looks up each function only once. Without that, each call took 100 to 200 nanoseconds longer.
+The package in `julia/` has one Julia `struct` for each C one, in a file for each type, and passes them by value. `UDTPath` and `LocPath` must stay `const`, so that Julia looks up each function only once. Without that, each call took 100 to 200 nanoseconds longer.
+
+- **Errors.** `checked` returns a value from C, or throws an exception if its error code is not 0. Every function that can fail must use it. Then Julia also knows the type of every result.
+- **Loading.** Julia saves a compiled copy of the package. The sizes of the ticks and of the zone names come from the C library while it compiles, so `include_dependency` compiles it again when the DLLs change. `__init__` opens them in each session.
+- **Names.** Each argument has a short name and a long one. The default of the long one is the short one, as in `y=0, year=y`, so the function only reads the long one, and it costs nothing.
+- **Sorting.** `<` means "must be less", which cannot put times that overlap in order. So `isless`, which `sort` uses, has its own rule: the middle, then the larger range first. `isequal` and `hash` compare ranges, for `Dict` and `unique`.
+- **Arrays.** The function `broadcastable` of Base makes each value a single one, so that `times .+ length` works.
 
 ### Demonstrations
 
@@ -1054,7 +1061,7 @@ Unused bytes must be zero, because PostgreSQL sometimes compares values byte by 
 | C++ | CMake, in `cpp/` |
 | C# | `dotnet run --project csharp/Tests -c Release` |
 | R | `Rscript test.R`, in `r/tests` |
-| Julia | `julia "Julia Integration/UltimateDT.jl"` |
+| Julia | `julia --project=julia -e 'using Pkg; Pkg.test()'` |
 | PostgreSQL | `postgres\build.bat FOLDER test`, or `make installcheck` |
 | Every language together | `python demos/test_demos.py c cpp csharp python r julia` |
 | Examples in the manual | `python codebase-analysis-docs/assets/check_manual.py` |
@@ -1146,7 +1153,7 @@ To be sure that a release changes nothing else, run `compare_time_zone_versions.
    | C++ | Namespace `c` in `ultimate_datetime.hpp`, then the class |
    | C# | `Native.cs`, then `Types.cs` |
    | R | `glue.c`, `values.R`, `NAMESPACE`, and the help page in `r/man` |
-   | Julia | `UltimateDT.jl` |
+   | Julia | The file of its type in `julia/src`, and `export` in `UltimateDatetime.jl` |
    | PostgreSQL | Only if it is useful there. This needs a new version of the extension: see below. |
 
 4. Add a test in each language.
@@ -1154,7 +1161,7 @@ To be sure that a release changes nothing else, run `compare_time_zone_versions.
 
 ### Change a structure
 
-Avoid this. Saved values are the bytes of the structures, so programs could no longer read their files. If you must, change all of these together: the C header, `_native.py`, `ultimate_datetime.hpp`, `Native.cs` and `UltimateDT.jl`.
+Avoid this. Saved values are the bytes of the structures, so programs could no longer read their files. If you must, change all of these together: the C header, `_native.py`, `ultimate_datetime.hpp`, `Native.cs` and the files in `julia/src`.
 
 ### Change the PostgreSQL extension
 

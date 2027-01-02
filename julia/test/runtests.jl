@@ -1,7 +1,7 @@
 # Unit tests
 using UltimateDatetime
 using Test
-using Dates: Dates, now
+using Dates
 @testset "UltimateDatetime" begin
 relTAI1 = TAIRelTicks(s=3,as=4)
 tAI1 = TAITicks(s=5,as=10)
@@ -590,7 +590,7 @@ end
 end
 @testset "UTC from 1961 through 1971" begin
     # A jump of 0.1 second
-    @test string(UTCDatetime(y=1964,m=4,d=1,p=-9) - UTCDatetime(y=1964,m=3,d=31,h=23,min=59,s=59,p=-9)) == "1.100000015s +/- 1 nanosecond TAI"
+    @test string(UTCDatetime(y=1964,m=4,d=1,p=-9) - UTCDatetime(y=1964,m=3,d=31,h=23,min=59,s=59,p=-9)) == "1.100000015s ± 1 nanosecond TAI"
     # The backward jump on 1 Aug 1961
     before = UTCDatetime(y=1961,m=7,d=31,h=23,min=59,s=59,ns=970000000)
     after = UTCDatetime(y=1961,m=8,d=1,ns=20000000)
@@ -740,6 +740,8 @@ end
     @test (Dates.year(t), Dates.month(t), Dates.day(t), Dates.hour(t), Dates.minute(t), Dates.second(t)) == (2019,7,23,10,5,3)
     @test Dates.year(UTCDatetime(gy=-4,y=-540_000_000)) == -4_540_000_000
     @test Dates.dayofweek(t) == Dates.dayofweek(Dates.Date(2019,7,23)) && Dates.dayofyear(t) == 204
+    @test (dayname(t), monthname(t)) == ("Tuesday", "July")
+    @test adjust(t) === t # With Dates, which has the same name
     clock = Dates.datetime2unix(Dates.DateTime(now(UTCDatetime)))
     @test abs(clock - time()) < 5
     @test timeZoneName(now(LocalDatetime, "Asia/Tokyo")) == "Asia/Tokyo"

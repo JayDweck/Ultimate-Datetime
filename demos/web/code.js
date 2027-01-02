@@ -73,32 +73,21 @@ const WRITERS = {
     seconds: n => `leap ${n < 0 ? "-" : "+"} tai_rel_datetime(seconds = ${Math.abs(n)})`, minus: (a, b) => `${a} - ${b}`
   },
   Julia: {
-    comment: "#", start: 'include("Julia Integration/UltimateDT.jl")\nusing .UltimateDatetime', end: "finish", // end is a word of the language
+    comment: "#", start: "using UltimateDatetime, Dates", end: "finish", // end is a word of the language
     options: t => [...["h", "min", "s"].flatMap((name, i) => t.time[i] ? [`${name}=${t.time[i]}`] : []), ...(t.precision !== 99 ? [`p=${t.precision}`] : []), ...(t.uncertainty ? [`u=${t.uncertainty}`] : [])],
     local(name, t, repeated) {
-      const [giga, year] = gigayears(t.year), options = [...(giga ? [`gy=${giga}`] : []), ...this.options(t), ...(repeated ? [`ba=${t.occurrence}`] : [])];
-      return `${name} = LocalDatetime(${t.month}, ${t.day}, ${year}, ${quoted(t.zone)}${options.length ? "; " + options.join(", ") : ""})`;
+      const options = [...this.options(t), ...(repeated ? [`ba=${t.occurrence}`] : [])];
+      return `${name} = LocalDatetime(${t.month}, ${t.day}, ${t.year}, ${quoted(t.zone)}${options.length ? "; " + options.join(", ") : ""})`;
     },
-    utcTime(name, t) {
-      const [giga, year] = gigayears(t.year);
-      return `${name} = UTCDatetime(${[...(giga ? [`gy=${giga}`] : []), `y=${year}`, `m=${t.month}`, `d=${t.day}`, ...this.options(t)].join(", ")})`;
-    },
-    now: zone => `using Dates: Dates, UTC\nt = Dates.now(UTC)\ntime = LocalDatetime(UTCDatetime(y=Dates.year(t), m=Dates.month(t), d=Dates.day(t),\n    h=Dates.hour(t), min=Dates.minute(t), s=Dates.second(t), p=0, u=1), ${quoted(zone)})`,
+    utcTime(name, t) { return `${name} = UTCDatetime(${[`y=${t.year}`, `m=${t.month}`, `d=${t.day}`, ...this.options(t)].join(", ")})`; },
+    now: zone => `time = now(LocalDatetime, ${quoted(zone)}, p=0, u=1)`,
     utc: "UTCDatetime(time)",
     zone: zone => `translate(time, tz=${quoted(zone)})`,
-    named: list => list.filter(([, value]) => value).map(([name, value]) => `${name}=${value}`).join(", "),
-    exact(n, unit) {
-      const p = lengthParts(n, unit);
-      return `start + TAIRelDatetime(${this.named([["gd", p.days / GIGA], ["d", p.days % GIGA], ["h", p.hours], ["m", p.minutes], ["s", p.seconds], ["isneg", p.negative]])})`;
-    },
-    period(n, unit, next) {
-      const p = lengthParts(n, unit), zero = 0n;
-      return `start + RelCalCoords(${this.named([["gy", (p.years || zero) / GIGA], ["y", (p.years || zero) % GIGA], ["m", p.months], ["d", p.days], ["h", p.hours], ["min", p.minutes], ["s", p.seconds],
-        ["isneg", p.negative], ["eom", next && "NDONM"]])})`;
-    },
-    between: "finish - start", periodBetween: "LocalCalCoordsDT(finish).cc - LocalCalCoordsDT(start).cc",
-    date: (y, m, d, c) => { const [giga, year] = gigayears(y); return `date = DateCoords(${m}, ${d}, ${year}${c || giga ? "; " + [...(c ? [`cal=${c}`] : []), ...(giga ? [`gy=${giga}`] : [])].join(", ") : ""})`; },
-    dayOfYear: "UltimateDatetime.dayOfYear(date)", calendar: c => `asCalendar(date, ${c})`,
+    exact(n, unit) { const [size, name] = wholeUnits(n, unit); return `start + TAIRelDatetime(${name}=${size})`; },
+    period(n, unit, next) { const [size, name] = wholeUnits(n, unit); return `start + RelCalCoords(${name}=${size}${next ? ", eom=NDONM" : ""})`; },
+    between: "finish - start", periodBetween: "CalCoords(finish) - CalCoords(start)",
+    date: (y, m, d, c) => `date = DateCoords(${m}, ${d}, ${y}${c ? "; cal=:" + calendarName(c).toLowerCase() : ""})`,
+    weekday: "dayname(date)", dayOfYear: "dayofyear(date)", calendar: c => `asCalendar(date, :${calendarName(c).toLowerCase()})`,
     seconds: n => `leap ${n < 0 ? "-" : "+"} TAIRelDatetime(s=${Math.abs(n)})`, minus: (a, b) => `${a} - ${b}`
   },
   "C++": {

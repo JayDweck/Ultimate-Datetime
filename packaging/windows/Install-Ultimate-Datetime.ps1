@@ -279,6 +279,15 @@ function Install-Julia {
         $julia = Find-Julia
         if (-not $julia) { throw 'Julia was not installed' }
     }
+    $package = Join-Path $Target 'Libraries\julia'
+    if (Test-Path -LiteralPath (Join-Path $package 'Project.toml')) {
+        Write-Step "Adding Ultimate Datetime to Julia $($julia.Version)"
+        $script = Join-Path $Work 'install.jl'
+        Set-Content -LiteralPath $script -Encoding Ascii -Value 'using Pkg', 'Pkg.develop(path=ARGS[1])', 'using UltimateDatetime', 'println("works ", string(DateCoords(7, 23, 2019)))'
+        if ((Get-Output $julia.Program @($script, $package)) -notmatch 'works 23-Jul-2019') { throw 'Julia could not add the package.  If Julia is open, close it and run this again.' }
+        return "Julia $($julia.Version).  In Julia: using UltimateDatetime"
+    }
+    # Version 2.0.0 was not a package
     Write-Step "Adding packages to Julia $($julia.Version)"
     $script = Join-Path $Work 'install.jl'
     Set-Content -LiteralPath $script -Encoding Ascii -Value 'using Pkg', 'Pkg.add(["Nullables", "UnicodePlots"])'
@@ -394,6 +403,12 @@ function Uninstall-UltimateDatetime {
             [void](Invoke-Program $python.Program @('-m', 'pip', 'uninstall', '--disable-pip-version-check', '-y', 'ultimate-datetime'))
         }
     }
+    $julia = Find-Julia
+    if ($julia) {
+        $script = Join-Path $Work 'remove.jl'
+        Set-Content -LiteralPath $script -Encoding Ascii -Value 'using Pkg', 'haskey(Pkg.project().dependencies, "UltimateDatetime") && Pkg.rm("UltimateDatetime")'
+        [void](Invoke-Program $julia.Program @($script))
+    }
     $r = Find-R
     if ($r) {
         $script = Join-Path $Work 'remove.R'
@@ -472,7 +487,7 @@ function Install-UltimateDatetime {
     if ($wantDemos) { [void]$choices.Add('The demonstrations') }
     if ($wantPython) { if (-not $python) { [void]$choices.Add('Python 3.13') }; [void]$choices.Add('Ultimate Datetime for Python, and NumPy') }
     if ($wantR) { if (-not $r) { [void]$choices.Add('R') }; [void]$choices.Add('Ultimate Datetime for R') }
-    if ($wantJulia) { if (-not $julia) { [void]$choices.Add('Julia') }; [void]$choices.Add('Ultimate Datetime for Julia, and the packages Nullables and UnicodePlots') }
+    if ($wantJulia) { if (-not $julia) { [void]$choices.Add('Julia') }; [void]$choices.Add('Ultimate Datetime for Julia, and the packages that it needs') }
     if ($wantLibraries) { [void]$choices.Add('The libraries for C, C++ and C#') }
     if ($wantCompiler) { [void]$choices.Add('Visual Studio Community with C++') }
     if ($wantDotNet) { [void]$choices.Add('The .NET SDK') }
@@ -620,6 +635,12 @@ function Test-Julia {
         if (-not $julia) { throw 'Julia was not installed' }
     }
     $script = Join-Path $Work 'install.jl'
+    if (Test-Path -LiteralPath (Join-Path $Project 'julia\Project.toml')) {
+        Set-Content -LiteralPath $script -Encoding Ascii -Value 'using Pkg', 'Pkg.activate("julia")', 'Pkg.test()'
+        Invoke-Test 'Running the Julia tests, which takes about a minute' $julia.Program @($script)
+        return "julia --project=julia -e `"using Pkg; Pkg.test()`""
+    }
+    # Before the package
     Set-Content -LiteralPath $script -Encoding Ascii -Value 'using Pkg', 'Pkg.add(["Nullables", "UnicodePlots"])'
     Invoke-Test 'Adding the packages Nullables and UnicodePlots to Julia' $julia.Program @($script)
     Invoke-Test 'Running the Julia tests, which takes about a minute' $julia.Program @('Julia Integration/UltimateDT.jl')

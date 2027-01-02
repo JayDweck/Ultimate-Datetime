@@ -158,7 +158,7 @@ These steps start with a new computer, and finish with the demonstrations.
 |---|---|---|
 | Python | Above | `python -m pip install ./python`, to use it in your own programs |
 | C# | `winget install --id Microsoft.DotNet.SDK.10 -e` | Nothing |
-| Julia | `winget install --id Julialang.Julia -e` | In Julia: `using Pkg; Pkg.add("Nullables")` |
+| Julia | `winget install --id Julialang.Julia -e` | In Julia: `using Pkg; Pkg.develop(path="julia")` |
 | R | `winget install --id RProject.R -e` and `winget install --id RProject.Rtools -e` | In R: `install.packages("./r", repos = NULL, type = "source")` |
 
 On other systems, get them from [dotnet.microsoft.com](https://dotnet.microsoft.com/download), [julialang.org](https://julialang.org/downloads/) and [r-project.org](https://www.r-project.org).
@@ -1372,22 +1372,22 @@ Values cannot be changed, so they are safe to share between threads. Save them w
 
 ### Install it
 
-It works with Julia 1.10 and later. [Build the C library](#build-the-c-library), then install two packages once:
+It works with Julia 1.10 and later. [Build the C library](#build-the-c-library), then add the package once, from the project folder:
 
 ```julia
 using Pkg
-Pkg.add(["Nullables", "UnicodePlots"])
+Pkg.develop(path="julia")
 ```
 
-`Nullables` is required. `UnicodePlots` is only for the demonstration. Then, in each session, from the project folder:
+Then, in any session and from any folder:
 
 ```julia
-include("Julia Integration/UltimateDT.jl")
+using UltimateDatetime
 ```
 
-This loads the library and runs its tests, which print their results. On Windows it uses the Release build, unless the Debug build is newer.
+Keep the project folder where it is, as Julia uses the package and the C library from there. To use a C library in another folder, set the environment variable `ULTIMATE_DATETIME_LIBRARY`. `Pkg.test("UltimateDatetime")` runs the tests.
 
-For a guided tour, run `julia "Julia Integration/JuliaCon 2019 Demonstration.jl"` and press Enter to move through each step. Or run `julia demos/julia_demo.jl` for a [demonstration in a window](demos/README.md).
+For a guided tour, add the package `UnicodePlots`, then run `julia "Julia Integration/JuliaCon 2019 Demonstration.jl"` and press Enter to move through each step. Or run `julia demos/julia_demo.jl` for a [demonstration in a window](demos/README.md).
 
 ### A quick tour
 
@@ -1411,27 +1411,27 @@ julia> UTCDatetime(gy=-4, y=-539999999, p=12, u=5) # The age of the Earth
 
 ### Dates and times
 
-`UTCDatetime` takes only named arguments. Leave out what you don't need.
+`UTCDatetime` takes only named arguments. Each has a short name and a long one. Leave out what you don't need.
 
 | Argument | Meaning | Default |
 |---|---|---|
-| `gy` | Billions of years | 0 |
-| `y`, `m`, `d` | Year, month, day | 0, 1, 1 |
-| `h`, `min`, `s` | Hour, minute, second | 0 |
-| `ns`, `as` | Nanoseconds, attoseconds | 0 |
+| `y` or `year`, `m` or `month`, `d` or `day` | Year, month, day | 0, 1, 1 |
+| `h` or `hour`, `min` or `minute`, `s` or `second` | Hour, minute, second | 0 |
+| `ns` or `nanosecond`, `as` or `attosecond` | Nanoseconds, attoseconds | 0 |
+| `p` or `precision`, `u` or `uncertainty` | [Precision and uncertainty](#3-precision-and-uncertainty). The precision is a number, or a name such as `:minute` | 99, 0 |
+| `c` or `calendar` | [Calendar](#4-calendars) of the date given: a number, or a name such as `:julian` | 0 |
+| `f` or `futureAdjust` | [Future adjust](#the-future) | 1 |
 | `dfrac` | Fraction of a day, instead of the time | 0.0 |
 | `splusfrac` | Seconds and a fraction, instead of `s`, `ns` and `as` | 0.0 |
-| `p`, `u` | [Precision and uncertainty](#3-precision-and-uncertainty), as numbers | 99, 0 |
-| `c` | [Calendar](#4-calendars) of the date given | 0 |
-| `f` | [Future adjust](#the-future) | 1 |
+| `gy` | Billions of years, if you would rather give them separately | 0 |
 
 The year defaults to 0, which is 1 BCE, so don't forget it.
 
 ```julia
 julia> x = UTCDatetime(y=2019, m=7, d=23, h=10, min=30, s=15, ns=123456789, p=-3, u=2)
 23-Jul-2019 10:30:15.123 ± 2 milliseconds UTC
-julia> Int(x.year), Int(x.month), Int(x.dayOfMonth), Int(UltimateDatetime.getNano(x))
-(2019, 7, 23, 123000000)
+julia> UTCDatetime(year=2019, month=7, day=23, hour=10, precision=:minute, uncertainty=5)
+23-Jul-2019 10:00 ± 5 minutes UTC
 julia> UTCDatetime(y=2019, m=7, d=23, dfrac=0.75, p=0)
 23-Jul-2019 18:00:00 UTC
 julia> UTCDatetime(y=2019, m=7, d=23, h=10, splusfrac=15.25, p=-2)
@@ -1442,7 +1442,7 @@ julia> x.tai
 436320212430637852.123000000000000000
 ```
 
-The fields are `year`, `month`, `dayOfMonth`, `gigayear`, `hour`, `minute`, `second`, `precision`, `uncertainty` and `tai`. Small ones are unsigned bytes, which Julia shows in hexadecimal, so use `Int`.
+The fields are `year`, `month`, `dayOfMonth`, `gigayear`, `hour`, `minute`, `second`, `precision`, `uncertainty` and `tai`. Small ones are unsigned bytes, which Julia shows in hexadecimal. The [functions of `Dates`](#julias-own-dates) give ordinary numbers.
 
 ### Time zones
 
@@ -1451,9 +1451,9 @@ The fields are `year`, `month`, `dayOfMonth`, `gigayear`, `hour`, `minute`, `sec
 | Argument | Meaning | Default |
 |---|---|---|
 | Fifth, unnamed | Frame: 2 = wall, 1 = standard, 0 = universal | 2 |
-| `ba` | Which of two repeated times: `'b'` or 1 is the first, `'a'` or 2 is the second | 0 |
-| `cal` | Calendar | 0 |
-| `fa` | Future adjust | 1 |
+| `ba` or `occurrence` | Which of two repeated times: 1 or `'b'` is the first, 2 or `'a'` is the second | 0 |
+| `cal` or `calendar` | Calendar | 0 |
+| `fa` or `futureAdjust` | Future adjust | 1 |
 
 ```julia
 julia> first130 = LocalDatetime(11, 3, 2019, "America/New_York"; h=1, min=30, ba='b')
@@ -1472,44 +1472,48 @@ julia> LocalDatetime(UTCDatetime(y=2019, m=7, d=23, h=14, p=1, u=1), "Asia/Kolka
 23-Jul-2019 19:30 ± 1 minute Asia/Kolkata
 julia> timeZoneName(LocalDatetime(7, 23, 2019, "US/Eastern"))
 "America/New_York"
+julia> utcOffset(LocalDatetime(7, 23, 2019, "Asia/Kolkata"))
+5h 30m 0.000000000 000000000s TAI
 ```
 
 ### Lengths of time
 
-In a `TAIRelDatetime`, minutes are `m`. In a `RelCalCoords`, `m` is months and `min` is minutes. The parts of a `TAIRelDatetime` are not carried over, so 36 hours is an error: use `d=1, h=12`, or `dfrac=1.5` alone.
+In a `TAIRelDatetime`, minutes are `m`. In a `RelCalCoords`, `m` is months and `min` is minutes. The long names are clearer: `days`, `hours`, `minutes` and `seconds`, and also `years` and `months` for a `RelCalCoords`. The parts can be any whole numbers, including negative ones.
 
 ```julia
+julia> TAIRelDatetime(hours=36, minutes=-1)
+1d 11h 59m 0.000000000 000000000s TAI
 julia> -3 * TAIRelDatetime(h=1)
 -3h 0m 0.000000000 000000000s TAI
 julia> TAIRelDatetime(h=1) * 2.5
-2h 30m 0.000000000 000s +/- 4 picoseconds TAI
+2h 30m 0.000000000 000s ± 4 picoseconds TAI
 julia> TAIRelDatetime(h=3) / TAIRelDatetime(h=2)
 1.500 000 000 000 000 ± 6 x 10⁻¹⁶
 julia> TAIRelDatetime(dfrac=1.5, p=1)
-1d 12h 0m +/- 30 seconds TAI
+1d 12h 0m ± 30 seconds TAI
 julia> CalCoords(1, 31, 2019) + RelCalCoords(m=1)
-28-Feb-2019 00:00:00.000000000 000000000 UTC
+28-Feb-2019 00:00:00.000000000 000000000
 julia> CalCoords(1, 31, 2019) + RelCalCoords(m=1, eom=NDONM)
-03-Mar-2019 00:00:00.000000000 000000000 UTC
+03-Mar-2019 00:00:00.000000000 000000000
 julia> CalCoords(7, 23, 2019) - CalCoords(7, 4, 1776)
 243 years 19 days
 ```
 
 ### Calendars
 
-The order is month, day, year. A `DateCoords` or `CalCoords` is shown with a time and "UTC" or "Universal", although it has no time zone.
+The order is month, day, year.
 
 ```julia
 julia> asJulian(DateCoords(7, 4, 1776))
-23-Jun-1776 00:00:00.000000000 000000000 Universal Julian
-julia> asGregorian(DateCoords(10, 25, 1917, cal=1))
-07-Nov-1917 00:00:00.000000000 000000000 UTC
+23-Jun-1776 Julian
+julia> asGregorian(DateCoords(10, 25, 1917, calendar=:julian))
+07-Nov-1917
 julia> CalCoords(9, 2, 1752, cal=17520902) + RelCalCoords(d=1)
-14-Sep-1752 00:00:00.000000000 000000000 UTC
+14-Sep-1752 00:00:00.000000000 000000000
 julia> DateCoords(2019, 11, 4, 4) # Thanksgiving: year, month, week, weekday, where 0 is Sunday
-28-Nov-2019 00:00:00.000000000 000000000 UTC
+28-Nov-2019
 julia> DateCoords(2019, 5, 6, 1) # Memorial Day: week 6 is the last
-27-May-2019 00:00:00.000000000 000000000 UTC
+27-May-2019
 ```
 
 ### Comparisons
@@ -1523,9 +1527,55 @@ julia> a < b, a <″ b, a ==″ b
 (false, true, true)
 julia> a ==‴ a, a == a
 (true, false)
-julia> sort([b, a], lt = <′)[1] ==‴ a
+julia> sort([b, a])[1] ==‴ a
 true
+julia> isequal(a, a), length(unique([a, a, b]))
+(true, 2)
 ```
+
+`sort`, `minimum` and `maximum` use the middle of each time. `isequal` means the same range, so `unique`, `Set` and `Dict` work with uncertain times.
+
+### Arrays and ranges
+
+Put a dot before an operator or after a function to use it on an array. Nothing is created for each element, so this is fast.
+
+```julia
+julia> times = [UTCDatetime(y=2019, m=7, d=d, p=3) for d in 1:3];
+julia> string.(times .+ RelCalCoords(months=1))
+3-element Vector{String}:
+ "01-Aug-2019 UTC"
+ "02-Aug-2019 UTC"
+ "03-Aug-2019 UTC"
+```
+
+A range has a start, a step and an end. Each time is calculated from the start, so the ends of months do not drift:
+
+```julia
+julia> months = UTCDatetime(y=2019, m=1, d=31, p=3):RelCalCoords(months=1):UTCDatetime(y=2019, m=5, d=1, p=3);
+julia> join(string.(months), ", ")
+"31-Jan-2019 UTC, 28-Feb-2019 UTC, 31-Mar-2019 UTC, 30-Apr-2019 UTC"
+```
+
+### Julia's own dates
+
+Load `Dates` too, and its functions work with these types: `year`, `month`, `day`, `hour`, `minute`, `second`, `dayofweek`, `dayname`, `monthname`, `dayofyear` and `now`.
+
+```julia
+julia> using Dates
+julia> t = LocalDatetime(7, 23, 2019, "America/New_York"; h=10);
+julia> year(t), month(t), day(t), dayname(t)
+(2019, 7, 23, "Tuesday")
+julia> DateTime(t)
+2019-07-23T10:00:00
+julia> LocalDatetime(DateTime(2019, 7, 23, 10), "America/New_York") == t
+true
+julia> UTCDatetime(Date(2019, 7, 23)) # The whole day
+23-Jul-2019 UTC
+julia> t + TAIRelDatetime(Hour(36))
+24-Jul-2019 22:00:00.000000000 000000000 America/New_York
+```
+
+`now(UTCDatetime)` and `now(LocalDatetime, "America/New_York")` give the time of the computer's clock. A `DateTime` has no time zone, uncertainty or leap seconds, and stops at a millisecond, so converting to one loses those. Dates before 15 October 1582 or after 9999 cannot be converted.
 
 ### Uncertain numbers
 
@@ -1544,21 +1594,23 @@ Compare with another `UncertainFloat64`, as `length1 > 7` is an error.
 
 ### Errors
 
-A function that fails prints the reason and returns an empty `Nullable`. It does not throw an exception. Test for it with `isnull`, after `using Nullables`.
+A date, time or length that is not valid throws an exception, which is a kind of `DatetimeError`:
+
+| Exception | Reason |
+|---|---|
+| `SkippedTimeError` | The clocks went forward and skipped the local time |
+| `RepeatedTimeError` | The clocks went back and repeated it, and you did not say which one |
+| `DateRangeError` | It is before the Big Bang or after the year 99,999,999,999 |
+| `InvalidDatetimeError` | Anything else, such as 30 February |
 
 ```julia
-julia> using Nullables
-julia> bad = UTCDatetime(y=2019, m=2, d=29)
-FAILED Invalid day of the month
-Nullable{UTCDatetime}()
-julia> isnull(bad)
+julia> UTCDatetime(y=2019, m=2, d=29)
+ERROR: InvalidDatetimeError: Invalid day of the month
+julia> try LocalDatetime(3, 10, 2019, "America/New_York"; h=2, min=30) catch e; e isa SkippedTimeError; end
 true
-julia> LocalDatetime(3, 10, 2019, "America/New_York"; h=2, min=30)
-FAILED Datetime is within a skipped period created by a daylight savings time or GMT offset transition
-Nullable{LocalDatetime}()
 ```
 
-If you use the empty value in arithmetic, you get a `MethodError`.
+The field `message` has the reason, and `code` has the [numbers of the errors](#appendix-g-error-codes). Arguments that make no sense together, such as `s` and `splusfrac`, throw an `ArgumentError`.
 
 ### Save values
 
@@ -1577,7 +1629,7 @@ julia> adjust(saved[])
 ### Troubleshooting
 
 - **"The C libraries were not found."** [Build them](#build-the-c-library) first.
-- **"Package Nullables not found".** Run `using Pkg; Pkg.add("Nullables")`.
+- **"Package UltimateDatetime not found".** [Add it](#install-it-3) to Julia, once.
 - **A build cannot write a DLL.** Windows locks the DLLs while a Julia session has them open. Close it.
 - **A year is 1 BCE.** You left out `y`.
 - **The month and day are the wrong way round.** `DateCoords`, `CalCoords` and `LocalDatetime` take month, day, year.
@@ -3188,7 +3240,7 @@ The 20 [comparisons](#8-comparisons) are used like `a.CanEqual(b)`:
 
 ### Constructors
 
-Square brackets mark arguments you can leave out, shown with their defaults.
+Square brackets mark arguments you can leave out, shown with their defaults. Most also have a long name, such as `year` for `y`: see [Dates and times](#dates-and-times-3) and [Lengths of time](#lengths-of-time-3). `cal` is also `calendar`, `ba` is `occurrence`, `fa` and `f` are `futureAdjust`, and `eom` is `endOfMonth`.
 
 ```julia
 UTCDatetime([gy=0, y=0, m=1, d=1, h=0, min=0, s=0, ns=0, as=0, dfrac=0.0, splusfrac=0.0, p=99, u=0, c=0, f=1])
@@ -3199,19 +3251,26 @@ LocalDatetime(month, day, year, zone, [frame=2]; [cal=0, gy=0, h=0, min=0, s=0, 
 LocalDatetime(x::UTCDatetime, zone, [frame=2]; [cal=0, fa=1])
 LocalDatetime(x::LocalCalCoordsDT; [p=99, u=0])
 
+UTCDatetime(x::Union{DateTime, Date}; [options])                        # From Dates.  A Date is the whole day.
+LocalDatetime(x::Union{DateTime, Date}, zone; [options])
+now(UTCDatetime; [p=-6, u=0]), now(LocalDatetime, zone; [p=-6, u=0])
+
 LocalCalCoordsDT(month, day, year, zone, frame; [cal=0, gy=0, h=0, min=0, s=0, ns=0, as=0, ba=0, fa=2])
 LocalCalCoordsDT(x::LocalDatetime)
 
 DateCoords(month, day, year; [cal=0, gy=0])
 DateCoords(day_of_year, year; [cal=0, gy=0])
 DateCoords(year, month, week, weekday; [after=1, cal=0, gy=0])
+DateCoords(x)                                                           # The date of any of the types, or of a Date
 
 CalCoords(month, day, year; [cal=0, gy=0, h=0, min=0, s=0, ns=0, as=0])
 CalCoords(day_of_year, year; [the same])
 CalCoords(year, month, week, weekday; [after=1, the same])
+CalCoords(x::LocalDatetime)
 
 TAIRelDatetime([gd=0, d=0, h=0, m=0, s=0, ns=0, as=0, dfrac=0.0, splusfrac=0.0, isneg=false, p=99, u=0])
 RelCalCoords([gy=0, y=0, m=0, d=0, h=0, min=0, s=0, ns=0, as=0, isneg=false, p=99, u=0, eom=LDOM])
+TAIRelDatetime(x), RelCalCoords(x)                                      # From a period of Dates, such as Hour(36) or Month(1)
 
 UTCOffset([isneg=0, d=0, h=0, m=0, s=0, hnd=0, typ="u-s"])              # hnd is hundredths of a second
 UncertainFloat64(value; [p=0.0, u=0.0])
@@ -3233,7 +3292,13 @@ TAIRelTicks([gs=0, s=0, ns=0, as=0, isneg=false])
 | `asGregorian(x)`, `asJulian(x)`, `asCalendar(x, cal)` | Change the calendar of a `DateCoords` or `CalCoords` |
 | `showDatetime(m, d, y; ...)` | Format fields as text, without checking them. The frame `f` is a character: `'u'`, `'s'` or `'w'`. |
 | `string(x)`, `print(x)` | Format any of the types |
-| `abs(x)` | The absolute value of a `UTCOffset` |
+| `totalSeconds(x)` | The seconds in a `TAIRelDatetime`, as a `Float64` |
+| `uncertaintySeconds(x)` | The seconds of uncertainty on each side of a `UTCDatetime` or `LocalDatetime` |
+| `year(x)`, `month(x)`, `day(x)`, `hour(x)`, `minute(x)`, `second(x)`, `dayofweek(x)`, `dayname(x)`, `monthname(x)`, `dayofyear(x)` | The parts of a date or time, with `using Dates`. Monday is 1. |
+| `DateTime(x)`, `Date(x)` | Convert to the types of `Dates` |
+| `a:step:b` | A range of times. The step is a `TAIRelDatetime` or a `RelCalCoords`. |
+| `abs(x)` | The absolute value of a `TAIRelDatetime` or `UTCOffset` |
+| `DatetimeError`, `InvalidDatetimeError`, `SkippedTimeError`, `RepeatedTimeError`, `DateRangeError` | The [exceptions](#errors-3) |
 | `LDOM`, `NDONM`, `EOMError` | The end of month conventions |
 
 These are not exported, so write `UltimateDatetime.` before them:
@@ -3252,7 +3317,7 @@ These are not exported, so write `UltimateDatetime.` before them:
 | Operators | For |
 |---|---|
 | `+`, `-` | Dates and times, lengths of time, `RelCalCoords` and `UTCOffset`: see [Arithmetic](#7-arithmetic) |
-| `*`, `/` | `TAIRelDatetime` and `UncertainFloat64` |
+| `*`, `/` | `TAIRelDatetime` and `UncertainFloat64`. Also a whole number times a `RelCalCoords`. |
 | `==`, `!=`, `<`, `<=`, `>`, `>=`, alone or with `′` or `″`, and `==‴`, `!=‴` | The 20 [comparisons](#8-comparisons), for `UTCDatetime`, `LocalDatetime` and `UncertainFloat64` |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | Ordinary comparisons, for the other types |
 

@@ -60,7 +60,7 @@ flowchart TD
 | `LocalDatetimeDLL/LocalDatetime.c` | 6,505 | Offsets, zones, local times |
 | `LocalDatetimeDLL/rules.h`, `timezones.h` | 6,528 | **Generated**; do not edit by hand |
 | `Ultimate Datetime/main.c` | 1,558 | Test driver, fed by `datetimetest.input` |
-| `Julia Integration/UltimateDT.jl` | 1,873 | Julia types, operators, inline tests |
+| `julia/` | 1,900 | The Julia package. It was `Julia Integration/UltimateDT.jl` until 2027, which the rest of this document describes. |
 | `Julia Integration/TZFileReader.jl` | 1,189 | Generates the two zone headers |
 | `Documents/` | | Design notes and task lists |
 
