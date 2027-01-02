@@ -500,8 +500,21 @@ Datum tai_duration_in(PG_FUNCTION_ARGS)
 	return makeDuration(seconds, attos);
 
 invalid:
+	{
+		// The other forms that the library reads, such as 90 min and P1DT2H.  This type is exact, so it cannot have an uncertainty.
+		TAIRelDatetime r = readTAIRelDatetime(text);
+		if (r.relInit == RelTimeGtMax) TEXT_ERROR(errmsg("tai_duration out of range: \"%s\"", text));
+		if (r.relInit == 0 && r.precision == NO_PRECISION)
+		{
+			TAIRelTicks ticks = (isNegativeRelTicks(r.relTicks) ? negateRelTicks(r.relTicks) : r.relTicks);
+			seconds = (int64) ticks.seconds;
+			attos = (int64) ticks.attoseconds;
+			if (isNegativeRelTicks(r.relTicks)) negateParts(seconds, attos, &seconds, &attos);
+			return makeDuration(seconds, attos);
+		}
+	}
 	TEXT_ERROR(errmsg("invalid input syntax for type %s: \"%s\"", "tai_duration", text),
-		errhint("Use a number of seconds, or a length such as \"1d 2h 3m 4.5s\"."));
+		errhint("Use a number of seconds, or a length such as \"1d 2h 3m 4.5s\" or \"90 min\"."));
 }
 
 PG_FUNCTION_INFO_V1(tai_duration_out);
@@ -743,7 +756,7 @@ int unitOf(text * name, bool extended)
 	return -1;
 }
 
-static Numeric numericOf(int64 whole, int64 attos)
+Numeric numericOf(int64 whole, int64 attos)
 {
 	// whole + attos * 10^-18
 	StringInfoData s;

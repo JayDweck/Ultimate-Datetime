@@ -70,6 +70,8 @@ extern Fields fieldsOfUTC(UTCDatetime utc);
 extern UTCDatetime utcOfFields(const Fields * f);
 extern uint16_t shiftFields(Fields * f, int64 hundredths);
 extern int64 dayNumber(const Fields * f);
+extern Numeric numericOf(int64 whole, int64 attos);
+extern PGDLLEXPORT Datum numeric_to_tai_duration(PG_FUNCTION_ARGS);
 extern Datum partOfFields(text * unit, const Fields * f);
 extern int unitOf(text * name, bool extended);
 extern const char * describeError(uint16_t error, char * buffer, int size);

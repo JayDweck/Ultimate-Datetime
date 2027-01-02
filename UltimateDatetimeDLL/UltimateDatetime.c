@@ -12170,7 +12170,7 @@ static int readLength(const char text[], LengthText * l, int isCalendar)
 		p += 3;
 	}
 	p = skipBlanks(p);
-	if ((*p == 'P' || *p == 'p') && !isLetter(p[1]) | (lowerCase(p[1]) == 't'))
+	if ((*p == 'P' || *p == 'p') && (!isLetter(p[1]) || lowerCase(p[1]) == 't'))
 	{
 		p++;
 		if (!readISOLength(&p, l)) return 0;
@@ -12226,7 +12226,7 @@ static int readLength(const char text[], LengthText * l, int isCalendar)
 		for (i = 0; i < 15 && isLetter(q[i]); i++) name[i] = lowerCase(q[i]);
 		if (isLetter(q[i])) return 0;
 		p = q + i;
-		if (i > 1 && name[i - 1] == 's' && strncmp(name, "ms", 3) != 0 && !(i == 2 && (name[0] == 'u' || name[0] == 'n' || name[0] == 'm'))) i--; // Plural
+		if (i > 2 && name[i - 1] == 's') i--; // Plural, but not ms
 		name[i] = '\0';
 		for (i = 0; i < numUnits && strcmp(name, units[i].name) != 0; i++);
 		if (i == numUnits || !addPart(l, n, digits, fraction, units[i].unit, units[i].power)) return 0;

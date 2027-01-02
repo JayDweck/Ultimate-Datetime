@@ -91,6 +91,24 @@ SELECT utc_datetime('2019-07-23 10:32:45', 'to the hour'), tai_trunc('day', '201
 SELECT '2015 to the 10 years'::utc_datetime;
 SELECT '2019-07-23 to the'::utc_datetime;
 
+-- Version 1.1: other counts of time, rounding, abbreviations and probabilities
+SELECT to_unix(t), to_julian_date(t), gps_week(t), gps_seconds(t), from_unix(to_unix(t)) = t AS unix, from_gps(gps_week(t), gps_seconds(t)) = t AS gps, from_julian_date(to_julian_date(t)::numeric) - t < '0.0001' AS julian
+	FROM unnest(ARRAY['1970-01-01', '2019-07-23 14:30:15.25', '1969-12-31 23:59:59.25', '1980-01-06', '1582-10-04', '2000-01-01 12:00']::tai_datetime[]) AS t;
+SELECT to_unix('2016-12-31 23:59:60.5'::tai_datetime) = to_unix('2017-01-01 00:00:00.5'::tai_datetime) AS leap, to_unix('2019-07-23 10:00 America/New_York +/- 5 minutes'::local_datetime), from_julian_date(2451545.25), from_gps(0, 604800);
+SELECT from_unix(1e30);
+SELECT from_gps(9223372036854775807, 604800);
+SELECT round_to('minute', t, 15), round_down('day', t), round_up('month', t, 3), round_down('year', t) FROM (SELECT '2019-08-16 10:07:30 America/New_York'::local_datetime AS t) AS s;
+SELECT round_to('hour', '2019-07-23 10:30 +/- 5 minutes'::utc_datetime), round_down('hour', '2019-07-23 10:30'::tai_datetime), round_up('hour', '2019-11-03 01:40-04 America/New_York'::local_datetime);
+SELECT round_to('minute', '2019-07-23'::utc_datetime, 7);
+SELECT round_to('week', '2019-07-23'::utc_datetime);
+SELECT zone_abbreviation('2019-07-23 America/New_York'), zone_abbreviation('2019-01-23 America/New_York'), zone_abbreviation('2019-07-23 Africa/Casablanca');
+SELECT probability_before(a, b), probability_before(b, a), tai_range(a) * tai_range(b) AS common, isempty(tai_range(a) * tai_range('2020-01-01'::utc_datetime)) AS none
+	FROM (SELECT '2019-07-23 10:00 +/- 10 minutes'::utc_datetime AS a, '2019-07-23 10:15 +/- 10 minutes'::utc_datetime AS b) AS s;
+SELECT range_intersect_agg(tai_range(t)) FROM unnest(ARRAY['2019-07-23 10:00 +/- 10 minutes', '2019-07-23 10:15 +/- 10 minutes', '2019-07-23 10:08 +/- 1 minute']::utc_datetime[]) AS t;
+SELECT x::tai_duration FROM unnest(ARRAY['90 min', '1.5 hours', '10:30:00', 'P3DT4H30M', '2 weeks', '-1 day 2 hours', '250 ms']) AS x;
+SELECT '3d +/- 1 hour'::tai_duration;
+SELECT '1 month'::tai_duration;
+
 -- Indexes
 CREATE TABLE readings AS SELECT n, utc_datetime('2020-01-01'::tai_datetime + '1s'::tai_duration * n, '0.5 seconds to the second') AS t,
 	local_datetime('2020-01-01'::tai_datetime + '1s'::tai_duration * n, 'Asia/Tokyo', '2 seconds') AS local, uncertain_double(n % 100, 0.5) AS x FROM generate_series(0, 49999) AS n;
@@ -112,4 +130,11 @@ SELECT tai_trunc('hour', local) AS hour, count(*), avg(x) FROM readings GROUP BY
 SELECT count(DISTINCT x), count(DISTINCT t), count(DISTINCT local) FROM readings;
 SELECT encode(utc_datetime_send('2016-12-31 23:59:60.5 +/- 5 minutes'), 'hex'), encode(local_datetime_send('2016-12-31 18:59:60.5 America/New_York +/- 5 minutes'), 'hex'), encode(uncertain_double_send('1.10 +/- 0.01'), 'hex');
 DROP TABLE readings;
+DROP EXTENSION ultimate_datetime;
+-- A database with version 1.0
+CREATE EXTENSION ultimate_datetime VERSION '1.0';
+CREATE TABLE saved AS SELECT '2019-07-23 10:00 America/New_York +/- 5 minutes'::local_datetime AS t;
+ALTER EXTENSION ultimate_datetime UPDATE;
+SELECT t, zone_abbreviation(t), to_unix(t), (SELECT extversion FROM pg_extension WHERE extname = 'ultimate_datetime') FROM saved;
+DROP TABLE saved;
 DROP EXTENSION ultimate_datetime;

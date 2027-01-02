@@ -301,7 +301,8 @@ static void checkCounts(UTCDatetime a, LocalDatetime t)
 	if (down.ldtInit == 0 && isGreaterTicks(down.tai, t.tai)) wrong("a time was rounded down to a later one");
 	if (up.ldtInit == 0 && isLessTicks(up.tai, t.tai)) wrong("a time was rounded up to an earlier one");
 	if (down.ldtInit != 0 && t.gigayear != -13) wrong("a time cannot be rounded down");
-	if (up.ldtInit != 0 && !(t.gigayear == 99 && t.year == 999999999) && t.gigayear != -13) { char text[200]; wrong("a time cannot be rounded up"); if (problems < 60) printf("  %s, unit %d, error %x\n", asStringLocalDatetime(t, text), unit, up.ldtInit); }
+	/* The last year on the Julian calendar is about 2 million years before the last on the Gregorian calendar */
+	if (up.ldtInit != 0 && doubleSeconds(diffTicks(EndOfTime, t.tai)) > 32000000 && t.gigayear != -13) { char text[200]; wrong("a time cannot be rounded up"); if (problems < 60) printf("  %s, unit %d, error %x\n", asStringLocalDatetime(t, text), unit, up.ldtInit); }
 }
 static void checkLocal(LocalDatetime t)
 {

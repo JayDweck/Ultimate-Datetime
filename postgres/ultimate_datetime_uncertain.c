@@ -1490,6 +1490,142 @@ Datum uncertain_time_mi(PG_FUNCTION_ARGS)
 	return makeNumber(withError(seconds, secondsUncertainty(a->uncertainty, a->precision, 0) + secondsUncertainty(b->uncertainty, b->precision, 0)));
 }
 
+//******** Other counts of time.  All three types of time begin with the same fields as an Instant.
+
+PG_FUNCTION_INFO_V1(time_to_unix);
+Datum time_to_unix(PG_FUNCTION_ARGS)
+{
+	UnixTime u = unixTimeOfUTCDatetime(utcOfInstant(PG_GETARG_INSTANT(0)));
+	checkError(u.init);
+	PG_RETURN_NUMERIC(numericOf(u.seconds, (int64) u.nanosecond * 1000000000 + u.attosecond));
+}
+
+static Duration secondsOfNumeric(Datum number)
+{
+	return *(Duration *) DatumGetPointer(DirectFunctionCall1(numeric_to_tai_duration, number));
+}
+
+PG_FUNCTION_INFO_V1(time_from_unix);
+Datum time_from_unix(PG_FUNCTION_ARGS)
+{
+	Duration d = secondsOfNumeric(PG_GETARG_DATUM(0));
+	UTCDatetime utc = createUTCDatetimeFromUnixTime(d.seconds, (uint32) (d.attos / 1000000000), (uint32) (d.attos % 1000000000), NO_PRECISION, 0, 1);
+	checkError(utc.taiInit);
+	return makeInstant((int64) utc.tai.seconds, (int64) utc.tai.attoseconds);
+}
+
+PG_FUNCTION_INFO_V1(time_to_julian_date);
+Datum time_to_julian_date(PG_FUNCTION_ARGS)
+{
+	JulianDate j = julianDateOfUTCDatetime(utcOfInstant(PG_GETARG_INSTANT(0)));
+	checkError(j.init);
+	PG_RETURN_FLOAT8((double) j.day + j.fraction);
+}
+
+PG_FUNCTION_INFO_V1(time_from_julian_date);
+Datum time_from_julian_date(PG_FUNCTION_ARGS)
+{
+	// To the nearest nanosecond.  A number of days has the same form as a number of seconds.
+	Duration d = secondsOfNumeric(PG_GETARG_DATUM(0));
+	UTCDatetime utc = createUTCDatetimeFromJulianDate(d.seconds, (double) d.attos / 1e18, NO_PRECISION, 0, 1);
+	checkError(utc.taiInit);
+	return makeInstant((int64) utc.tai.seconds, (int64) utc.tai.attoseconds);
+}
+
+PG_FUNCTION_INFO_V1(time_gps_week);
+Datum time_gps_week(PG_FUNCTION_ARGS)
+{
+	GPSTime g = gpsTimeOfUTCDatetime(utcOfInstant(PG_GETARG_INSTANT(0)));
+	checkError(g.init);
+	PG_RETURN_INT64(g.week);
+}
+
+PG_FUNCTION_INFO_V1(time_gps_seconds);
+Datum time_gps_seconds(PG_FUNCTION_ARGS)
+{
+	GPSTime g = gpsTimeOfUTCDatetime(utcOfInstant(PG_GETARG_INSTANT(0)));
+	checkError(g.init);
+	PG_RETURN_NUMERIC(numericOf(g.second, (int64) g.nanosecond * 1000000000 + g.attosecond));
+}
+
+PG_FUNCTION_INFO_V1(time_from_gps);
+Datum time_from_gps(PG_FUNCTION_ARGS)
+{
+	// The seconds can be from any week
+	int64 week = PG_GETARG_INT64(0), weeks, rest;
+	Duration d = secondsOfNumeric(PG_GETARG_DATUM(1));
+	UTCDatetime utc;
+	weeks = d.seconds / 604800;
+	rest = d.seconds % 604800;
+	if (rest < 0)
+	{
+		rest += 604800;
+		weeks--;
+	}
+	if (pg_add_s64_overflow(week, weeks, &week)) checkError(week < 0 ? NegativeTime : TimeGtMax);
+	utc = createUTCDatetimeFromGPSTime(week, (uint32) rest, (uint32) (d.attos / 1000000000), (uint32) (d.attos % 1000000000), NO_PRECISION, 0, 1);
+	checkError(utc.taiInit);
+	return makeInstant((int64) utc.tai.seconds, (int64) utc.tai.attoseconds);
+}
+
+//******** Round
+
+static void roundingOf(FunctionCallInfo fcinfo, uint8 mode, int8 * precision, uint8 * count)
+{
+	int32 number = PG_GETARG_INT32(2);
+	*precision = (int8) (5 - unitOf(PG_GETARG_TEXT_PP(0), false));
+	*count = (uint8) (number < 0 || number > 255 ? 0 : number);
+	if (!isValidRounding(*precision, *count, mode)) ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+		errmsg("cannot round to %d of this unit", number), errhint("The number must divide 60 seconds or minutes, 24 hours or 12 months, and is 1 for days and years.")));
+}
+
+#define ROUND(name, mode) \
+	PG_FUNCTION_INFO_V1(tai_##name); \
+	Datum tai_##name(PG_FUNCTION_ARGS) \
+	{ \
+		int8 precision; \
+		uint8 count; \
+		UTCDatetime utc; \
+		roundingOf(fcinfo, mode, &precision, &count); \
+		utc = roundUTCDatetime(utcOfInstant(PG_GETARG_INSTANT(1)), precision, count, mode); \
+		checkError(utc.taiInit); \
+		return makeInstant((int64) utc.tai.seconds, (int64) utc.tai.attoseconds); \
+	} \
+	PG_FUNCTION_INFO_V1(utc_##name); \
+	Datum utc_##name(PG_FUNCTION_ARGS) \
+	{ \
+		int8 precision; \
+		uint8 count; \
+		UTCDatetime utc = utcOf(PG_GETARG_UTC(1)); \
+		roundingOf(fcinfo, mode, &precision, &count); \
+		return makeUTC(roundUTCDatetime(utc, precision, count, mode), NO_PRECISION, 0, PG_GETARG_UTC(1)->flags); \
+	} \
+	PG_FUNCTION_INFO_V1(local_##name); \
+	Datum local_##name(PG_FUNCTION_ARGS) \
+	{ \
+		int8 precision; \
+		uint8 count; \
+		LocalDatetime local = localOf(PG_GETARG_LOCAL(1)); \
+		roundingOf(fcinfo, mode, &precision, &count); \
+		return makeLocal(roundLocalDatetime(local, precision, count, mode), NO_PRECISION, 0, PG_GETARG_LOCAL(1)->flags); \
+	}
+ROUND(round_to, RoundNearest)
+ROUND(round_down, RoundDown)
+ROUND(round_up, RoundUp)
+
+PG_FUNCTION_INFO_V1(local_datetime_abbreviation);
+Datum local_datetime_abbreviation(PG_FUNCTION_ARGS)
+{
+	char abbreviation[20];
+	PG_RETURN_TEXT_P(cstring_to_text(getTimeZoneAbbreviation(localOf(PG_GETARG_LOCAL(0)), abbreviation)));
+}
+
+PG_FUNCTION_INFO_V1(uncertain_time_probability_before);
+Datum uncertain_time_probability_before(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_FLOAT8(probabilityLessUncertainTimes(spanOf(PG_GETARG_UTC(0)), spanOf(PG_GETARG_UTC(1))));
+}
+
 /*	sum and avg.  Adding one at a time with the library would round the sum each time, and many small numbers could be lost
 	when the sum is large.  So add the values and the uncertainties as floating point numbers, and create the result at the end. */
 

@@ -21,7 +21,7 @@ echo Built %OUT%\ultimate_datetime.dll
 if /i not "%~2"=="install" if /i not "%~2"=="test" exit /b 0
 copy /y %OUT%\ultimate_datetime.dll "%PG%\lib" >nul || exit /b 1
 copy /y ultimate_datetime.control "%PG%\share\extension" >nul || exit /b 1
-copy /y ultimate_datetime--1.0.sql "%PG%\share\extension" >nul || exit /b 1
+copy /y ultimate_datetime--*.sql "%PG%\share\extension" >nul || exit /b 1
 echo Installed in "%PG%".  In each database, run: CREATE EXTENSION ultimate_datetime;
 if /i not "%~2"=="test" exit /b 0
 

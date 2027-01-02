@@ -3,7 +3,7 @@
 MODULE_big = ultimate_datetime
 OBJS = ultimate_datetime_pg.o ultimate_datetime_uncertain.o UltimateDatetime.o LocalDatetime.o
 EXTENSION = ultimate_datetime
-DATA = ultimate_datetime--1.0.sql
+DATA = ultimate_datetime--1.0.sql ultimate_datetime--1.0--1.1.sql
 REGRESS = ultimate_datetime uncertain
 PG_CPPFLAGS = -I$(srcdir)/..
 

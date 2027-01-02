@@ -35,5 +35,6 @@ SELECT '2019-07-23 10:00 America/New_York +/- 5 minutes'::local_datetime;
 | `ultimate_datetime_pg.c` | The exact types, and reading dates from text |
 | `ultimate_datetime_uncertain.c` | The types with uncertainty and time zones |
 | `ultimate_datetime--1.0.sql` | The types, functions, operators and indexes for `CREATE EXTENSION` |
+| `ultimate_datetime--1.0--1.1.sql` | The functions that version 1.1 added |
 | `sql/`, `expected/` | The tests and their results |
 | `install.bat` | For the Windows download, not the project |
