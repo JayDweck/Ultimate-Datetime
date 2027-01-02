@@ -104,6 +104,7 @@ class ErrorCode(enum.IntFlag):
     FRAME = 0x2000
     SKIPPED = 0x4000
     REPEATED = 0x8000
+    UNREADABLE = 0x0003  # Text that is not a date.  A date cannot have both of these errors.
 
 
 class DatetimeError(ValueError):
@@ -136,6 +137,24 @@ def _raise(code):
     kind = DateRangeError if code in (ErrorCode.BEFORE_BIG_BANG, ErrorCode.AFTER_LAST_DATE) else DatetimeError
     message = _n.report(_udt.reportUTCConstructionError, int(code))
     raise kind(message + _PRECISION_HELP if code & ErrorCode.PRECISION else message, code)
+
+
+def _raise_reading(code, text):
+    """Raise an exception for text that could not be read"""
+    if code == ErrorCode.UNREADABLE:
+        raise DatetimeError("%r is not a date and time that can be read.  Use a form such as 20190304, 2019-03-04 10:00 "
+                            "or 4-Mar-2019 10:00 ± 5 minutes." % (text,), ErrorCode.UNREADABLE)
+    if code == ErrorCode.REPEATED:
+        raise RepeatedTimeError("The clocks went back, so the local time in %r happened twice.  Add (-) for the first or (+) "
+                                "for the second, or the offset from UTC, such as -04:00." % (text,), ErrorCode.REPEATED)
+    _raise(code)
+
+
+def _text(value):
+    if not isinstance(value, str):
+        raise TypeError("The date and time must be a string")
+    # C would stop at a character of 0, and ignore the rest
+    return b"" if "\0" in value else value.encode("utf-8", "replace")
 
 
 _PRECISION_HELP = (".  The largest uncertainty is 59 seconds, 59 minutes, 23 hours, 29 days or 11 months, and 9 of any "
@@ -1152,6 +1171,21 @@ class UTCDatetime(_Instant):
         return CalCoords(self.year, self.month, self.day, self.hour, self.minute, self.second, self.nanosecond,
                          self.attosecond)
 
+    @classmethod
+    def from_text(cls, text, *, future_adjust=FutureAdjust.KEEP_TIME):
+        """Read a UTC time, such as "2019-03-04 10:00 ± 5 minutes", or what str() and to_iso() write.
+
+        20190304, 2019-03-04 and 4-Mar-2019 are clear.  Avoid 03/04/2019, which is 4 March, as in the US, and 03.04.2019, which
+        is 3 April, as in the UK.  Without an uncertainty, the digits are the precision: 20190304 is the whole day."""
+        value = _udt.readUTCDatetime(_text(text), _byte(future_adjust))
+        if value.taiInit:
+            _raise_reading(value.taiInit, text)
+        return _store(cls, value)
+
+    def to_iso(self):
+        """Format as ISO 8601, such as 2019-03-04T10:00:00Z, which does not include the uncertainty"""
+        return _n.string(_udt.asISOUTCDatetime, self._c)
+
     def adjust(self):
         """Update a value that was saved before leap seconds were added to the library"""
         return _wrap(UTCDatetime, _udt.adjustUTCDatetime(self._c))
@@ -1316,6 +1350,34 @@ class LocalDatetime(_Instant):
     def date(self):
         return self.cal_coords.date
 
+    @classmethod
+    def from_text(cls, text, zone=None, *, future_adjust=FutureAdjust.KEEP_TIME):
+        """Read a local time, such as "2019-03-04 10:00 America/New_York ± 5 minutes", or what str() and to_iso() write.
+
+        zone is for text that has no time zone.  If that text has an offset from UTC, or is in UTC, it is converted to zone.
+        See UTCDatetime.from_text for the forms of dates."""
+        value = _loc.readLocalDatetime(_text(text), b"" if zone is None else _zone(zone), _byte(future_adjust))
+        if value.ldtInit == ErrorCode.ZONE and zone is None:
+            raise DatetimeError("%r does not have a time zone that is known.  Add one, such as America/New_York, or give zone."
+                                % (text,), ErrorCode.ZONE)
+        if value.ldtInit:
+            _raise_reading(value.ldtInit, text)
+        return _store(cls, value)
+
+    def to_iso(self):
+        """Format as ISO 8601, such as 2019-03-04T10:00:00-05:00, which does not include the time zone or the uncertainty"""
+        return _n.string(_loc.asISOLocalDatetime, self._c)
+
+    def next_clock_change(self):
+        """The first instant after the clocks next change in this time zone, or None if there is no later change"""
+        value = _loc.nextClockChange(self._c)
+        return None if value.ldtInit == ErrorCode.AFTER_LAST_DATE else _wrap(LocalDatetime, value)
+
+    def previous_clock_change(self):
+        """The first instant after the clocks last changed before this time, or None if there is no earlier change"""
+        value = _loc.previousClockChange(self._c)
+        return None if value.ldtInit == ErrorCode.BEFORE_BIG_BANG else _wrap(LocalDatetime, value)
+
     def adjust(self):
         """Update a value that was saved before the leap seconds or time zones in the library were changed"""
         return _wrap(LocalDatetime, _loc.adjustLocalDatetime(self._c))
@@ -1478,6 +1540,12 @@ def time_zones(*, older_names=False):
             index += 1
             name = _loc.getTimeZoneName(zone, index).decode("ascii")
         zone += 1
+
+
+# What the C library has.  Saved times may need adjust() after any of these changes.
+library_version = _udt.getLibraryVersion().decode("ascii")
+time_zone_version = _loc.getTimeZoneDataVersion().decode("ascii")
+last_leap_second = _wrap(DateCoords, _udt.getLastLeapSecond())
 
 
 # The compiled extension ------------------------------------------------------------------------------------------------

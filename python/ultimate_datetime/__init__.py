@@ -5,7 +5,8 @@ See MANUAL.md, chapter 15."""
 from ._core import (
     LAST, CalCoords, Calendar, DateCoords, DateRangeError, DatetimeError, EndOfMonth, ErrorCode, Frame, FutureAdjust,
     LocalCalCoordsDT, LocalDatetime, Occurrence, Precision, RelCalCoords, RepeatedTimeError, SkippedTimeError,
-    TAIRelDatetime, UncertainFloat, UTCDatetime, UTCOffset, Weekday, time_zones)
+    TAIRelDatetime, UncertainFloat, UTCDatetime, UTCOffset, Weekday, last_leap_second,
+    library_version, time_zone_version, time_zones)
 
 from ._native import compiled as _compiled_module
 
@@ -26,4 +27,5 @@ __all__ = [
     "LAST", "LDOM", "NDONM", "CalCoords", "Calendar", "DateCoords", "DateRangeError", "DatetimeError", "EndOfMonth",
     "ErrorCode", "Frame", "FutureAdjust", "LocalCalCoordsDT", "LocalDatetime", "Occurrence", "Precision",
     "RelCalCoords", "RepeatedTimeError", "SkippedTimeError", "TAIRelDatetime", "UncertainFloat", "UTCDatetime",
-    "UTCOffset", "Weekday", "implementation", "time_zones"]
+    "UTCOffset", "Weekday", "implementation", "last_leap_second", "library_version",
+    "time_zone_version", "time_zones"]
