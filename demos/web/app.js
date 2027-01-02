@@ -37,7 +37,8 @@ async function ask(name, parameters = {}) {
   waiting++;
   try {
     // Try again before giving up, in case the program was busy
-    const get = async () => (await fetch(`api/${name}?${query}`)).json();
+    // On the web page, javascript_demo.js answers in the browser
+    const get = async () => window.answerHere ? window.answerHere(name, Object.fromEntries(query)) : (await fetch(`api/${name}?${query}`)).json();
     const pause = () => new Promise(resolve => setTimeout(resolve, 300));
     answer = await get().catch(() => pause().then(get)).catch(() => pause().then(get));
   } catch (error) {
@@ -658,6 +659,7 @@ async function start() {
   }
   use(answer);
   window.addEventListener("hashchange", open);
+  if (window.answerHere) return open();
   // The program stops soon after the window closes, unless something asks again, such as when the page is reloaded
   window.addEventListener("pagehide", () => navigator.sendBeacon("api/quit"));
   window.addEventListener("pageshow", event => event.persisted && ask("ping"));

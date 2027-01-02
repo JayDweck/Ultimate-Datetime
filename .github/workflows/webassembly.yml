@@ -1,0 +1,90 @@
+# Compile the C library as WebAssembly, run the C tests with it, then test the JavaScript package and the demonstration's web page.
+# On master, then publish that page at https://jaydweck.github.io/Ultimate-Datetime/
+name: WebAssembly
+
+on:
+  push:
+    branches: ['**']
+    paths: ['UltimateDatetimeDLL/**', 'LocalDatetimeDLL/**', 'Ultimate Datetime/**', 'TZ Localtime/**', 'javascript/**', 'demos/**', 'python/ultimate_datetime/**',
+      'csharp/UltimateDatetime/Native.cs', 'MANUAL.md', '.github/workflows/webassembly.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: C tests as WebAssembly
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container: emscripten/emsdk:latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          emcc --version | head -1; node --version
+          mkdir -p build/test
+          emcc -std=gnu11 -O2 UltimateDatetimeDLL/UltimateDatetime.c LocalDatetimeDLL/LocalDatetime.c "TZ Localtime/localtime.c" "TZ Localtime/asctime.c" \
+            "Ultimate Datetime/main.c" -o build/test/test.js -lm -sNODERAWFS=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=8MB -sEXIT_RUNTIME=1
+          ls -l build/test
+      - name: Run the C tests, and compare every result
+        run: |
+          cp "Ultimate Datetime/"*.input build/test/
+          cd build/test
+          node test.js < /dev/null > log.txt || { tail -20 log.txt; exit 1; }
+          ! grep "^FAILED" datetimetest.output
+          for f in datetimetest.output timezoneperiods.output; do cmp "../../Ultimate Datetime/$f" $f || diff "../../Ultimate Datetime/$f" $f | head -20; done
+          for f in datetimetest.output timezoneperiods.output; do cmp "../../Ultimate Datetime/$f" $f; done
+          echo "$(grep -c '^PASSED' datetimetest.output) tests passed"
+      - name: Build the JavaScript package, and run its tests
+        run: |
+          sh javascript/build.sh
+          ls -l build/ultimate-datetime.wasm javascript/src
+          node javascript/test/test.js
+          node javascript/test/manual.js
+          npx --yes --package typescript@5 tsc --noEmit --strict --target es2022 --module nodenext javascript/test/types.ts
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: library.js
+          path: javascript/src/library.js
+
+  page:
+    name: Web page
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          name: library.js
+          path: javascript/src
+      - run: sh build.sh && python -m pip install ./python
+      - name: Compare the answers with those of Python, and press every button
+        run: python demos/test_site.py
+      - name: Make the page to publish
+        run: python demos/make_site.py build/site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/site
+
+  publish:
+    name: Publish the page
+    if: github.ref == 'refs/heads/master'
+    needs: page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    concurrency: pages
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: publish

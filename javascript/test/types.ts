@@ -1,0 +1,20 @@
+// tsc checks this file.  It is not run.
+import { LocalDatetime, UTCDatetime, TAIRelDatetime, RelCalCoords, UncertainDouble, CalCoords, timeZones } from '../src/index.js';
+
+const meet = new LocalDatetime({ zone: 'America/New_York', year: 2019, month: 7, day: 23, hour: 10, precision: 'minute', uncertainty: 1 });
+const later: LocalDatetime = meet.add(new RelCalCoords({ months: 1, endOfMonth: 'NDONM' }));
+const length: TAIRelDatetime = later.subtract(meet);
+const ratio: UncertainDouble = length.divide(new TAIRelDatetime({ hours: 1 }));
+const half: TAIRelDatetime = length.divide(2);
+const tai: bigint = UTCDatetime.now().tai;
+const period: RelCalCoords = new CalCoords({ year: 2019 }).subtract(new CalCoords({ year: 2018 }));
+const sure: boolean = meet.mustBeLess(later.toUtc()) && ratio.canEqual(3);
+export const all: unknown[] = [half, tai, period, sure, timeZones({ olderNames: true }).length];
+// @ts-expect-error: there is no such part
+new UTCDatetime({ year: 2019, minutes: 5 });
+// @ts-expect-error: the year is missing
+new UTCDatetime({ month: 5 });
+// @ts-expect-error: not the name of a precision
+new UTCDatetime({ year: 2019, precision: 'minutes' });
+// @ts-expect-error: a time cannot be added to a time
+meet.add(later);

@@ -33,7 +33,9 @@
 #else
 // Linux or OS X
     #include <unistd.h>
+	#ifndef __EMSCRIPTEN__ // It has this type already
 	typedef intmax_t ssize_t;
+	#endif
 #endif
 
 struct tm abc;

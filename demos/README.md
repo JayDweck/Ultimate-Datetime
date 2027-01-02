@@ -50,6 +50,16 @@ There is also [another in C#](../csharp/README.md#demonstration), with similar p
 
 The program opens its own window with Edge or Chrome, or a page in your browser if you have neither. It stops when you close the window. The pages come from the program itself, and nothing uses the internet or can be reached from another computer.
 
+## As a web page
+
+`javascript_demo.js` answers the questions in the browser itself, so no other program is needed. After `javascript/build.sh`, this makes the page and shows it:
+
+```sh
+python demos/make_site.py build/site --open
+```
+
+The files in `build/site` can go on any web server. GitHub publishes them at <https://jaydweck.github.io/Ultimate-Datetime/> after each change on `master`. `python demos/test_site.py` compares its answers with those of Python, and presses every button.
+
 ## Python's two versions
 
 The switch below the languages changes between the compiled and `ctypes` versions of the Python package. The answers are the same. The Speed page compares the two. If you have no C compiler, only `ctypes` is there.

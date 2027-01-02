@@ -1012,6 +1012,12 @@ The package in `julia/` has one Julia `struct` for each C one, in a file for eac
 - **Sorting.** `<` means "must be less", which cannot put times that overlap in order. So `isless`, which `sort` uses, has its own rule: the middle, then the larger range first. `isequal` and `hash` compare ranges, for `Dict` and `unique`.
 - **Arrays.** The function `broadcastable` of Base makes each value a single one, so that `times .+ length` works.
 
+### JavaScript
+
+`javascript/build.sh` compiles the two C files as WebAssembly with Emscripten, and writes the result as text in `javascript/src/library.js`, which is not in git. So the package is only text, and every browser, web server and bundler can load it. `native.js` has one function, `call`, which copies structures into the memory of the library and back. C functions receive a structure, and return one, by its address. `index.js` has the types, which read the parts of a structure at fixed places in its bytes, and `index.d.ts` describes them for TypeScript. If you change a structure, change those places too.
+
+The functions that are exported are those in `Native.cs`, so a new function for JavaScript must be there as well. The **WebAssembly** workflow runs the C tests as WebAssembly, the tests of the package, and the examples in the manual. Then it compares the demonstration's web page with the one in Python.
+
 ### Demonstrations
 
 The programs in `demos/` are small web servers that only answer the same computer. Each works out every answer with its own language, and all share the pages in `demos/web`. `demos/test_demos.py` asks them all the same random questions and compares the answers. That makes it a good test of the interfaces too. A change to an answer must be made in all six.

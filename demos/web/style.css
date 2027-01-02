@@ -9,6 +9,7 @@ nav { width: 210px; flex: none; background: var(--ink); color: #a9b8cc; display:
 nav h1 { font-size: 19px; font-weight: 600; color: white; margin: 20px 18px 2px; }
 nav p { margin: 0 18px 14px; font-size: 13px; }
 nav .foot { font-size: 11px; }
+nav .foot a { color: inherit; }
 #menu { flex: 1; }
 #menu button { display: block; width: 100%; padding: 10px 18px; margin: 0; border: 0; border-left: 3px solid transparent; border-radius: 0; background: none; color: #dce4ef; text-align: left; font-size: 14px; }
 #menu button:hover { background: #263a57; }
