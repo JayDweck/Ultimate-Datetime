@@ -8,6 +8,7 @@ stop when you close the window.  It needs Python 3.9 or later.  The others are o
 import atexit
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -98,6 +99,9 @@ def find_r():
 
 def find_julia():
     path = shutil.which("julia")
+    if not path and WINDOWS:  # Its installer does not add it to the path, unless you ask
+        installed = Path(os.environ.get("LocalAppData", "/none"), "Programs").glob("Julia*/bin/julia.exe")
+        path = max(map(str, installed), key=lambda name: [int(part) for part in re.findall(r"\d+", Path(name).parent.parent.name)], default=None)
     if not path:
         raise Missing("Julia was not found.")
     return [path, "--startup-file=no", str(HERE / "julia_demo.jl")], None

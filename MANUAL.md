@@ -69,7 +69,7 @@ The times are the average of eight common operations on an Intel i7-11700. In C,
 
 **On Windows, there is an installer.** Download [`Install-Ultimate-Datetime.bat`](https://github.com/JayDweck/Ultimate-Datetime/releases/latest/download/Install-Ultimate-Datetime.bat) and double-click it. You do not need a GitHub account. It asks which parts you want: the demonstrations, Python, R, Julia, the libraries for C, C++ and C#, and PostgreSQL. It can also install the languages themselves, if they are not on the computer. Nothing changes until it has shown you the list and you agree. Run it again to update.
 
-To remove it, select **Uninstall** in the Start menu under Ultimate Datetime, or use the list of apps in Windows' settings. It asks whether to also remove each program that the installer added, such as R or Julia. It never offers to remove one that was there before, and it leaves your own files and databases.
+Afterwards, press Start and type `Ultimate`. To remove it, choose **Uninstall Ultimate Datetime** there, or use the list of apps in Windows' settings. It asks whether to also remove each program that the installer added, such as R or Julia. It never offers to remove one that was there before, and it leaves your own files and databases.
 
 **On Linux and macOS, there is one too.** In a terminal:
 

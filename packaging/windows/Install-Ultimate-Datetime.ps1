@@ -1,7 +1,7 @@
 # Install Ultimate Datetime on Windows, and the programs that it can be used from.
 #
 # Double-click Install-Ultimate-Datetime.bat, which runs this.  It asks what to install, shows the list, and then asks again
-# before it changes anything.  Run it again to update or remove Ultimate Datetime.  "Uninstall" in the Start menu, and Windows'
+# before it changes anything.  Run it again to update or remove Ultimate Datetime.  "Uninstall Ultimate Datetime" in the Start menu, and Windows'
 # own list of apps, run a copy of this with -Remove.  Set-Up-Ultimate-Datetime-Developer.bat runs it with -Developer.
 #
 # It works with Windows PowerShell 5.1, which is part of Windows.  Keep this file in ASCII, as 5.1 misreads anything else.
@@ -19,7 +19,13 @@ $List = Join-Path $Target 'installed files.txt'
 $ProgramList = Join-Path $Target 'installed programs.txt' # The other programs that this installed
 $ThisScript = $PSCommandPath
 $AppEntry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ultimate Datetime'
-$ShortcutNames = 'Demonstrations', 'Demonstration in C#', 'Manual', 'Uninstall'
+# Windows finds a program by the name of its shortcut, so each begins with what people will type
+$MainName = 'Ultimate Datetime'
+$CSharpName = 'Ultimate Datetime C# desktop demo'
+$ManualName = 'Ultimate Datetime manual'
+$UninstallName = 'Uninstall Ultimate Datetime'
+$OldNames = 'Demonstrations', 'Demonstration in C#', 'Manual', 'Uninstall' # Until January 2027
+$DesktopShortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) "$MainName.lnk"
 $Shortcuts = Join-Path ([Environment]::GetFolderPath('Programs')) 'Ultimate Datetime'
 $Work = Join-Path ([IO.Path]::GetTempPath()) ('Ultimate Datetime ' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 $Results = New-Object System.Collections.ArrayList
@@ -57,6 +63,29 @@ function Update-Path {
     # Find programs that were installed after this window opened
     $env:Path = (@([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), $env:Path) |
         Where-Object { $_ }) -join ';'
+}
+
+function Add-ToPath([string]$Folder) {
+    # Add a folder to where this person's programs are found, unless it is there.  Other values in it, such as %USERPROFILE%, stay as they are.
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+    $path = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+    if (($path -split ';') -notcontains $Folder) { $key.SetValue('Path', ($path.TrimEnd(';') + ';' + $Folder).TrimStart(';'), 'ExpandString') }
+    $key.Dispose()
+    # This tells the other programs, such as the Start menu, that it changed
+    [Environment]::SetEnvironmentVariable('ULTIMATE_DATETIME_SETUP', $null, 'User')
+    Update-Path
+}
+
+function Get-Julia {
+    $julia = Find-Julia
+    if (-not $julia) {
+        Install-Program 'Julia' 'Julialang.Julia' 'https://julialang.org'
+        $julia = Find-Julia
+        if (-not $julia) { throw 'Julia was not installed' }
+    }
+    # Julia's installer does not do this, and then neither the demonstrations nor a command window can find it
+    if (-not (Get-Command julia.exe -ErrorAction SilentlyContinue)) { Add-ToPath (Split-Path $julia.Program) }
+    return $julia
 }
 
 # ---- What is on the computer
@@ -191,13 +220,18 @@ function Remove-Files([string]$Folder) {
     if ($keep.Count) { [IO.File]::WriteAllLines($List, [string[]]$keep) } else { Remove-Item -LiteralPath $List }
 }
 
-function New-Shortcut([string]$Name, [string]$Path, [string]$Arguments = '') {
-    [void](New-Item -ItemType Directory -Force $Shortcuts)
-    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $Shortcuts "$Name.lnk"))
+function New-Shortcut([string]$Name, [string]$Path, [string]$Arguments = '', [string]$Icon = '', [string]$File = '') {
+    if (-not $File) {
+        $File = Join-Path $Shortcuts "$Name.lnk"
+        [void](New-Item -ItemType Directory -Force $Shortcuts)
+    }
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($File)
+    if ($Icon) { $shortcut.IconLocation = $Icon }
     $shortcut.TargetPath = $Path
     $shortcut.Arguments = $Arguments
     $shortcut.WorkingDirectory = $(if ($Arguments) { $env:USERPROFILE } else { Split-Path $Path }) # Not a folder that it deletes
     $shortcut.Save()
+    if (-not (Test-Path -LiteralPath $File)) { throw "Windows did not make the shortcut $File" }
 }
 
 function Install-Program([string]$Name, [string]$Id, [string]$Page, [string[]]$More = @('--silent')) {
@@ -273,12 +307,7 @@ cat("works", as.character(packageVersion("ultimatedatetime", lib.loc = library_f
 }
 
 function Install-Julia {
-    $julia = Find-Julia
-    if (-not $julia) {
-        Install-Program 'Julia' 'Julialang.Julia' 'https://julialang.org'
-        $julia = Find-Julia
-        if (-not $julia) { throw 'Julia was not installed' }
-    }
+    $julia = Get-Julia | Select-Object -Last 1
     $package = Join-Path $Target 'Libraries\julia'
     if (Test-Path -LiteralPath (Join-Path $package 'Project.toml')) {
         Write-Step "Adding Ultimate Datetime to Julia $($julia.Version)"
@@ -321,9 +350,13 @@ function Install-Demonstrations {
     [void](Get-ReleaseFile $name) # Before the old files go
     Remove-Files 'Demonstrations'
     $folder = Install-Files $name 'Demonstrations'
-    New-Shortcut 'Demonstrations' (Join-Path $folder 'launcher.bat')
-    New-Shortcut 'Demonstration in C#' (Join-Path $folder 'demos\wpf\UltimateDatetimeDemo.exe')
-    return 'In the Start menu, under Ultimate Datetime'
+    foreach ($name in $OldNames) { Remove-Item -LiteralPath (Join-Path $Shortcuts "$name.lnk") -ErrorAction SilentlyContinue }
+    $launcher = Join-Path $folder 'launcher.bat'
+    $desktop = Join-Path $folder 'demos\wpf\UltimateDatetimeDemo.exe'
+    New-Shortcut $MainName $launcher '' $desktop
+    New-Shortcut $CSharpName $desktop
+    if ($script:WantDesktop) { New-Shortcut $MainName $launcher '' $desktop $DesktopShortcut }
+    return "Press Start, and type Ultimate"
 }
 
 function Install-Manual {
@@ -335,8 +368,9 @@ function Install-Manual {
     [void](New-Item -ItemType Directory -Force (Split-Path $path))
     [IO.File]::AppendAllText($List, "Manual\Ultimate Datetime.pdf`r`n")
     Copy-Item -LiteralPath $file $path -Force
-    New-Shortcut 'Manual' $path
-    return 'In the Start menu, under Ultimate Datetime'
+    Remove-Item -LiteralPath (Join-Path $Shortcuts 'Manual.lnk') -ErrorAction SilentlyContinue
+    New-Shortcut $ManualName $path
+    return 'Press Start, and type Ultimate'
 }
 
 function Install-Postgres {
@@ -416,10 +450,8 @@ function Uninstall-UltimateDatetime {
         [void](Invoke-Program $r.Program @($script))
     }
     Remove-Files ''
-    foreach ($name in $ShortcutNames) {
-        $path = Join-Path $Shortcuts "$name.lnk"
-        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
-    }
+    $files = @($MainName, $CSharpName, $ManualName, $UninstallName) + $OldNames | ForEach-Object { Join-Path $Shortcuts "$_.lnk" }
+    foreach ($path in @($files) + $DesktopShortcut) { if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path } }
     if (Test-Path -LiteralPath $AppEntry) { Remove-Item -LiteralPath $AppEntry }
     foreach ($folder in $Shortcuts, $Target) {
         if (-not (Test-Path -LiteralPath $folder)) { continue }
@@ -449,7 +481,8 @@ function Add-Uninstaller {
     }
     $powershell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
     $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$copy`" -Remove"
-    New-Shortcut 'Uninstall' $powershell $arguments
+    Remove-Item -LiteralPath (Join-Path $Shortcuts 'Uninstall.lnk') -ErrorAction SilentlyContinue
+    New-Shortcut $UninstallName $powershell $arguments
     [void](New-Item -Path $AppEntry -Force)
     foreach ($value in @{ DisplayName = 'Ultimate Datetime'; DisplayVersion = $Version; Publisher = 'Jay Dweck'; InstallLocation = $Target; UninstallString = "`"$powershell`" $arguments"; URLInfoAbout = 'https://github.com/JayDweck/Ultimate-Datetime' }.GetEnumerator()) {
         [void](New-ItemProperty -Path $AppEntry -Name $value.Key -Value $value.Value -Force)
@@ -467,6 +500,7 @@ function Install-UltimateDatetime {
     $python = Find-Python; $r = Find-R; $julia = Find-Julia; $servers = @(Find-Postgres)
     $choices = New-Object System.Collections.ArrayList
     $wantDemos = Read-YesNo 'The demonstrations, which show dates and times in a window?'
+    $script:WantDesktop = $wantDemos -and (Read-YesNo '  A shortcut to them on the desktop?')
     Write-Host "  ($(Get-Missing $python 'Python'))"
     $wantPython = Read-YesNo 'Ultimate Datetime for Python?' $(if ($python -or $wantDemos) { $true } else { $false })
     Write-Host "  ($(Get-Missing $r 'R'))"
@@ -484,7 +518,7 @@ function Install-UltimateDatetime {
     $wantPostgres = Read-YesNo 'The PostgreSQL extension, to keep these dates and times in a database?' ([bool]$servers.Count)
     $upgrading = @($servers | Where-Object { Test-Path -LiteralPath (Join-Path $_.Folder 'lib\ultimate_datetime.dll') }).Count
 
-    if ($wantDemos) { [void]$choices.Add('The demonstrations') }
+    if ($wantDemos) { [void]$choices.Add('The demonstrations' + $(if ($WantDesktop) { ', with a shortcut on the desktop' })) }
     if ($wantPython) { if (-not $python) { [void]$choices.Add('Python 3.13') }; [void]$choices.Add('Ultimate Datetime for Python, and NumPy') }
     if ($wantR) { if (-not $r) { [void]$choices.Add('R') }; [void]$choices.Add('Ultimate Datetime for R') }
     if ($wantJulia) { if (-not $julia) { [void]$choices.Add('Julia') }; [void]$choices.Add('Ultimate Datetime for Julia, and the packages that it needs') }
@@ -516,6 +550,10 @@ function Install-UltimateDatetime {
 
     Show-Results
     if ($wantDemos -and -not (Find-Python)) { Write-Host '  The demonstrations of every language in one window need Python.  The one in C# does not.' }
+    elseif (@($Results | Where-Object { $_.Works -and $_.Name -eq 'Demonstrations' }).Count) {
+        Write-Host ''
+        if (Read-YesNo 'Open the demonstrations now?') { Start-Process -FilePath (Join-Path $Target 'Demonstrations\launcher.bat') -WindowStyle Minimized }
+    }
 }
 
 function Show-Results {
@@ -628,12 +666,7 @@ function Test-R {
 }
 
 function Test-Julia {
-    $julia = Find-Julia
-    if (-not $julia) {
-        Install-Program 'Julia' 'Julialang.Julia' 'https://julialang.org'
-        $julia = Find-Julia
-        if (-not $julia) { throw 'Julia was not installed' }
-    }
+    $julia = Get-Julia | Select-Object -Last 1
     $script = Join-Path $Work 'install.jl'
     if (Test-Path -LiteralPath (Join-Path $Project 'julia\Project.toml')) {
         Set-Content -LiteralPath $script -Encoding Ascii -Value 'using Pkg', 'Pkg.activate("julia")', 'Pkg.test()'

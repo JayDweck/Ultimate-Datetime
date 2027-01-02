@@ -14,11 +14,17 @@ function Invoke-Installer([string[]]$Answers) {
     $output = $Answers | & cmd.exe /d /c (Join-Path $PSScriptRoot 'Install-Ultimate-Datetime.bat') 2>&1 | ForEach-Object { Write-Host $_; [string]$_ }
     return [pscustomobject]@{ Code = $LASTEXITCODE; Text = $output -join "`n" }
 }
-# Remove R, and hide Python, which did not come from an installer here.  So it must install both.  Julia and PostgreSQL stay.
+# Remove R, and hide Python and Julia, which did not come from an installer here.  So it must install all three.  PostgreSQL stays.
+foreach ($kind in 'Machine', 'User', 'Process') {
+    $path = ([Environment]::GetEnvironmentVariable('Path', $kind) -split ';' | Where-Object { $_ -and $_ -notmatch 'julia' }) -join ';'
+    [Environment]::SetEnvironmentVariable('Path', $path, $kind)
+}
+Test-Fact (-not (Get-Command julia.exe -ErrorAction SilentlyContinue)) 'Julia is hidden'
 & winget.exe uninstall --id RProject.R -e --all-versions --silent --accept-source-agreements --disable-interactivity | Out-Host
 foreach ($hive in 'HKCU:', 'HKLM:') { foreach ($name in 'Python\PythonCore', 'R-core\R') { if (Test-Path "$hive\SOFTWARE\$name") { Remove-Item "$hive\SOFTWARE\$name" -Recurse -Force } } }
-# The demonstrations, Python, R, Julia, the libraries, PostgreSQL, and start.  These computers have the compilers.
-$everything = 'y', 'y', 'y', 'y', 'y', 'y', 'y', ''
+# The demonstrations, a shortcut on the desktop, Python, R, Julia, the libraries, PostgreSQL, and start.  Then do not open them.
+# These computers have the compilers.
+$everything = 'y', 'y', 'y', 'y', 'y', 'y', 'y', 'y', 'n', ''
 $first = Invoke-Installer $everything
 Test-Fact ($first.Code -eq 0) 'everything was installed'
 foreach ($part in 'Manual', 'Libraries', 'Demonstrations', 'Python', 'R', 'Julia', 'PostgreSQL') { Test-Fact ($first.Text -match "OK +${part}:") "$part works" }
@@ -29,7 +35,11 @@ Test-Fact ((Get-ItemProperty $entry).UninstallString -match '-Remove$') 'it is i
 $record = Join-Path $target 'installed programs.txt'
 $programs = @(if (Test-Path $record) { Get-Content $record })
 Write-Host "Programs that it installed: $($programs -join ', ')"
-Test-Fact ($programs.Count -eq 2 -and "$programs" -match 'Python' -and "$programs" -match 'RProject') 'it installed Python and R, and wrote that down'
+Test-Fact ($programs.Count -eq 3 -and "$programs" -match 'Python' -and "$programs" -match 'RProject' -and "$programs" -match 'Julialang') 'it installed Python, R and Julia, and wrote that down'
+Test-Fact ([Environment]::GetEnvironmentVariable('Path', 'User') -match 'Julia') 'other programs can find Julia'
+$desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Ultimate Datetime.lnk'
+Test-Fact (Test-Path $desktop) 'the shortcut on the desktop'
+Test-Fact (@(Get-ChildItem $menu | Where-Object { $_.Name -notmatch 'Ultimate Datetime' }).Count -eq 0) 'each shortcut can be found by the name of the program'
 # The demonstrations leave these when they run
 [void](New-Item -ItemType Directory (Join-Path $target 'Demonstrations\demos\__pycache__'))
 Set-Content (Join-Path $target 'Demonstrations\demos\__pycache__\launcher.pyc') 'x'
@@ -72,6 +82,7 @@ Test-Fact ($fourth.Code -eq 0 -and $fourth.Text -match 'was removed') 'it was re
 foreach ($program in $programs) { Test-Fact ($fourth.Text -match [regex]::Escape("Removing $($program.Split('|')[0])")) "$program was removed" }
 Test-Fact (-not (Test-Path $entry)) 'it is not in the list of apps'
 Test-Fact ($fourth.Text -notmatch 'could not be removed') 'nothing was left behind'
-Test-Fact (-not (Test-Path $menu)) 'the shortcuts are gone'
+Test-Fact (-not (Test-Path $menu) -and -not (Test-Path $desktop)) 'the shortcuts are gone'
+Test-Fact ([Environment]::GetEnvironmentVariable('Path', 'User') -notmatch 'Julia') 'Julia is not in the path'
 Test-Fact ((@(Get-ChildItem $target -Recurse -File).Name -join ',') -eq 'mine.txt') 'only the file of the user is left'
 Write-Host 'The installer works'
