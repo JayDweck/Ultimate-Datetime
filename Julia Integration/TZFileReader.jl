@@ -1194,6 +1194,7 @@ outfile = open(TZHeaderDir * "timezones.h","w")
 structDef =
 "#include <stdint.h>
 
+#define timeZoneDataVersion \"vvvv\" // Release of the IANA time zone files
 #define maxTZNameLength cccc // Maximum time zone / link name length observed in IANA time zone files is qq
 #define numTimeZones yyyy // Number of time zones in IANA time zone files
 #define numTimeZoneVersions xxxx // Number of time zone versions in IANA time zone files
@@ -1248,11 +1249,12 @@ structDef2 = replace(
                                 "zzz" => string(maxAbbrevLength + 1)),
                                   "@" => string(maxAbbrevLength)),
                                     "xxxx" => string(ntz))
-structDef3 = replace(
+structDef3 = replace(replace(
                replace(
                   replace(structDef2,"cccc" => string(max(maxNameLength+1, maxLinkLength+1))),
                                       "bbbb" => string(maxLinks+1)),
-                                        "yyyy" => string(ntznorep))
+                                        "yyyy" => string(ntznorep)),
+                 "vvvv" => match(r"tzdata-(\w+)-", TZFile[1]).captures[1])
 # Write the beginning of the file
 write(outfile, structDef3)
 # Write each time zone

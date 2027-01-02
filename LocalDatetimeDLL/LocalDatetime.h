@@ -983,6 +983,16 @@ DLLExport LocalCalCoordsDT julianUntilCoords(uint32_t calendar, uint32_t timezon
 // Determine the fromCoords associated with the first Gregorian day for a specified time zone and frame of reference
 DLLExport LocalCalCoordsDT gregorianFromCoords(uint32_t calendar, uint32_t timezoneIndex, uint8_t frame);
 
+// The release of the IANA time zone database that the library has, e.g., 2026f
+DLLExport const char * getTimeZoneDataVersion(void);
+
+// Read a local time from text, in the forms of readUTCDatetime, with a time zone such as America/New_York
+//	timezone is for text that has no time zone, and can be blank.  Text with an offset or UTC is converted to it.
+DLLExport LocalDatetime readLocalDatetime(const char text[], const char timezone[], uint8_t futureAdjust);
+
+// Format a LocalDatetime as ISO 8601, e.g., 2019-07-23T10:00:00-04:00.  stringLDT must be dimensioned at least 130.
+DLLExport const char * asISOLocalDatetime(LocalDatetime ldt, char stringLDT[]);
+
 #ifdef __cplusplus
 }
 #endif

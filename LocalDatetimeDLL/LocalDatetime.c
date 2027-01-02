@@ -5947,3 +5947,88 @@ LocalCalCoordsDT gregorianFromCoords(uint32_t calendar, uint32_t timezoneIndex, 
 	//
 	return translateFrame(lccdt, frame);
 }
+
+const char * getTimeZoneDataVersion(void)
+{
+	// The release of the IANA time zone database that the library has, e.g., 2026f
+	return timeZoneDataVersion;
+}
+
+static LocalDatetime createLocalDatetimeFromText(DatetimeText t, const char timezone[], uint8_t bOrA, int8_t precision, uint8_t futureAdjust)
+{
+	return createLocalDatetime(t.gigayear, t.year, t.month, t.dayOfMonth, t.hour, t.minute, t.second, t.nanosecond, t.attosecond,
+		precision, 0, t.calendar, timezone, t.frame, bOrA, futureAdjust);
+}
+
+LocalDatetime readLocalDatetime(const char text[], const char timezone[], uint8_t futureAdjust)
+{
+	// Read a local time from text.  This reads what asStringLocalDatetime and asISOLocalDatetime write, and the other forms of
+	//	readUTCDatetime, with a time zone such as America/New_York.
+	//
+	//	timezone is for text without a time zone.  If the text has an offset from UTC, or is in UTC, it is converted to
+	//	that time zone.  If timezone is blank, a time zone is required in the text, except that UTC is Etc/UTC.
+	//
+	//	If the text has both a time zone and an offset, the offset chooses between repeated times, and it must be right.
+	DatetimeText t;
+	LocalDatetime ldt;
+	uint16_t init = parseDatetimeText(text, &t);
+	const char * zone = (t.timezone[0] != '\0' ? t.timezone : timezone != NULL ? timezone : "");
+
+	if (init != 0) return invalidLocalDatetime(init);
+	if (t.keepInstant) futureAdjust = 2;
+	if (zone[0] == '\0' && t.isUTC) zone = "Etc/UTC";
+	if (zone[0] == '\0' || findTimeZone(zone) == numTimeZones) return invalidLocalDatetime(InvalidTimeZone);
+	if (t.hasOffset)
+	{
+		UTCDatetime utc = createUTCDatetimeFromText(t, futureAdjust);
+		utc.precision = 99;
+		utc.uncertainty = 0;
+		ldt = createLocalDatetimeFromUTCDatetime(utc, zone, t.frame, t.calendar, futureAdjust);
+		if (ldt.ldtInit != 0) return ldt;
+		if (t.timezone[0] != '\0' && (ldt.gigayear != t.gigayear || ldt.year != t.year || ldt.month != t.month ||
+			ldt.dayOfMonth != t.dayOfMonth || ldt.hour != t.hour || ldt.minute != t.minute || ldt.second != t.second ||
+			getLDTNanoSecond(ldt) != t.nanosecond || getLDTAttosecond(ldt) != t.attosecond)) return invalidLocalDatetime(InvalidDatetime);
+	}
+	else
+	{
+		ldt = createLocalDatetimeFromText(t, zone, t.bOrA, 99, futureAdjust);
+		// A day can begin with a repeated time, as when it is created from its elements
+		if (ldt.ldtInit == MissingBOrA && t.datePrecision >= 3) ldt = createLocalDatetimeFromText(t, zone, 1, 99, futureAdjust);
+		if (ldt.ldtInit == InvalidDatetime && t.datePrecision > 0)
+		{
+			// The clocks skip the start of this day, hour or minute, so it begins at the first time that exists
+			if (t.datePrecision >= 3) t.hour = 12;
+			else if (t.datePrecision == 2) t.minute = 59;
+			else t.second = 59;
+			ldt = createLocalDatetimeFromText(t, zone, t.bOrA, t.datePrecision, futureAdjust);
+		}
+	}
+	if (ldt.ldtInit != 0) return ldt;
+	ldt.precision = t.precision;
+	ldt.uncertainty = t.uncertainty;
+	return ldt;
+}
+
+const char * asISOLocalDatetime(LocalDatetime ldt, char stringLDT[])
+{
+	// Format a LocalDatetime as ISO 8601, with its offset from UTC, e.g., 2019-07-23T10:00:00-04:00
+	//	The date is on the calendar of UTC, as ISO 8601 has no others.
+	//	* stringLDT must be dimensioned at least 130
+	UTCDatetime utc;
+	int32_t offset, days;
+	if (ldt.ldtInit != 0) return strcpy(stringLDT, "Invalid datetime");
+	utc = createUTCDatetimeFromLocalDatetime(ldt);
+	if (ldt.calendar != 0)
+	{
+		ldt = createLocalDatetimeFromUTCDatetime(utc, getLDTTimeZoneName(ldt), getFrame(ldt.tzFields), 0, getFutureAdjust(ldt.tzFields));
+		if (ldt.ldtInit != 0) return strcpy(stringLDT, "Invalid datetime");
+	}
+	// The dates are at most 1 day apart
+	days = (ldt.dayOfMonth == utc.dayOfMonth && ldt.month == utc.month ? 0 :
+		ldt.gigayear != utc.gigayear ? (ldt.gigayear > utc.gigayear ? 1 : -1) : ldt.year != utc.year ? (ldt.year > utc.year ? 1 : -1) :
+		ldt.month != utc.month ? (ldt.month > utc.month ? 1 : -1) : ldt.dayOfMonth > utc.dayOfMonth ? 1 : -1);
+	offset = (((days * 24 + ldt.hour - utc.hour) * 60 + ldt.minute - utc.minute) * 60 + ldt.second - utc.second) * 100 +
+		((int32_t)getLDTNanoSecond(ldt) - (int32_t)getUTCNanosecond(utc)) / 10000000;
+	return asISODatetime(ldt.gigayear, ldt.year, ldt.month, ldt.dayOfMonth, ldt.hour, ldt.minute, ldt.second,
+		getLDTNanoSecond(ldt), getLDTAttosecond(ldt), ldt.precision, offset, 0, stringLDT);
+}
