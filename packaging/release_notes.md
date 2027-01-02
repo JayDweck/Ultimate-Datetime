@@ -1,35 +1,29 @@
 Dates and times from the Big Bang to the year 100 billion, to a resolution of one attosecond, with precision, uncertainty, leap seconds, time zones and historical calendars.
 
-## New in 2.2.0
+## New in 2.3.0
 
-**Read dates and times from text**, in every language. Whatever the library writes, it can read back, with the uncertainty and the time zone:
+- **Combine uncertain times.** If one person saw something at 10:00 ± 10 minutes, and another at 10:15 ± 10 minutes, it was between 10:05 and 10:10. The library finds that, or tells you that they can't both be right.
+- **How likely is one time before another?** From 0 to 1, for two uncertain times. [The manual](https://github.com/JayDweck/Ultimate-Datetime/blob/master/MANUAL.md#how-likely-is-one-time-before-another) says what it assumes.
+- **Round** to the nearest hour, 15 minutes, day, quarter of a year and so on, or up or down. A local time is rounded in its time zone, also when the clocks change.
+- **Unix time, Julian dates and GPS time**, to exchange times with other programs.
+- **Read lengths of time from text**, such as `3d 4h ± 5 minutes`, `90 min` or `P3DT4H`.
+- **Time zone abbreviations**, such as EST, or EDT in summer.
 
-```python
->>> LocalDatetime.from_text("20190304 10:00 America/New_York ± 5 minutes")
-<LocalDatetime 04-Mar-2019 10:00 ± 5 minutes America/New_York>
-```
+| | Combine | Likelihood | Round | Unix time | Lengths | Abbreviation |
+|---|---|---|---|---|---|---|
+| C | `commonRangeUTCDatetimes` | `probabilityLessUTCDatetimes` | `roundUTCDatetime` | `unixTimeOfUTCDatetime` | `readTAIRelDatetime` | `getTimeZoneAbbreviation` |
+| C++, JavaScript | `commonRange` | `probabilityBefore` | `roundTo` | `toUnix` | `fromText` | `zoneAbbreviation` |
+| C# | `CommonRange` | `ProbabilityBefore` | `RoundTo` | `ToUnix` | `Parse` | `ZoneAbbreviation` |
+| Julia | `commonRange` | `probabilityBefore` | `roundTo` | `toUnix` | `TAIRelDatetime(text)` | `zoneAbbreviation` |
+| PostgreSQL | `*`, for two ranges | `probability_before` | `round_to` | `to_unix` | `tai_duration` | `zone_abbreviation` |
+| Python | `common_range` | `probability_before` | `round_to` | `to_unix` | `from_text` | `zone_abbreviation` |
+| R | `common_range` | `probability_before` | `round_to` | `to_unix` | `rel_from_text` | `zone_abbreviation` |
 
-Write dates as `20190304` or `2019-03-04`, which everybody reads in the same way. **Avoid `03/04/2019`, which is read as 4 March, as in the US, and `03.04.2019`, which is read as 3 April, as in the UK.** [The manual](https://github.com/JayDweck/Ultimate-Datetime/blob/master/MANUAL.md#dates-in-text) has all the forms.
+**PostgreSQL:** the extension is now version 1.1. In each database that has it, run `ALTER EXTENSION ultimate_datetime UPDATE;` after you install the new files.
 
-- **ISO 8601**, such as `2019-03-04T10:00:00-05:00`, to exchange dates with other programs.
-- **The next or previous clock change** of a time zone.
-- **The versions** of the library and its time zones, and the last leap second that it knows. Save them with your values, to know when to adjust them.
-- **PostgreSQL** also reads the text of the other languages. There, a time without an uncertainty is still exact.
+Nothing that worked before has changed.
 
-| | Read text | ISO 8601 | Clock changes |
-|---|---|---|---|
-| C | `readUTCDatetime`, `readLocalDatetime` | `asISOUTCDatetime`, `asISOLocalDatetime` | `nextClockChange`, `previousClockChange` |
-| C++ | `fromText` | `toIso` | `nextClockChange`, `previousClockChange` |
-| C# | `Parse` | `ToIso` | `NextClockChange`, `PreviousClockChange` |
-| JavaScript | `fromText` | `toIso` | `nextClockChange`, `previousClockChange` |
-| Julia | `UTCDatetime(text)`, `LocalDatetime(text)` | `isoString` | `nextClockChange`, `previousClockChange` |
-| Python | `from_text` | `to_iso` | `next_clock_change`, `previous_clock_change` |
-| R | `utc_from_text`, `local_from_text` | `to_iso` | `next_clock_change`, `previous_clock_change` |
-
-### Results that changed
-
-- **1 to 4 billion BCE, to the nearest 10 billion years, is now 0.** It was not rounded, and 2 to 4 billion BCE was shown as "0,000,000,000 BCE".
-- **In PostgreSQL, 8 digits are now a date.** `20190304 +/- 5 minutes` was in the year 20,190,304. Write that year as `20190304-01-01`.
+If you use a version before 2.2.0, please read [what it changed](https://github.com/JayDweck/Ultimate-Datetime/releases/tag/v2.2.0): in PostgreSQL, 8 digits are now a date.
 
 If you use a version before 2.1.0 with Julia, please read [what it changed](https://github.com/JayDweck/Ultimate-Datetime/releases/tag/v2.1.0).
 

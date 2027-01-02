@@ -90,7 +90,7 @@ Or get the files yourself. The [latest release](https://github.com/JayDweck/Ulti
 | `ultimate_datetime-1.0.0-cp313-....whl` | The Python package. Choose the one for your version of Python, where `cp313` is 3.13, and your system. Install it with `python -m pip install` and the name of the file. |
 | `Ultimate-Datetime-1.0.0-manual.pdf` | This manual, to print on Letter paper. |
 | `ultimatedatetime_1.0.0.zip` | The R package for Windows, and the version of R in the release notes. Install it with `install.packages("ultimatedatetime_1.0.0.zip", repos = NULL)`. |
-| `Ultimate-Datetime-2.2.0-PostgreSQL-Windows-x64.zip` | The [PostgreSQL extension](#17-postgresql) for Windows, from version 1.1.0. Extract it, then read `READ ME FIRST.txt`. |
+| `Ultimate-Datetime-2.3.0-PostgreSQL-Windows-x64.zip` | The [PostgreSQL extension](#17-postgresql) for Windows, from version 1.1.0. Extract it, then read `READ ME FIRST.txt`. |
 | `ultimatedatetime_1.0.0.tar.gz` | The R package for other systems and versions of R. Install it with `install.packages("ultimatedatetime_1.0.0.tar.gz", repos = NULL, type = "source")`. It needs R's tools for compiling packages. |
 
 The programs are not signed. Windows may say that it protected your PC: select **More info**, then **Run anyway**. On macOS, run `xattr -dr com.apple.quarantine .` in the extracted folder to allow the libraries.
@@ -273,6 +273,23 @@ With the name of a month, the year is as it is written, so `23-Jul-19` is in the
 
 **ISO 8601** is the standard form for other programs, such as `2019-07-23T10:00:00-04:00`. The library reads and writes it, but it has no place for an uncertainty or the name of a time zone. Dates before 15 October 1582 are on the Julian calendar, as everywhere in the library, and other programs can differ.
 
+### Lengths of time in text
+
+The library also reads the lengths that it writes, and other usual forms:
+
+| Form | Examples |
+|---|---|
+| With units | `3d 4h 5m 6.5s`, `3 days 4 hours`, `90 min`, `1.5 hours`, `2 weeks`, `250 ms` |
+| As a clock | `10:30` is 10 hours and 30 minutes, and `3 days 10:30:15` |
+| ISO 8601 | `P3DT4H30M` |
+| On the calendar | `1 year 2 months 3 days`, `P1Y2M3D` |
+| With an uncertainty | `3d 4h ± 5 minutes` |
+
+- **Without an uncertainty, a length is exact.** This is different from a date, as "3 days" usually means 3 days exactly, and "4 March" means some time on that day.
+- **Months and years need a `RelCalCoords`**, as they are not always the same length.
+- Write the largest unit first. Only the last number can have a decimal point, and a minus sign at the start applies to everything.
+- `m` is minutes. For months, write `mo` or `months`.
+
 ---
 
 ## 3. Precision and uncertainty
@@ -420,6 +437,10 @@ Changing to another zone or frame keeps the exact instant, and does not round ag
 
 The library can find when the clocks next change in a time zone, or last changed before a time. The result is the first instant after the change, such as 03:00 when the clocks go from 02:00 to 03:00. It includes changes for daylight saving, and changes of the time zone itself. Future changes follow the current rules, which governments can change.
 
+### Abbreviations
+
+The library can tell you what the clocks are called at a time, such as `EST`, or `EDT` in summer. Use it to show a time to people, and not to identify a place: `IST` is used in India, Ireland and Israel, and many places have only a number, such as `+03`. `LMT` is local mean time, from before the place had standard time.
+
 ---
 
 ## 6. Leap seconds and the history of UTC
@@ -449,6 +470,23 @@ Leap seconds are announced only a few months ahead, and governments change time 
 | 2 | The instant | An eclipse, or a satellite launch window |
 
 In C you can also give 0, for a time up to the end of 2016, when the last leap second was added. It only matters when you [update saved values](#9-saving-values-and-updating-the-library).
+
+### Other counts of time
+
+Other programs often store a time as one number. The library converts these to and from UTC:
+
+| Count | What it is | Leap seconds |
+|---|---|---|
+| **Unix time** | Seconds since 1 January 1970. Many programs use milliseconds instead. | Left out, so a leap second has the same number as the second after it |
+| **Julian date** | Days since noon on 1 January 4713 BCE, for astronomy. Noon on 1 January 2000 is 2451545. | A day with one is divided into 86,401 parts |
+| **GPS time** | Weeks since 6 January 1980, and the seconds of the week | None, so it is now 18 seconds ahead of UTC |
+
+- **Find out the unit of a Unix time.** 1563892215 is in seconds, and 1563892215000 is the same time in milliseconds.
+- **A Julian date in one number** is only good to about 0.00004 seconds. To create a time, you can give it in two parts. For a modified Julian date, subtract 2400000.5.
+- **A GPS receiver can give a week that went back to 0**, which happens every 1,024 weeks, such as in April 2019. Add 1,024 or 2,048 first.
+- A Julian date has nothing to do with the Julian calendar.
+
+None of them has an uncertainty. Give one when you create the time.
 
 ---
 
@@ -517,6 +555,22 @@ It is a function, such as `calendar_difference` in Python: see the reference for
 
 The uncertainties are added, and the result is rounded to the coarser of the two precisions. An exact value adds nothing. The uncertainty of a [whole unit](#whole-units), such as a day, is half of its length. Multiplying by an exact number multiplies the uncertainty. So three times "10 hours 30 minutes ± 2 minutes" is 31 hours 30 minutes ± 6 minutes.
 
+### Rounding
+
+A time can be rounded to the start of a unit, from a fraction of a second to a year. The result is exact.
+
+| | 10:07:30 to a quarter of an hour |
+|---|---|
+| To the nearest, or the later one if it is halfway | 10:15 |
+| Down | 10:00 |
+| Up, unless it is already at the start of one | 10:15 |
+
+You can round to several units, such as 15 minutes, 6 hours, or 3 months for a quarter of a year. The number must divide 60 seconds or minutes, 24 hours or 12 months.
+
+**A local time is rounded in its time zone**, so a day begins at midnight there. If the clocks skip midnight, the day begins when they change. When an hour happens twice, each one has its own start: rounding 01:40 up gives 01:00 again, if the clocks are about to go back.
+
+The uncertainty is not used, and a [whole unit](#whole-units), such as a day, is rounded from its start.
+
 ---
 
 ## 8. Comparisons
@@ -572,6 +626,23 @@ Comparisons are between instants, so 10:00 in New York equals 14:00 UTC in July.
 ### Sorting
 
 "Must be less" cannot put overlapping ranges in order, so sort by midpoint. Each chapter in part 2 says how.
+
+### Do uncertain times agree?
+
+Two people saw the same event. One says 10:00 ± 10 minutes, and the other says 10:15 ± 10 minutes. If both are right, it was between 10:05 and 10:10. The library finds that **common range** for any number of times, or tells you that they can't all be right.
+
+It assumes that all of them are about the same event. With only one time, it gives the ends of its range.
+
+### How likely is one time before another?
+
+"Can be less" says that it is possible, and "must be less" that it is certain. The library can also give the probability, from 0 to 1. For 10:00 ± 10 minutes and 10:05 ± 10 minutes, it is 0.72 that the first was earlier.
+
+It makes two assumptions, so check that they are right for your times:
+
+- **Every time in a range is equally likely.** 9:51 is as likely as 10:00 for 10:00 ± 10 minutes, and 9:49 is impossible. So the probability is 1 when "must be less" is true. Measurements often have a bell curve instead, where the middle is more likely, and the answer is then a little different.
+- **The two errors are separate.** If both times came from the same clock, and it was 5 minutes fast, both are wrong by the same amount. Their order is then more certain than the library says.
+
+For two exact times, it is 1 or 0. If they are equal it is 0, since neither is before the other.
 
 ---
 
@@ -856,6 +927,48 @@ Output:
 ```
 
 The parts of a `TAIRelDatetime` are not carried over, so 36 hours is an error: use 1 day and 12 hours. Those of a `RelCalCoords` can be any size.
+
+### Rounding, other counts, and uncertain times together
+
+See [Lengths of time in text](#lengths-of-time-in-text), [Other counts of time](#other-counts-of-time), [Rounding](#rounding), [Do uncertain times agree?](#do-uncertain-times-agree) and [How likely is one time before another?](#how-likely-is-one-time-before-another) for what these mean.
+
+```c
+	LocalDatetime t = readLocalDatetime("2019-07-23 10:07:30 America/New_York", "", 1), first, last;
+	LocalDatetime seen[2];
+	UnixTime unix1 = unixTimeOfUTCDatetime(createUTCDatetimeFromLocalDatetime(t));
+	GPSTime gps = gpsTimeOfUTCDatetime(createUTCDatetimeFromLocalDatetime(t));
+	printf("%s\n", asStringTAIRelDatetime(readTAIRelDatetime("3d 4h +/- 5 minutes"), s));
+	printf("%s\n", asStringRelCalCoords(readRelCalCoords("P1Y2M"), s));
+	printf("%s\n", asISOLocalDatetime(roundLocalDatetime(t, 1, 15, RoundNearest), s)); /* 15 minutes */
+	printf("%s\n", asISOLocalDatetime(roundLocalDatetime(t, 3, 1, RoundDown), s)); /* The start of the day */
+	printf("%s\n", getTimeZoneAbbreviation(t, s));
+	printf("Unix %lld, GPS week %lld second %u\n", (long long)unix1.seconds, (long long)gps.week, gps.second);
+	printf("%s\n", asISOUTCDatetime(createUTCDatetimeFromUnixTime(1563890850, 0, 0, 99, 0, 1), s));
+	seen[0] = readLocalDatetime("2019-07-23 10:00 +/- 10 minutes", "America/New_York", 1);
+	seen[1] = readLocalDatetime("2019-07-23 10:15 +/- 10 minutes", "America/New_York", 1);
+	if (commonRangeLocalDatetimes(seen, 2, &first, &last))
+	{
+		printf("From %s ", asISOLocalDatetime(first, s));
+		printf("to %s\n", asISOLocalDatetime(last, s));
+	}
+	printf("%.3f\n", probabilityLessLocalDatetimes(seen[0], seen[1]));
+```
+
+Output:
+
+```text
+3d 4h 0m +/- 5 minutes TAI
+1 year 2 months
+2019-07-23T10:15:00-04:00
+2019-07-23T00:00:00-04:00
+EDT
+Unix 1563890850, GPS week 2063 second 223668
+2019-07-23T14:07:30Z
+From 2019-07-23T10:05:00-04:00 to 2019-07-23T10:10:00-04:00
+0.969
+```
+
+Errors are as for other values: `UnreadableLength` in `relInit` or `rccInit` for text that is not a length, and `InvalidPrecision` for a unit that a time cannot be rounded to. An invalid time has the abbreviation "" and a probability of `NaN`.
 
 ### Calendars
 
@@ -1160,6 +1273,37 @@ Output:
 
 The parts in braces are days, hours, minutes, seconds, nanoseconds and attoseconds. A `RelCalCoords` has years and months before them.
 
+### Rounding, other counts, and uncertain times together
+
+See [Lengths of time in text](#lengths-of-time-in-text), [Other counts of time](#other-counts-of-time), [Rounding](#rounding), [Do uncertain times agree?](#do-uncertain-times-agree) and [How likely is one time before another?](#how-likely-is-one-time-before-another) for what these mean.
+
+```cpp
+std::cout << TAIRelDatetime::fromText("3d 4h +/- 5 minutes") << "\n" << RelCalCoords::fromText("P1Y2M") << "\n";
+LocalDatetime exact = LocalDatetime::fromText("2019-07-23 10:07:30 America/New_York");
+std::cout << exact.roundTo(Precision::Minute, 15).toIso() << "\n" << exact.roundDown(Precision::Day).toIso() << "\n" << exact.zoneAbbreviation() << "\n";
+std::cout << exact.toUnix() << " " << exact.toUnix(Precision::Millisecond) << " " << exact.toGps().week << "\n";
+std::cout << UTCDatetime::fromUnix(1563890850).toIso() << " " << UTCDatetime::fromJulianDate(2451545).toIso() << " " << UTCDatetime::fromGps(2063).toIso() << "\n";
+UTCDatetime saw = UTCDatetime::fromText("2019-07-23 10:00 +/- 10 minutes"), heard = UTCDatetime::fromText("2019-07-23 10:15 +/- 10 minutes");
+if (auto both = commonRange(saw, heard)) std::cout << both->first.toIso() << " to " << both->second.toIso() << "\n";
+std::cout << saw.probabilityBefore(heard) << "\n";
+```
+
+Output:
+
+```text
+3d 4h 0m +/- 5 minutes TAI
+1 year 2 months
+2019-07-23T10:15:00-04:00
+2019-07-23T00:00:00-04:00
+EDT
+1563890850 1563890850000 2063
+2019-07-23T14:07:30Z 2000-01-01T12:00:00Z 2019-07-20T23:59:42Z
+2019-07-23T10:05:00Z to 2019-07-23T10:10:00Z
+0.96875
+```
+
+`commonRange` also takes a `std::vector`, and returns an empty `std::optional` if the times do not agree.
+
 ### Calendars
 
 ```cpp
@@ -1445,6 +1589,36 @@ Output:
 243 years 19 days
 ```
 
+### Rounding, other counts, and uncertain times together
+
+See [Lengths of time in text](#lengths-of-time-in-text), [Other counts of time](#other-counts-of-time), [Rounding](#rounding), [Do uncertain times agree?](#do-uncertain-times-agree) and [How likely is one time before another?](#how-likely-is-one-time-before-another) for what these mean.
+
+```csharp
+Console.WriteLine(TAIRelDatetime.Parse("3d 4h ± 5 minutes"));
+Console.WriteLine(RelCalCoords.Parse("P1Y2M"));
+LocalDatetime exact = LocalDatetime.Parse("2019-07-23 10:07:30 America/New_York");
+Console.WriteLine(exact.RoundTo(Precision.Minute, 15).ToIso() + " " + exact.RoundDown(Precision.Day).ToIso() + " " + exact.ZoneAbbreviation);
+Console.WriteLine(exact.ToUnix() + " " + exact.ToUnix(Precision.Millisecond) + " " + exact.ToGps().Week);
+Console.WriteLine(UTCDatetime.FromUnix(1563890850).ToIso() + " " + UTCDatetime.FromJulianDate(2451545).ToIso() + " " + UTCDatetime.FromGps(2063).ToIso());
+UTCDatetime saw = UTCDatetime.Parse("2019-07-23 10:00 ± 10 minutes"), heard = UTCDatetime.Parse("2019-07-23 10:15 ± 10 minutes");
+if (UTCDatetime.CommonRange(saw, heard) is var (from, to)) Console.WriteLine(from.ToIso() + " to " + to.ToIso());
+Console.WriteLine(saw.ProbabilityBefore(heard) > 0.95);
+```
+
+Output:
+
+```text
+3d 4h 0m ± 5 minutes TAI
+1 year 2 months
+2019-07-23T10:15:00-04:00 2019-07-23T00:00:00-04:00 EDT
+1563890850 1563890850000 2063
+2019-07-23T14:07:30Z 2000-01-01T12:00:00Z 2019-07-20T23:59:42Z
+2019-07-23T10:05:00Z to 2019-07-23T10:10:00Z
+True
+```
+
+`CommonRange` is `null` if the times do not agree.
+
 ### Calendars
 
 ```csharp
@@ -1695,6 +1869,34 @@ julia> CalCoords(1, 31, 2019) + RelCalCoords(m=1, eom=NDONM)
 julia> CalCoords(7, 23, 2019) - CalCoords(7, 4, 1776)
 243 years 19 days
 ```
+
+### Rounding, other counts, and uncertain times together
+
+See [Lengths of time in text](#lengths-of-time-in-text), [Other counts of time](#other-counts-of-time), [Rounding](#rounding), [Do uncertain times agree?](#do-uncertain-times-agree) and [How likely is one time before another?](#how-likely-is-one-time-before-another) for what these mean.
+
+```julia
+julia> TAIRelDatetime("3d 4h ± 5 minutes")
+3d 4h 0m ± 5 minutes TAI
+julia> RelCalCoords("P1Y2M")
+1 year 2 months
+julia> t = LocalDatetime("2019-07-23 10:07:30 America/New_York");
+julia> isoString(roundTo(t, :minute, 15)), isoString(roundDown(t, :day)), zoneAbbreviation(t)
+("2019-07-23T10:15:00-04:00", "2019-07-23T00:00:00-04:00", "EDT")
+julia> toUnix(t), toUnix(t, :millisecond), toJulianDate(t), toGps(t)
+(1563890850, 1563890850000, 2.4586880885416665e6, (week = 2063, seconds = 223668.0))
+julia> isoString.([fromUnix(1563890850), fromJulianDate(2451545), fromGps(2063)])
+3-element Vector{String}:
+ "2019-07-23T14:07:30Z"
+ "2000-01-01T12:00:00Z"
+ "2019-07-20T23:59:42Z"
+julia> saw, heard = UTCDatetime("2019-07-23 10:00 ± 10 minutes"), UTCDatetime("2019-07-23 10:15 ± 10 minutes");
+julia> isoString.(values(commonRange(saw, heard)))
+("2019-07-23T10:05:00Z", "2019-07-23T10:10:00Z")
+julia> probabilityBefore(saw, heard)
+0.96875
+```
+
+`roundUp` rounds up. `commonRange` takes any number of times, and is `nothing` if they do not agree. Otherwise, its parts are `earliest` and `latest`.
 
 ### Calendars
 
@@ -2047,6 +2249,29 @@ In Python, the parts of a `TAIRelDatetime` can be any whole numbers, including n
 >>> CalCoords(2019, 7, 23) - CalCoords(1776, 7, 4)
 <RelCalCoords 243 years 19 days>
 ```
+
+### Rounding, other counts, and uncertain times together
+
+See [Lengths of time in text](#lengths-of-time-in-text), [Other counts of time](#other-counts-of-time), [Rounding](#rounding), [Do uncertain times agree?](#do-uncertain-times-agree) and [How likely is one time before another?](#how-likely-is-one-time-before-another) for what these mean.
+
+```python
+>>> TAIRelDatetime.from_text("3d 4h ± 5 minutes"), RelCalCoords.from_text("P1Y2M")
+(<TAIRelDatetime 3d 4h 0m ± 5 minutes TAI>, <RelCalCoords 1 year 2 months>)
+>>> t = LocalDatetime.from_text("2019-07-23 10:07:30 America/New_York")
+>>> t.round_to(Precision.MINUTE, 15).to_iso(), t.round_down(Precision.DAY).to_iso(), t.zone_abbreviation
+('2019-07-23T10:15:00-04:00', '2019-07-23T00:00:00-04:00', 'EDT')
+>>> t.to_unix(), t.to_unix(Precision.MILLISECOND), t.to_julian_date(), t.to_gps()
+(1563890850, 1563890850000, 2458688.0885416665, (2063, 223668.0))
+>>> [x.to_iso() for x in (UTCDatetime.from_unix(1563890850), UTCDatetime.from_julian_date(2451545), UTCDatetime.from_gps(2063))]
+['2019-07-23T14:07:30Z', '2000-01-01T12:00:00Z', '2019-07-20T23:59:42Z']
+>>> saw, heard = UTCDatetime.from_text("2019-07-23 10:00 ± 10 minutes"), UTCDatetime.from_text("2019-07-23 10:15 ± 10 minutes")
+>>> [x.to_iso() for x in common_range(saw, heard)]
+['2019-07-23T10:05:00Z', '2019-07-23T10:10:00Z']
+>>> saw.probability_before(heard)
+0.96875
+```
+
+`round_up` rounds up. `common_range` takes any number of times, and is `None` if they do not agree.
 
 ### Calendars
 
@@ -2404,6 +2629,34 @@ Find [when the clocks change](#the-next-clock-change). The result is `NA` if the
 [1] 243 years 19 days
 ```
 
+### Rounding, other counts, and uncertain times together
+
+See [Lengths of time in text](#lengths-of-time-in-text), [Other counts of time](#other-counts-of-time), [Rounding](#rounding), [Do uncertain times agree?](#do-uncertain-times-agree) and [How likely is one time before another?](#how-likely-is-one-time-before-another) for what these mean.
+
+```r
+> rel_from_text(c("3d 4h ± 5 minutes", "90 min"))
+[1] 3d 4h 0m ± 5 minutes TAI          1h 30m 0.000000000 000000000s TAI
+> rel_cal_from_text("P1Y2M")
+[1] 1 year 2 months
+> t <- local_from_text("2019-07-23 10:07:30 America/New_York")
+> c(to_iso(round_to(t, "minute", 15)), to_iso(round_down(t, "day")), zone_abbreviation(t))
+[1] "2019-07-23T10:15:00-04:00" "2019-07-23T00:00:00-04:00" "EDT"
+> c(to_unix(t), to_unix(t, "millisecond")) == c(1563890850, 1563890850000)
+[1] TRUE TRUE
+> to_gps(t)
+  week seconds
+1 2063  223668
+> to_iso(c(utc_from_unix(1563890850), utc_from_julian_date(2451545), utc_from_gps(2063)))
+[1] "2019-07-23T14:07:30Z" "2000-01-01T12:00:00Z" "2019-07-20T23:59:42Z"
+> saw <- utc_from_text(c("2019-07-23 10:00 ± 10 minutes", "2019-07-23 10:15 ± 10 minutes"))
+> to_iso(common_range(saw))
+[1] "2019-07-23T10:05:00Z" "2019-07-23T10:10:00Z"
+> probability_before(saw[1], saw[2])
+[1] 0.96875
+```
+
+`round_up` rounds up, and `to_julian_date` gives a Julian date. `common_range` combines all of the values that you give it into two, which are `NA` if they do not agree. The unit of a Unix time can be `"second"`, `"millisecond"` or `"microsecond"`, as a number in R does not have enough digits for nanoseconds.
+
 ### Calendars and conversions
 
 | You want | Use |
@@ -2520,6 +2773,8 @@ Then, in each database that needs it, run this as a superuser:
 ```sql
 CREATE EXTENSION ultimate_datetime;
 ```
+
+If the database has an earlier version, install the new files, then run `ALTER EXTENSION ultimate_datetime UPDATE;` instead.
 
 ### A quick tour
 
@@ -2733,7 +2988,7 @@ If you give an offset that is wrong for the zone by 3 hours or less, the instant
 
 ### Lengths and periods
 
-A `tai_duration` is a number of seconds, or a length such as `1d 2h 3m 4.5s`. A day is always 86,400 seconds.
+A `tai_duration` is a number of seconds, or a length such as `1d 2h 3m 4.5s`, `90 min` or `10:30:00`: see [Lengths of time in text](#lengths-of-time-in-text). It is exact, so it cannot have an uncertainty. A day is always 86,400 seconds.
 
 ```sql
 SELECT '2017-01-01'::tai_datetime - '2016-12-31'::tai_datetime AS a_day_with_a_leap_second;
@@ -2768,6 +3023,47 @@ Output:
 
 - **The difference between two exact times** of type `tai_datetime` is a `tai_duration`. Between two of the other types, it is an `uncertain_double`, in seconds.
 - **To add calendar months**, use `timestamptz` and PostgreSQL's `interval`, or one of the other languages.
+
+### Rounding, other counts, and uncertain times together
+
+These are in version 1.1 of the extension. In a database that has version 1.0, run `ALTER EXTENSION ultimate_datetime UPDATE;` first.
+
+```sql
+SELECT round_to('minute', t, 15), round_down('day', t), zone_abbreviation(t) FROM (SELECT '2019-07-23 10:07:30 America/New_York'::local_datetime AS t) AS s;
+SELECT to_unix(t), to_julian_date(t), gps_week(t), gps_seconds(t) FROM (SELECT '2019-07-23 14:07:30'::tai_datetime AS t) AS s;
+SELECT from_unix(1563890850), from_julian_date(2451545), from_gps(2063);
+SELECT tai_range(saw) * tai_range(heard) AS common, probability_before(saw, heard)
+	FROM (SELECT '2019-07-23 10:00 +/- 10 minutes'::utc_datetime AS saw, '2019-07-23 10:15 +/- 10 minutes'::utc_datetime AS heard) AS s;
+```
+
+Output:
+
+```text
+                  round_to                  |                 round_down                 | zone_abbreviation
+--------------------------------------------+--------------------------------------------+-------------------
+ 2019-07-23 10:15:00-04:00 America/New_York | 2019-07-23 00:00:00-04:00 America/New_York | EDT
+(1 row)
+
+  to_unix   |   to_julian_date   | gps_week | gps_seconds
+------------+--------------------+----------+-------------
+ 1563890850 | 2458688.0885416665 |     2063 |      223668
+(1 row)
+
+      from_unix       |   from_julian_date   |       from_gps
+----------------------+----------------------+----------------------
+ 2019-07-23 14:07:30Z | 2000-01-01 12:00:00Z | 2019-07-20 23:59:42Z
+(1 row)
+
+                     common                      | probability_before
+-------------------------------------------------+--------------------
+ ["2019-07-23 10:05:00Z","2019-07-23 10:10:00Z"] |            0.96875
+(1 row)
+```
+
+- **The common range** of two times is where their ranges overlap, which `*` gives. It is `empty` if they do not agree. For a column, use `range_intersect_agg(tai_range(t))`.
+- **Unix times in milliseconds** must be divided by 1,000: `from_unix(ms / 1000.0)`.
+
+See [Other counts of time](#other-counts-of-time), [Rounding](#rounding), [Do uncertain times agree?](#do-uncertain-times-agree) and [How likely is one time before another?](#how-likely-is-one-time-before-another) for what these mean.
 
 ### Calendars
 
@@ -3115,7 +3411,7 @@ summer.previousClockChange().toIso();              // 2026-03-08T03:00:00-04:00
 summer.toZone('Asia/Tokyo').nextClockChange() === null; // true
 ```
 
-`libraryVersion`, `timeZoneVersion` and `lastLeapSecond` are what the library has, such as `2.2.0`, `2026f` and a `DateCoords`.
+`libraryVersion`, `timeZoneVersion` and `lastLeapSecond` are what the library has, such as `2.3.0`, `2026f` and a `DateCoords`.
 
 ### Lengths of time
 
@@ -3131,6 +3427,29 @@ flight.totalSeconds;                                              // 25500
 TAIRelDatetime.fromSeconds(90.5, { precision: -1 });              // 1m 30.5s ± 50 milliseconds TAI
 new UTCDatetime({ year: 2020, month: 3, day: 15 }).calendarDifference(new UTCDatetime({ year: 2019, month: 1, day: 10 })); // 1 year 2 months 5 days
 ```
+
+### Rounding, other counts, and uncertain times together
+
+See [Lengths of time in text](#lengths-of-time-in-text), [Other counts of time](#other-counts-of-time), [Rounding](#rounding), [Do uncertain times agree?](#do-uncertain-times-agree) and [How likely is one time before another?](#how-likely-is-one-time-before-another) for what these mean.
+
+```js
+TAIRelDatetime.fromText('3d 4h ± 5 minutes');                     // 3d 4h 0m ± 5 minutes TAI
+RelCalCoords.fromText('P1Y2M');                                   // 1 year 2 months
+const exact = LocalDatetime.fromText('2019-07-23 10:07:30 America/New_York');
+exact.roundTo('minute', 15).toIso();                              // 2019-07-23T10:15:00-04:00
+exact.zoneAbbreviation;                                           // EDT
+exact.toUnix();                                                   // 1563890850
+exact.toUnix('millisecond');                                      // 1563890850000
+exact.toGps().week;                                               // 2063
+UTCDatetime.fromUnix(1563890850).toIso();                         // 2019-07-23T14:07:30Z
+UTCDatetime.fromJulianDate(2451545).toIso();                      // 2000-01-01T12:00:00Z
+const saw = UTCDatetime.fromText('2019-07-23 10:00 ± 10 minutes');
+const heard = UTCDatetime.fromText('2019-07-23 10:15 ± 10 minutes');
+commonRange(saw, heard).earliest.toIso();                         // 2019-07-23T10:05:00Z
+saw.probabilityBefore(heard);                                     // 0.96875
+```
+
+`roundDown` and `roundUp` are like `roundTo`. In microseconds or nanoseconds, a Unix time is a `BigInt`. `commonRange` takes any number of times, and is `null` if they do not agree.
 
 ### Calendars
 
@@ -3222,6 +3541,15 @@ UTCDatetime deriveUTCDatetime(TAITicks t1, int8_t precision, int8_t uncertainty,
 | Function | Purpose |
 |---|---|
 | `readUTCDatetime(text, futureAdjust)` | Create it from [text](#dates-in-text). The error is `UnreadableText` if it is not a date. |
+| `unixTimeOfUTCDatetime(u)` | Its [Unix time](#other-counts-of-time), as a `UnixTime` with `seconds`, `nanosecond`, `attosecond` and the error code `init` |
+| `createUTCDatetimeFromUnixTime(seconds, nanosecond, attosecond, precision, uncertainty, futureAdjust)` | Create it from a Unix time |
+| `julianDateOfUTCDatetime(u)` | Its Julian date, as a `JulianDate` with `day`, `fraction` and `init` |
+| `createUTCDatetimeFromJulianDate(day, fraction, precision, uncertainty, futureAdjust)` | Create it from a Julian date, to the nearest nanosecond. The fraction can be any size. |
+| `gpsTimeOfUTCDatetime(u)` | Its GPS time, as a `GPSTime` with `week`, `second`, `nanosecond`, `attosecond` and `init` |
+| `createUTCDatetimeFromGPSTime(week, second, nanosecond, attosecond, precision, uncertainty, futureAdjust)` | Create it from a GPS time |
+| `roundUTCDatetime(u, precision, count, mode)` | [Round](#rounding) it to `count` units of a precision from -18 to 5. The mode is `RoundNearest`, `RoundDown` or `RoundUp`. |
+| `commonRangeUTCDatetimes(times, count, &earliest, &latest)` | [The earliest and latest times](#do-uncertain-times-agree) that an array has in common. It is 1, or 0 if there are none. |
+| `probabilityLessUTCDatetimes(a, b)` | [The probability](#how-likely-is-one-time-before-another) that `a` is before `b` |
 | `asISOUTCDatetime(u, buffer)` | Format it as ISO 8601 |
 | `asStringUTCDatetime(u, buffer, calendar)` | Format it on a calendar |
 | `getUTCNanosecond(u)`, `getUTCAttosecond(u)` | Its fraction of a second |
@@ -3262,6 +3590,9 @@ UTCDatetime createUTCDatetimeFromLocalDatetime(LocalDatetime ldt);
 | `readLocalDatetime(text, zone, futureAdjust)` | Create it from [text](#dates-in-text). `zone` is for text that has no time zone, and can be blank. |
 | `asISOLocalDatetime(x, buffer)` | Format it as ISO 8601, with its offset from UTC |
 | `nextClockChange(x)`, `previousClockChange(x)` | When the clocks [next change](#the-next-clock-change), or last changed. If they don't, the error is `TimeGtMax` or `NegativeTime`. |
+| `getTimeZoneAbbreviation(x, buffer)` | [What the clocks are called](#abbreviations), such as `EST`. Use a buffer of 20. |
+| `roundLocalDatetime(x, precision, count, mode)` | [Round](#rounding) it in its time zone. See `roundUTCDatetime`. |
+| `commonRangeLocalDatetimes(times, count, &earliest, &latest)`, `probabilityLessLocalDatetimes(a, b)` | The same as for a `UTCDatetime`. The results are in the time zone of the first time. |
 | `asStringLocalDatetime(x, buffer)` | Format it |
 | `translateLocalDatetime(x, zone, frame)` | Change its zone or frame |
 | `getLDTTimeZoneName(x)` | Its zone |
@@ -3354,6 +3685,7 @@ RelCalCoords createRelCalCoords(uint8_t gigayears, uint32_t years, uint32_t mont
 | Function | Purpose |
 |---|---|
 | `asStringTAIRelDatetime(r, buffer)`, `asStringRelCalCoords(c, buffer)` | Format them |
+| `readTAIRelDatetime(text)`, `readRelCalCoords(text)` | Create them from [text](#lengths-of-time-in-text). The error is `UnreadableLength` if it is not a length. |
 | `addRelDatetimes(a, b)`, `subtractRelDatetimes(a, b)` | Add or subtract lengths |
 | `negateRelDatetime(r)`, `negateRelCalCoords(c)` | Change the sign |
 | `intMultRelDatetime(n, r)` | Multiply by an integer |
@@ -3442,7 +3774,7 @@ The functions for ticks also have versions ending in `64` and `32`, for one size
 
 | Function | Purpose |
 |---|---|
-| `getLibraryVersion()` | The version of the library, such as `2.2.0` |
+| `getLibraryVersion()` | The version of the library, such as `2.3.0` |
 | `getTimeZoneDataVersion()` | The release of the IANA time zones, such as `2026f` |
 | `getLastLeapSecond()` | The date of the last leap second that it knows, as a `DateCoords` |
 
@@ -3452,6 +3784,7 @@ You are unlikely to need these.
 
 - **Leap seconds and drift:** `cumLeapSecondsUnadj`, `cumLeapSecondsAdj`, `adjustRelTicks`, `unAdjustRelTicks`.
 - **Text:** `parseDatetimeText`, `createUTCDatetimeFromText`, `asISODatetime`.
+- **Rounding and probability:** `isValidRounding`, `startOfUnits`, `nextUnits`, `probabilityLessUncertainTimes`.
 - **Formatting:** `asStringDatetime`, `readableNumberString`, `sprintfComma`, `sprintfDoubleComma`, `sprintfUncertaintyUTCDatetime`, `sprintfUncertaintyTAIRelDatetime`, `sprintfYear`, `sprintfDays`, `rightTrim`, `underscoreToBlank`.
 - **Whole units and comparisons:** `nextUnit`, `endOfUnit`, `createUncertainTime`, `uncertainTimeOfUTCDatetime`, `uncertainTimeOfLocalDatetime`, `compareUncertainTimes`, `diffUncertainTimes`, `halfLengthInSeconds`, `secondsMoved`, `isUTCSumBeforeCreation`
 - **Zone tables:** `outputTimeZonePeriods`, `findRuleIndex`, `findRuleSetIndex`, `lastApplicableYearBeforeUntil`, `setPeriodFieldsNoDSTR`, `setPeriodBeginFieldsWithPrevPeriod`, `setPeriodBeginFieldsWithoutPrevPeriod`, `getUntilYear`, `createAtLocalCalCoords`, `pBegNoPeriodTZArray`, `createBracketingSegments`, `computeTZFields`, `julianUntilCoords`, `gregorianFromCoords`, `getMaxTZNameLength`.
@@ -3471,6 +3804,9 @@ Everything is in the namespace `ultimate_datetime`.
 |---|---|
 | `UTCDatetime({ 2019, 7, 23 }, options)` | Create from the year, month, day, hour, minute, second, nanosecond and attosecond |
 | `UTCDatetime::fromText(text, futureAdjust)` | Create from [text](#dates-in-text) |
+| `UTCDatetime::fromUnix(value, unit, options)` | Create from a [Unix time](#other-counts-of-time). The unit is `Precision::Second`, `Millisecond`, `Microsecond` or `Nanosecond`. |
+| `UTCDatetime::fromJulianDate(date, options)`, `fromJulianDate(day, fraction, options)` | Create from a Julian date, to the nearest millisecond, or nanosecond in two parts |
+| `UTCDatetime::fromGps(week, seconds, options)` | Create from a GPS time |
 | `UTCDatetime::fromDayFraction(year, month, day, fraction, options)` | Create from a fraction of a day |
 | `UTCDatetime::fromSecondFraction(year, month, day, hour, minute, seconds, options)` | Create from seconds with a fraction |
 | `UTCDatetime(cal, options)` | Create from a `CalCoords`, as a time in UTC |
@@ -3513,6 +3849,9 @@ Everything is in the namespace `ultimate_datetime`.
 | `u.toTimePoint()` | A `std::chrono::system_clock::time_point` |
 | `x.toIso()` | ISO 8601 text |
 | `x.nextClockChange()`, `x.previousClockChange()` | When the clocks [next change](#the-next-clock-change), or last changed, as a `std::optional` (`LocalDatetime`) |
+| `x.zoneAbbreviation()` | [What the clocks are called](#abbreviations), such as `EST` (`LocalDatetime`) |
+| `x.toUnix(unit)`, `x.toJulianDate()`, `x.toGps()` | [Other counts of time](#other-counts-of-time). `toGps` gives a `GPSTime` with `week` and `seconds`. |
+| `x.roundTo(unit, count)`, `x.roundDown(unit, count)`, `x.roundUp(unit, count)` | [Round](#rounding) to a unit, such as `Precision::Hour` |
 | `x.adjust()` | Update a saved value |
 
 ### `TAIRelDatetime`
@@ -3522,6 +3861,7 @@ Everything is in the namespace `ultimate_datetime`.
 | `TAIRelDatetime({ days, hours, ... }, precision, uncertainty)` | Create from days, hours, minutes, seconds, nanoseconds and attoseconds |
 | `TAIRelDatetime::days(n)`, `hours(n)`, `minutes(n)`, `seconds(n)`, `nanoseconds(n)` | Create from one whole number |
 | `TAIRelDatetime::fromSeconds(n, ...)`, `fromDays(n, ...)` | Create from seconds or days with a fraction |
+| `TAIRelDatetime::fromText(text)` | Create from [text](#lengths-of-time-in-text) |
 | `TAIRelDatetime::fromDuration(d)` | Create from a `std::chrono::duration` |
 | `r.toDuration()` | Convert to a `std::chrono::duration` |
 | `r.totalSeconds()` | Seconds, as a floating point number |
@@ -3535,6 +3875,7 @@ Everything is in the namespace `ultimate_datetime`.
 |---|---|
 | `RelCalCoords({ years, months, ... }, endOfMonth, precision, uncertainty)` | Create from years, months, days, hours, minutes, seconds, nanoseconds and attoseconds |
 | `RelCalCoords::ofYears(n)`, `ofMonths(n, endOfMonth)`, `ofDays(n)` | Create from one whole number |
+| `RelCalCoords::fromText(text)` | Create from [text](#lengths-of-time-in-text) |
 | `c.years()`, `c.months()`, `c.days()`, `c.hours()`, `c.minutes()`, `c.seconds()`, `c.nanoseconds()`, `c.attoseconds()`, `c.precision()`, `c.uncertainty()`, `c.endOfMonth()` | Read it |
 
 ### `DateCoords` and `CalCoords`
@@ -3593,8 +3934,10 @@ The 20 [comparisons](#8-comparisons) are used like `a.canEqual(b)`:
 | `x.native()` | The C structure, to save or to pass to the C library. To create a value from one, pass it to the constructor. |
 | `ByMidpoint()` | Compares two instants or uncertain numbers by midpoint, to sort |
 | `calendarDifference(a, b)` | `a - b` [on the calendar](#the-time-between-two-dates-on-the-calendar), as a `RelCalCoords`. Either can be a `UTCDatetime` or a `LocalDatetime`. |
+| `commonRange(a, b)`, `commonRange(vector)` | [The earliest and latest times](#do-uncertain-times-agree) that they have in common, as a `std::optional` of a `std::pair` |
+| `a.probabilityBefore(b)` | [The probability](#how-likely-is-one-time-before-another) that `a` is before `b` |
 | `timeZones(olderNames)` | The names of the time zones |
-| `libraryVersion()`, `timeZoneVersion()`, `lastLeapSecond()` | What the C library has, such as `2.2.0`, `2026f` and a `DateCoords` |
+| `libraryVersion()`, `timeZoneVersion()`, `lastLeapSecond()` | What the C library has, such as `2.3.0`, `2026f` and a `DateCoords` |
 | `e.code()` | The [error code](#appendix-g-error-codes) of a `DatetimeError`. The names are in `ErrorCode`. |
 | `SkippedTimeError`, `RepeatedTimeError`, `DateRangeError` | Kinds of `DatetimeError` |
 
@@ -3610,6 +3953,9 @@ Everything is in the namespace `UltimateDatetime`. In place of `...`, name any o
 |---|---|
 | `new UTCDatetime(2019, 7, 23, ...)` | Create from the year, month, day, hour, minute, second, nanosecond and attosecond |
 | `UTCDatetime.Parse(text, futureAdjust)` | Create from [text](#dates-in-text) |
+| `UTCDatetime.FromUnix(value, unit, ...)` | Create from a [Unix time](#other-counts-of-time). The unit is `Precision.Second`, `Millisecond`, `Microsecond` or `Nanosecond`. |
+| `UTCDatetime.FromJulianDate(date, ...)`, `FromJulianDate(day, fraction, ...)` | Create from a Julian date, to the nearest millisecond, or nanosecond in two parts |
+| `UTCDatetime.FromGps(week, seconds, ...)` | Create from a GPS time |
 | `UTCDatetime.FromDayFraction(year, month, day, fraction, ...)` | Create from a fraction of a day |
 | `UTCDatetime.FromSecondFraction(year, month, day, hour, minute, seconds, ...)` | Create from seconds with a fraction |
 | `new UTCDatetime(cal, ...)` | Create from a `CalCoords`, as a time in UTC |
@@ -3653,6 +3999,9 @@ Everything is in the namespace `UltimateDatetime`. In place of `...`, name any o
 | `x.ToDateTimeOffset()` | A `DateTimeOffset` |
 | `x.ToIso()` | ISO 8601 text |
 | `x.NextClockChange()`, `x.PreviousClockChange()` | When the clocks [next change](#the-next-clock-change), or last changed, or `null` (`LocalDatetime`) |
+| `x.ZoneAbbreviation` | [What the clocks are called](#abbreviations), such as `EST` (`LocalDatetime`) |
+| `x.ToUnix(unit)`, `x.ToJulianDate()`, `x.ToGps()` | [Other counts of time](#other-counts-of-time). `ToGps` gives a tuple with `Week` and `Seconds`. |
+| `x.RoundTo(unit, count)`, `x.RoundDown(unit, count)`, `x.RoundUp(unit, count)` | [Round](#rounding) to a unit, such as `Precision.Hour` |
 | `x.Adjust()` | Update a saved value |
 
 ### `TAIRelDatetime`
@@ -3661,6 +4010,7 @@ Everything is in the namespace `UltimateDatetime`. In place of `...`, name any o
 |---|---|
 | `new TAIRelDatetime(days, hours, ..., precision, uncertainty)` | Create from days, hours, minutes, seconds, nanoseconds and attoseconds |
 | `TAIRelDatetime.FromSeconds(n, ...)`, `FromDays(n, ...)` | Create from seconds or days with a fraction |
+| `TAIRelDatetime.Parse(text)` | Create from [text](#lengths-of-time-in-text) |
 | `TAIRelDatetime.FromAttoseconds(n, ...)` | Create from an exact number of attoseconds |
 | `TAIRelDatetime.FromTimeSpan(t, ...)` | Create from a `TimeSpan` |
 | `r.ToTimeSpan()` | Convert to a `TimeSpan` |
@@ -3674,6 +4024,7 @@ Everything is in the namespace `UltimateDatetime`. In place of `...`, name any o
 | Use | What it does |
 |---|---|
 | `new RelCalCoords(years, months, ..., endOfMonth, precision, uncertainty)` | Create from years, months, days, hours, minutes, seconds, nanoseconds and attoseconds |
+| `RelCalCoords.Parse(text)` | Create from [text](#lengths-of-time-in-text) |
 | `c.Years`, `c.Months`, `c.Days`, `c.Hours`, `c.Minutes`, `c.Seconds`, `c.Nanoseconds`, `c.Attoseconds`, `c.Precision`, `c.Uncertainty`, `c.EndOfMonth` | Read it |
 
 ### `DateCoords` and `CalCoords`
@@ -3733,8 +4084,10 @@ The 20 [comparisons](#8-comparisons) are used like `a.CanEqual(b)`:
 | `x.Equals(y)`, `x.GetHashCode()` | The same meaning as `==` |
 | `x.CompareTo(y)` | Compares by midpoint, for `Sort` and `OrderBy` |
 | `a.CalendarDifference(b)` | `a - b` [on the calendar](#the-time-between-two-dates-on-the-calendar), as a `RelCalCoords`. Either can be a `UTCDatetime` or a `LocalDatetime`. |
+| `UTCDatetime.CommonRange(a, b, ...)`, `LocalDatetime.CommonRange(a, b, ...)` | [The earliest and latest times](#do-uncertain-times-agree) that they have in common, as a tuple with `Earliest` and `Latest`, or `null` |
+| `a.ProbabilityBefore(b)` | [The probability](#how-likely-is-one-time-before-another) that `a` is before `b` |
 | `TimeZones.Names(olderNames)` | The names of the time zones |
-| `Library.Version`, `Library.TimeZoneVersion`, `Library.LastLeapSecond` | What the C library has, such as `2.2.0`, `2026f` and a `DateCoords` |
+| `Library.Version`, `Library.TimeZoneVersion`, `Library.LastLeapSecond` | What the C library has, such as `2.3.0`, `2026f` and a `DateCoords` |
 | `e.Code` | The [error code](#appendix-g-error-codes) of a `DatetimeException`, as an `ErrorCode` |
 | `SkippedTimeException`, `RepeatedTimeException`, `DateRangeException` | Kinds of `DatetimeException` |
 
@@ -3776,6 +4129,7 @@ CalCoords(x::LocalDatetime)
 
 TAIRelDatetime([gd=0, d=0, h=0, m=0, s=0, ns=0, as=0, dfrac=0.0, splusfrac=0.0, isneg=false, p=99, u=0])
 RelCalCoords([gy=0, y=0, m=0, d=0, h=0, min=0, s=0, ns=0, as=0, isneg=false, p=99, u=0, eom=LDOM])
+TAIRelDatetime(text), RelCalCoords(text)                                # From text, such as "3d 4h" or "1 year 2 months"
 TAIRelDatetime(x), RelCalCoords(x)                                      # From a period of Dates, such as Hour(36) or Month(1)
 
 UTCOffset([isneg=0, d=0, h=0, m=0, s=0, hnd=0, typ="u-s"])              # hnd is hundredths of a second
@@ -3795,6 +4149,13 @@ TAIRelTicks([gs=0, s=0, ns=0, as=0, isneg=false])
 | `timeZoneName(x)` | The zone of a `LocalDatetime` |
 | `utcOffset(x)` | The difference from UTC of a `LocalDatetime` |
 | `nextClockChange(x)`, `previousClockChange(x)` | When the clocks [next change](#the-next-clock-change), or last changed, or `nothing`, for a `LocalDatetime` |
+| `zoneAbbreviation(x)` | [What the clocks are called](#abbreviations), such as `EST`, for a `LocalDatetime` |
+| `toUnix(x, unit)`, `fromUnix(value, unit)` | To and from [Unix time](#other-counts-of-time). The unit is `:second`, `:millisecond`, `:microsecond` or `:nanosecond`. |
+| `toJulianDate(x)`, `fromJulianDate(date)`, `fromJulianDate(day, fraction)` | To and from a Julian date |
+| `toGps(x)`, `fromGps(week, seconds)` | To and from a GPS time, as `(week, seconds)` |
+| `roundTo(x, unit, count)`, `roundDown(x, unit, count)`, `roundUp(x, unit, count)` | [Round](#rounding) to a unit, such as `:hour` |
+| `commonRange(a, b, ...)` | [The earliest and latest times](#do-uncertain-times-agree) that they have in common, as `(earliest, latest)`, or `nothing` |
+| `probabilityBefore(a, b)` | [The probability](#how-likely-is-one-time-before-another) that `a` is before `b` |
 | `adjust(x)` | Update a saved `UTCDatetime` or `LocalDatetime` |
 | `asGregorian(x)`, `asJulian(x)`, `asCalendar(x, cal)` | Change the calendar of a `DateCoords` or `CalCoords` |
 | `showDatetime(m, d, y; ...)` | Format fields as text, without checking them. The frame `f` is a character: `'u'`, `'s'` or `'w'`. |
@@ -3808,7 +4169,7 @@ TAIRelTicks([gs=0, s=0, ns=0, as=0, isneg=false])
 | `abs(x)` | The absolute value of a `TAIRelDatetime` or `UTCOffset` |
 | `DatetimeError`, `InvalidDatetimeError`, `SkippedTimeError`, `RepeatedTimeError`, `DateRangeError` | The [exceptions](#errors-3) |
 | `LDOM`, `NDONM`, `EOMError` | The end of month conventions |
-| `libraryVersion()`, `timeZoneVersion()`, `lastLeapSecond()` | What the C library has, such as `2.2.0`, `2026f` and a `DateCoords` |
+| `libraryVersion()`, `timeZoneVersion()`, `lastLeapSecond()` | What the C library has, such as `2.3.0`, `2026f` and a `DateCoords` |
 
 These are not exported, so write `UltimateDatetime.` before them:
 
@@ -3844,6 +4205,9 @@ In place of `...`, name any of the arguments in [Dates and times](#dates-and-tim
 |---|---|
 | `UTCDatetime(2019, 7, 23, ...)` | Create from the year, month, day, hour, minute, second, nanosecond and attosecond |
 | `UTCDatetime.from_text(text, future_adjust=...)` | Create from [text](#dates-in-text) |
+| `UTCDatetime.from_unix(value, unit=Precision.SECOND, ...)` | Create from a [Unix time](#other-counts-of-time). The unit can also be `MILLISECOND`, `MICROSECOND` or `NANOSECOND`. |
+| `UTCDatetime.from_julian_date(date, fraction=None, ...)` | Create from a Julian date, to the nearest millisecond, or nanosecond with a fraction to add |
+| `UTCDatetime.from_gps(week, seconds=0, ...)` | Create from a GPS time |
 | `UTCDatetime.from_day_fraction(year, month, day, fraction, ...)` | Create from a fraction of a day |
 | `UTCDatetime.from_second_fraction(year, month, day, hour, minute, seconds, ...)` | Create from seconds with a fraction |
 | `UTCDatetime.from_cal_coords(cal, ...)` | Create from a `CalCoords`, as a time in UTC |
@@ -3887,6 +4251,9 @@ In place of `...`, name any of the arguments in [Dates and times](#dates-and-tim
 | `x.to_datetime()` | A `datetime.datetime` |
 | `x.to_iso()` | ISO 8601 text |
 | `x.next_clock_change()`, `x.previous_clock_change()` | When the clocks [next change](#the-next-clock-change), or last changed, or `None` (`LocalDatetime`) |
+| `x.zone_abbreviation` | [What the clocks are called](#abbreviations), such as `EST` (`LocalDatetime`) |
+| `x.to_unix(unit=Precision.SECOND)`, `x.to_julian_date()`, `x.to_gps()` | [Other counts of time](#other-counts-of-time). `to_gps` gives the week and the seconds. |
+| `x.round_to(unit, count=1)`, `x.round_down(unit, count=1)`, `x.round_up(unit, count=1)` | [Round](#rounding) to a unit, such as `Precision.HOUR` |
 | `x.adjust()` | Update a saved value |
 
 ### `TAIRelDatetime`
@@ -3895,6 +4262,7 @@ In place of `...`, name any of the arguments in [Dates and times](#dates-and-tim
 |---|---|
 | `TAIRelDatetime(days, hours, ..., precision=..., uncertainty=...)` | Create from days, hours, minutes, seconds, nanoseconds and attoseconds |
 | `TAIRelDatetime.from_seconds(n, ...)`, `from_days(n, ...)` | Create from seconds or days with a fraction |
+| `TAIRelDatetime.from_text(text)` | Create from [text](#lengths-of-time-in-text) |
 | `TAIRelDatetime.from_timedelta(d, ...)` | Create from a `datetime.timedelta` |
 | `r.to_timedelta()` | Convert to a `datetime.timedelta` |
 | `r.total_seconds()` | Seconds, as a floating point number |
@@ -3907,6 +4275,7 @@ In place of `...`, name any of the arguments in [Dates and times](#dates-and-tim
 | Use | What it does |
 |---|---|
 | `RelCalCoords(years, months, ..., precision=..., uncertainty=..., end_of_month=...)` | Create from years, months, days, hours, minutes, seconds, nanoseconds and attoseconds |
+| `RelCalCoords.from_text(text)` | Create from [text](#lengths-of-time-in-text) |
 | `c.years`, `c.months`, `c.days`, `c.hours`, `c.minutes`, `c.seconds`, `c.nanoseconds`, `c.attoseconds`, `c.precision`, `c.uncertainty`, `c.end_of_month` | Read it |
 
 ### `DateCoords` and `CalCoords`
@@ -3965,9 +4334,11 @@ The 20 [comparisons](#8-comparisons) are used like `a.can_equal(b)`:
 |---|---|
 | `str(x)`, `u.format(calendar)` | Text. A `UTCDatetime` can be shown on any calendar. |
 | `x.to_bytes()`, `LocalDatetime.from_bytes(data)` | Save and load. `pickle` works too. |
-| `library_version`, `time_zone_version`, `last_leap_second` | What the C library has, such as `2.2.0`, `2026f` and a `DateCoords` |
+| `library_version`, `time_zone_version`, `last_leap_second` | What the C library has, such as `2.3.0`, `2026f` and a `DateCoords` |
 | `x.sort_key` | Sorts by midpoint: `sorted(times, key=lambda t: t.sort_key)` |
 | `a.calendar_difference(b)` | `a - b` [on the calendar](#the-time-between-two-dates-on-the-calendar), as a `RelCalCoords`. Either can be a `UTCDatetime` or a `LocalDatetime`. |
+| `common_range(a, b, ...)` | [The earliest and latest times](#do-uncertain-times-agree) that they have in common, or `None` |
+| `a.probability_before(b)` | [The probability](#how-likely-is-one-time-before-another) that `a` is before `b` |
 | `time_zones(older_names=False)` | The names of the time zones |
 | `error.code` | The [error code](#appendix-g-error-codes) of a `DatetimeError`, as an `ErrorCode` |
 | `SkippedTimeError`, `RepeatedTimeError`, `DateRangeError` | Kinds of `DatetimeError` |
@@ -4011,6 +4382,9 @@ Every function works on vectors. In place of `...`, name any of the arguments in
 |---|---|
 | `utc_datetime(2019, 7, 23, ...)` | Create from the year, month, day, hour, minute, second, nanosecond and attosecond |
 | `utc_from_text(text, future_adjust)` | Create from [text](#dates-in-text) |
+| `utc_from_unix(value, unit, ...)` | Create from a [Unix time](#other-counts-of-time). The unit is `"second"`, `"millisecond"` or `"microsecond"`. |
+| `utc_from_julian_date(date, fraction, ...)` | Create from a Julian date, to the nearest millisecond, or nanosecond with a fraction to add |
+| `utc_from_gps(week, seconds, ...)` | Create from a GPS time |
 | `utc_from_day_fraction(year, month, day, fraction, ...)` | Create from a fraction of a day |
 | `utc_from_second_fraction(year, month, day, hour, minute, second, ...)` | Create from seconds with a fraction |
 | `as_utc(cal, precision, uncertainty)` | Create from a `cal_coords`, as a time in UTC |
@@ -4053,6 +4427,9 @@ Every function works on vectors. In place of `...`, name any of the arguments in
 | `as.POSIXct(x)` | A `POSIXct` |
 | `to_iso(x)` | ISO 8601 text |
 | `next_clock_change(x)`, `previous_clock_change(x)` | When the clocks [next change](#the-next-clock-change), or last changed, or `NA` (`local_datetime`) |
+| `zone_abbreviation(x)` | [What the clocks are called](#abbreviations), such as `EST` (`local_datetime`) |
+| `to_unix(x, unit)`, `to_julian_date(x)`, `to_gps(x)` | [Other counts of time](#other-counts-of-time). `to_gps` gives a data frame with `week` and `seconds`. |
+| `round_to(x, unit, count)`, `round_down(x, unit, count)`, `round_up(x, unit, count)` | [Round](#rounding) to a unit, such as `"hour"` |
 | `adjust(x)` | Update a saved value |
 
 ### `tai_rel_datetime`
@@ -4061,6 +4438,7 @@ Every function works on vectors. In place of `...`, name any of the arguments in
 |---|---|
 | `tai_rel_datetime(days, hours, ..., precision, uncertainty)` | Create from days, hours, minutes, seconds, nanoseconds and attoseconds |
 | `rel_from_seconds(n, ...)`, `rel_from_days(n, ...)` | Create from seconds or days with a fraction |
+| `rel_from_text(text)` | Create from [text](#lengths-of-time-in-text) |
 | `as_difftime(r)` | Convert to a `difftime` |
 | `r$total_seconds` | Seconds, as a floating point number |
 | `r$is_negative`, `r$gigaseconds`, `r$seconds`, `r$nanoseconds`, `r$attoseconds` | The exact length |
@@ -4072,6 +4450,7 @@ Every function works on vectors. In place of `...`, name any of the arguments in
 | Use | What it does |
 |---|---|
 | `rel_cal_coords(years, months, ..., precision, uncertainty, end_of_month)` | Create from years, months, days, hours, minutes, seconds, nanoseconds and attoseconds |
+| `rel_cal_from_text(text)` | Create from [text](#lengths-of-time-in-text) |
 | `c$years`, `c$months`, `c$days`, `c$hours`, `c$minutes`, `c$seconds`, `c$nanoseconds`, `c$attoseconds`, `c$precision`, `c$uncertainty`, `c$end_of_month` | Read it |
 
 ### `date_coords` and `cal_coords`
@@ -4131,10 +4510,12 @@ The 20 [comparisons](#8-comparisons) are used like `can_equal(a, b)`:
 |---|---|
 | `format(x)`, `format(u, calendar = "julian")` | Text. A `utc_datetime` can be shown on any calendar. |
 | `sort(x)`, `order(x)`, `min(x)`, `max(x)`, `range(x)` | Use the midpoints |
+| `common_range(...)` | [The earliest and latest times](#do-uncertain-times-agree) that all of the values have in common, or `NA` |
+| `probability_before(x, y)` | [The probability](#how-likely-is-one-time-before-another) that `x` is before `y` |
 | `unique(x)`, `duplicated(x)`, `match(x, y)`, `x %in% y` | The same meaning as `==` |
 | `x[i]`, `x[i] <- y`, `c(x, y)`, `rep(x, n)`, `rev(x)`, `is.na(x)`, `head(x)`, `length(x)`, `data.frame(x)` | As for any vector |
 | `time_zones(older_names = FALSE)` | The names of the time zones |
-| `library_version()`, `time_zone_version()`, `last_leap_second()` | What the C library has, such as `2.2.0`, `2026f` and a `date_coords` |
+| `library_version()`, `time_zone_version()`, `last_leap_second()` | What the C library has, such as `2.3.0`, `2026f` and a `date_coords` |
 | `e$code` | The [error code](#appendix-g-error-codes) of a `datetime_error` |
 
 ---
@@ -4171,6 +4552,7 @@ For `relInit` and `rccInit`:
 |---|---|---|
 | `0x01` | `RelTimeGtMax` | Longer than the whole range of dates, or a difference between invalid values |
 | `0x02` | `DaysGtMax` | 10⁹ or more days |
+| `0x03` | `UnreadableLength` | [Text](#lengths-of-time-in-text) that is not a length of time. In the other languages, this has the same name as for a date. |
 | `0x04`, `0x08`, `0x10` | `HoursGtMax`, `MinutesGtMax`, `SecondsGtMax` | Over 23, 59 or 59 |
 | `0x20` | `NanosGtMax` | 10⁹ or more nanoseconds |
 | `0x40` | `AttosGtMax` | 10⁹ or more attoseconds |
@@ -4210,6 +4592,7 @@ The options of a `local_datetime` are `keep instant`, a calendar (`Julian`, `Swe
 | `tai::utc_datetime`, `stamp::tai_datetime`, `tai::timestamptz` | Between instants. *stamp* is a `timestamptz`. |
 | `interval::tai_duration`, `number::tai_duration`, `length::numeric`, `length::float8` | Lengths and numbers of seconds. An interval with months or years is an error. |
 | `number::uncertain_double`, `x::float8` | Add or remove an uncertainty |
+| `from_unix(seconds)`, `from_julian_date(date)`, `from_gps(week, seconds)` | A `tai_datetime` from [another count of time](#other-counts-of-time) |
 
 ### Read
 
@@ -4217,17 +4600,21 @@ The options of a `local_datetime` are `keep instant`, a calendar (`Julian`, `Swe
 |---|---|
 | `tai_part(unit, t)` | The `year`, `month`, `day`, `hour`, `minute` or `second`, as a `numeric`. Also for a `tai_datetime`. The year is negative BC. |
 | `time_zone(t)` | The name of the zone of a `local_datetime` |
+| `zone_abbreviation(t)` | [What the clocks are called](#abbreviations), such as `EST`, for a `local_datetime` |
+| `to_unix(t)`, `to_julian_date(t)`, `gps_week(t)`, `gps_seconds(t)` | [Other counts of time](#other-counts-of-time), also for a `tai_datetime` |
 | `uncertainty(t)`, `uncertainty_seconds(t)` | The uncertainty as text, such as `5 minutes`, and as a number |
 | `uncertainty(x)` | The uncertainty of an `uncertain_double` |
 | `earliest(t)`, `latest(t)` | The limits, as a `tai_datetime` |
 | `tai_range(t)` | Both limits, as a `tai_range` that includes them |
 | `tai_range(start, end)` | A period from two instants, which does not include the end |
+| `probability_before(a, b)` | [The probability](#how-likely-is-one-time-before-another) that `a` is before `b`, which must be the same type |
 
 ### Group by time
 
 | Use | What it gives |
 |---|---|
 | `tai_trunc(unit, t)` | The start of the `year`, `month`, `week`, `day`, `hour`, `minute` or `second`. For a `tai_datetime`, in UTC, or a `local_datetime`, in its zone. |
+| `round_to(unit, t, count)`, `round_down(unit, t, count)`, `round_up(unit, t, count)` | [Round](#rounding) to a unit, or to several, such as 15 minutes. Also for a `tai_datetime`. There is no `week`. |
 | `tai_bucket(width, t, origin)` | The start of the interval of this length that has the `tai_datetime` in it, counting from the origin, or from 2000 if you leave it out |
 | `tai_seconds(t)` | The whole number of TAI seconds since the Big Bang, for TimescaleDB. Also for a `tai_datetime`. |
 | `min`, `max` | For every type except `tai_range` |

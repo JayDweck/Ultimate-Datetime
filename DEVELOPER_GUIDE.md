@@ -4,7 +4,7 @@ This guide explains how Ultimate Datetime works inside, for people who will chan
 
 To get the project, and everything to build and test it with, use the [setup for developers](MANUAL.md#set-it-up-from-the-source).
 
-It describes version 2.2.0. It names functions and files, not line numbers, so that it stays correct for longer. The Python examples and the names are checked by a script: see [Keep this guide correct](#keep-this-guide-correct).
+It describes version 2.3.0. It names functions and files, not line numbers, so that it stays correct for longer. The Python examples and the names are checked by a script: see [Keep this guide correct](#keep-this-guide-correct).
 
 | Document | What it is for |
 |---|---|
@@ -648,6 +648,29 @@ With local times, the first is put on the clock and the calendar of the second.
 
 Some values can't be restored from their text. A day that was converted to another zone is written without its time, and a month on the Julian calendar without the country's change of calendar.
 
+**Lengths of time** have their own reader, `readLength`, for `readTAIRelDatetime` and `readRelCalCoords`. It adds the hours, minutes and seconds together as it goes, and the two functions divide the total again. Without an uncertainty, a length is exact, unlike a date. The error code is `UnreadableLength`.
+
+### Rounding
+
+`roundUTCDatetime` finds the start of the unit with `startOfUnits`, and the next one with `nextUnits`, and compares the time with both. Everything is done on the fields of the calendar, and not on ticks, so leap seconds and skipped dates need no special case.
+
+`roundLocalDatetime` also allows for the clocks:
+
+- **A start can happen twice.** Both are considered, and the nearest ones before and after the time are used. A day, month or year begins at the first midnight.
+- **A start can be skipped.** The unit then begins at the clock change. The exact instant comes from `previousClockChange`, because before about 1930 it could be a fraction of a second before the first whole one.
+- **The clocks can go back before the next start.** At 03:00 in Warsaw they go back to 02:00, so the half hour after 02:30 begins at 02:00, and not at 03:00. If the offset is different at the next start, the clock change is considered too.
+- **Seconds are rounded in UTC**, if the offset is a whole number of minutes. A leap second is at 18:59:60 in New York, and the local functions only expect one at midnight.
+
+### Uncertain times together
+
+`probabilityLessUncertainTimes` uses the ranges that the comparisons use. For each time in the first range, the part of the second range that is after it is 1 at first, then goes down in a straight line to 0. The result is the average of that, so it needs no approximation. The project's owner chose an even spread, and not a bell curve, so that the result is 1 exactly when "must be less" is true.
+
+`commonRangeUTCDatetimes` takes the latest start and the earliest end. It returns two exact times, because their middle and half of their distance often cannot be written as a precision and an uncertainty.
+
+### Other counts of time
+
+A Unix time is calculated from the fields, which is why a leap second has the same number as the second after it. A GPS time is calculated from the ticks, which have no leap seconds. A Julian date is in two parts in C, as one floating point number is only good to about 0.00004 seconds.
+
 
 ## 11. Time zones
 
@@ -836,7 +859,12 @@ The rules are the same in every year of a period. So two years on each side are 
 
 The offset is compared with the one **a second** before, not an attosecond. UTC jumped forward by up to 0.1 second on some dates until 1972, and an instant inside a jump counts as after it. Palmer Station, in Antarctica, began at such a moment, on 1 January 1965.
 
-### Changes of calendar
+### Abbreviations
+
+`getTimeZoneAbbreviation` uses `abbrevChars` of the time zone version. That can be a name, such as `BST`, two names for standard time and daylight saving, or a form such as `E%sT`, for which the rule in effect has the letters. The periods do not say which rule that is, so `ruleInEffect` finds the last one that took effect. It can be from many years before.
+
+A zone can change its offset at the same moment as daylight saving ends, which is then at a different time under the new offset. So the rule must also save the amount of time that the period does.
+
 
 A country changes its calendar at midnight **local** time. So near that moment, the UTC date can be one that the local calendar skipped. The Julian calendar skips nothing. When a translation lands on a skipped date, the code does it again on the Julian calendar, and then converts the result. Look for `isSkippedCalCoords` and `skippedOrValidToJulian`.
 
@@ -928,6 +956,8 @@ The first matters in the southern hemisphere, where summer time covers New Year.
 "US", 1942, 1942, 1, 1, 0, 7, 0, 0, 0, 0, 2, 0, 0, "S",
 "US", 1943, 1944, 1, 1, 0, 7, 0, 0, 0, 0, 2, 1, 0, "W",
 ```
+
+The line also has the letters of the last change, such as `S`, which only the abbreviations use.
 
 ### Its output
 
@@ -1095,7 +1125,7 @@ Unused bytes must be zero, because PostgreSQL sometimes compares values byte by 
 | Every language together | `python demos/test_demos.py c cpp csharp python r julia` |
 | Examples in the manual | `python codebase-analysis-docs/assets/check_manual.py` |
 | This guide | `python codebase-analysis-docs/assets/check_developer_guide.py` |
-| Reading text, and clock changes | `check_read_text.c` and `check_clock_changes.c`, which `run_checks.sh` runs. Their arguments make them longer. |
+| Reading text, clock changes, rounding, and counts of time | `check_read_text.c`, `check_clock_changes.c` and `check_counts_rounding.c`, which `run_checks.sh` runs. Their arguments make them longer. |
 | Comparison with other software | `sh codebase-analysis-docs/independent/run.sh` |
 
 **The C test program** reads tests from `Ultimate Datetime/datetimetest.input`. Its output must match `datetimetest.output`, and the periods must match `timezoneperiods.output`. If you add a test or update the time zones, check the differences, then replace those files.
@@ -1202,7 +1232,7 @@ After a release, never change what `ultimate_datetime--1.0.sql` creates. Databas
 2. Change `default_version` in the `.control` file.
 3. Add the script to `DATA` in the `Makefile`, and check that `build.bat`, `install.bat` and the download include it.
 
-Users then run `ALTER EXTENSION ultimate_datetime UPDATE`. This has not been needed yet, so test it from a database with the old version.
+Users then run `ALTER EXTENSION ultimate_datetime UPDATE`. The end of `sql/uncertain.sql` tests that, from a database with version 1.0. `CREATE EXTENSION` runs the first script and then each change, so there is no complete script for the newest version.
 
 ### Make a release
 
