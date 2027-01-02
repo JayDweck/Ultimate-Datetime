@@ -30,6 +30,7 @@ getTickBits getMaxTZNameLength adjustCalCoords addRelTicksAcrossJump
 nextUnit endOfUnit createUncertainTime uncertainTimeOfUTCDatetime uncertainTimeOfLocalDatetime compareUncertainTimes diffUncertainTimes
 halfLengthInSeconds
 parseDatetimeText createUTCDatetimeFromText asISODatetime
+isValidRounding startOfUnits nextUnits probabilityLessUncertainTimes commonRangeUTCDatetimes commonRangeLocalDatetimes
 deriveUTCDatetimeNearJump numLeapDays numDaysToSkip lastJulianDate firstGregorianDate""".split())
 
 # These stop the program, on purpose, if the time zones or frames are different
@@ -49,7 +50,7 @@ USUAL = [
     (r"hundredths", "between(0, 99)"), (r"gigaSeconds", "chance(50) ? 436320211 : between(0, 999999999)"), (r"anosec|nanoSec|ttosec", "chance(40) ? 0 : between(0, 999999999)"),
     (r"^precision$", "somePrecision()"), (r"^uncertainty$", "someUncertainty()"), (r"calendar", "someCalendar()"), (r"futureAdjust", "between(0, 2)"),
     (r"frame", "someFrame()"), (r"bOrA", "someSide()"), (r"isNegative|isRelDatetime", "between(0, 1)"), (r"endOfMonth", "between(0, 2)"), (r"timeZoneIndex", "between(0, 500)"),
-    (r"nameIndex", "between(0, 12)"), (r"offsetIndex", "between(0, 12)"), (r"^init$", "(uint64_t)1 << between(0, 7)"), (r"^mult$", "chance(50) ? between(-5, 5) : between(-2147483647, 2147483647)"),
+    (r"nameIndex", "between(0, 12)"), (r"offsetIndex", "between(0, 12)"), (r"^week$", "chance(70) ? between(-1000, 5000) : someCount()"), (r"^count$", "chance(50) ? 1 : between(0, 30)"), (r"^mode$", "between(0, 2)"), (r"^init$", "(uint64_t)1 << between(0, 7)"), (r"^mult$", "chance(50) ? between(-5, 5) : between(-2147483647, 2147483647)"),
 ]
 DOUBLES = [(r"dayFrac", "fraction()"), (r"secondPlusFrac", "fraction() * 61"), (r"daysPlusFrac|secondsPlusFrac", "someNumber()"), (r"iprecision", "chance(30) ? 0 : pow(10, between(-12, 12))"),
            (r"iuncertainty", "chance(30) ? 0 : (double)between(1, 99)"), (r"secondsUncertainty", "fabs(someNumber())"), (r"ivalue", "chance(20) ? 0 : (chance(50) ? 1 : -1) * fraction() * pow(10, (double)between(-20, 20))"), (r"", "someNumber()")]
@@ -136,6 +137,17 @@ static char * someZone(void)
 	if (chance(4)) return someText(other[between(0, 7)]);
 	if (chance(40)) return someText(usual[between(0, 14)]);
 	return someText(getTimeZoneName((uint32_t)between(0, 360), chance(80) ? 0 : (uint32_t)between(0, 3)));
+}
+static int64_t someCount(void) { return between(0, 1) ? between(-6000000000000LL, 6000000000000LL) : (int64_t)random64(); }
+static char * someLengthText(void)
+{
+	/* A length that the library could write, sometimes with other characters */
+	static const char * parts[] = { "3d", "4h", "5m", "6.5s", "1 year", "2 months", "2 weeks", "90 min", "1.5 hours", "250 ms", "10:30", "P3DT4H30M", "-", "+/- 5 minutes", "+/- exact", "TAI", "NDONM", "1,234,567 days",
+		"99999999999999 days", "99999999999999 hours", "0.000000000000000001 s", "99999999999999.999999999999999999 weeks", "P", "PT", "\xC2\xB1 3 kilodays" };
+	char * text = (char *)calloc(1, 400); int n = (int)between(0, 6);
+	while (n-- > 0) { strcat(text, parts[between(0, sizeof(parts) / sizeof(parts[0]) - 1)]); if (chance(90)) strcat(text, " "); }
+	if (chance(15) && text[0]) text[between(0, (int64_t)strlen(text) - 1)] = (char)between(32, 126);
+	return text;
 }
 static char * someDateText(void)
 {
@@ -265,6 +277,32 @@ static void checkTwoUTC(UTCDatetime a, UTCDatetime b)
 		else if (!isEqualMidpointUTCDatetimes(sum, a) && a.year != 1961 && a.year != 1968) wrong("b + (a - b) is not a");
 	}
 }
+static void checkTogether(UTCDatetime a, UTCDatetime b)
+{
+	/* The new answers must agree with the comparisons */
+	UTCDatetime both[2], first, last;
+	double less = probabilityLessUTCDatetimes(a, b), greater = probabilityLessUTCDatetimes(b, a);
+	both[0] = a; both[1] = b;
+	if (!(less >= 0 && less <= 1)) wrong("a probability is not from 0 to 1");
+	if ((mustBeLessUTCDatetimes(a, b) && less != 1) || (mustBeGreaterUTCDatetimes(a, b) && less != 0)) wrong("a probability and a comparison disagree");
+	if (fabs(less + greater - 1) > 1e-6 && !isEqualTicks(rangeOfUTCDatetime(a).minimum, rangeOfUTCDatetime(a).maximum)) wrong("the two probabilities are not 1 together");
+	if (commonRangeUTCDatetimes(both, 2, &first, &last) != canEqualUTCDatetimes(a, b) && !(a.gigayear == 0 && a.year >= 1961 && a.year <= 1968)) wrong("a common range and a comparison disagree");
+}
+static void checkCounts(UTCDatetime a, LocalDatetime t)
+{
+	UnixTime x = unixTimeOfUTCDatetime(a); GPSTime g = gpsTimeOfUTCDatetime(a); UTCDatetime u;
+	static const int8_t units[] = { -3, 0, 1, 2, 3, 4, 5 };
+	int8_t unit = units[between(0, 6)]; LocalDatetime down, up;
+	u = createUTCDatetimeFromGPSTime(g.week, g.second, g.nanosecond, g.attosecond, 99, 0, 1);
+	if (u.taiInit != 0 || (!sameTicks(u.tai, a.tai) && !(a.gigayear == 0 && a.year >= 1961 && a.year <= 1968))) wrong("a GPS time is another time");
+	u = createUTCDatetimeFromUnixTime(x.seconds, x.nanosecond, x.attosecond, 99, 0, 1);
+	if (u.taiInit != 0 || (a.second != 60 && !sameTicks(u.tai, a.tai) && !(a.gigayear == 0 && a.year >= 1961 && a.year <= 1972))) wrong("a Unix time is another time");
+	down = roundLocalDatetime(t, unit, 1, RoundDown); up = roundLocalDatetime(t, unit, 1, RoundUp);
+	if (down.ldtInit == 0 && isGreaterTicks(down.tai, t.tai)) wrong("a time was rounded down to a later one");
+	if (up.ldtInit == 0 && isLessTicks(up.tai, t.tai)) wrong("a time was rounded up to an earlier one");
+	if (down.ldtInit != 0 && t.gigayear != -13) wrong("a time cannot be rounded down");
+	if (up.ldtInit != 0 && !(t.gigayear == 99 && t.year == 999999999) && t.gigayear != -13) { char text[200]; wrong("a time cannot be rounded up"); if (problems < 60) printf("  %s, unit %d, error %x\n", asStringLocalDatetime(t, text), unit, up.ldtInit); }
+}
 static void checkLocal(LocalDatetime t)
 {
 	UTCDatetime u = createUTCDatetimeFromLocalDatetime(t);
@@ -380,14 +418,17 @@ def make_call(result, function, arguments):
             elif name == "offsetType":
                 before.append("char * %s = someOffsetType(); PRINT(\"\\\"%%s\\\" \", %s);" % (variable, variable))
             elif name == "text":
-                before.append("char * %s = someDateText(); PRINT(\"\\\"%%s\\\" \", %s);" % (variable, variable))
+                text = "someLengthText" if function in ("readTAIRelDatetime", "readRelCalCoords") else "someDateText"
+                before.append("char * %s = %s(); PRINT(\"\\\"%%s\\\" \", %s);" % (variable, text, variable))
             elif name == "buffer":
                 before.append("char * %s = newBuffer(1600);" % variable)
+            elif name == "abbreviation":
+                before.append("char * %s = newBuffer(20);" % variable)
             elif name.startswith("string") or name == "tickElemString":
                 before.append("char * %s = newBuffer(130);" % variable)  # The size that the manual gives
             else:
                 return None
-            after.append("free(%s);" % variable if "newBuffer" not in before[-1] else "endBuffer(%s, %d);" % (variable, 1600 if name == "buffer" else 130))
+            after.append("free(%s);" % variable if "newBuffer" not in before[-1] else "endBuffer(%s, %d);" % (variable, {"buffer": 1600, "abbreviation": 20}.get(name, 130)))
         elif kind == "double":
             value = next(value for pattern, value in DOUBLES if re.search(pattern, name))
             other = "0" if function == "createUncertainDouble" else "someNumber()"
@@ -410,7 +451,7 @@ def make_call(result, function, arguments):
         code = "checkText(%s, %d);" % (call, 1600 if function.startswith("report") else 130)
     elif result == "double":
         code = "volatile double r = %s; (void)r;" % call
-    elif result in ("TickRange", "PrecisionUncertainty"):
+    elif result in ("TickRange", "PrecisionUncertainty", "UnixTime", "JulianDate", "GPSTime"):
         code = "volatile %s r = %s; (void)r;" % (result, call)
     else:
         code = "volatile int64_t r = (int64_t)%s; (void)r;" % call
@@ -500,7 +541,8 @@ int main(int count, char ** arguments)
 				fprintf(stderr, "%llu: checks a=%s (precision %d) b=%s (precision %d) local=%s (calendar %u) date=%s (%d %d-%d-%d on calendar %u) length=%s number=%.17g %.17g %.17g\n", (unsigned long long)calls, s[0], a.precision, s[1], b.precision, s[2], t.calendar, s[3], d.gigayear, (int)d.year, d.month, d.dayOfMonth, d.calendar, s[4], n.value, n.precision, n.uncertainty);
 			}
 			if (a.taiInit == 0) checkUTC(a);
-			if (a.taiInit == 0 && b.taiInit == 0) checkTwoUTC(a, b);
+			if (a.taiInit == 0 && b.taiInit == 0) { checkTwoUTC(a, b); checkTogether(a, b); }
+			if (a.taiInit == 0 && t.ldtInit == 0) checkCounts(a, t);
 			if (t.ldtInit == 0) checkLocal(t);
 			if (d.dateInit == 0) checkDate(d);
 			if (r.relInit == 0) checkRel(r);
