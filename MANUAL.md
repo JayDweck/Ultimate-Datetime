@@ -1132,7 +1132,13 @@ The C# library, `csharp/UltimateDatetime`, works with .NET 5 or later, .NET Core
 
 ### Install it
 
-Build the C libraries first, as in [Getting started](#build-the-c-library). Then add a reference to the project:
+In the folder of your program:
+
+```sh
+dotnet add package UltimateDatetime
+```
+
+The package has the C libraries for Windows, Linux and macOS. To use your own copy of the project instead, build the C libraries first, as in [Getting started](#build-the-c-library). Then add a reference to the project:
 
 ```sh
 dotnet add reference path/to/Ultimate-Datetime/csharp/UltimateDatetime/UltimateDatetime.csproj
