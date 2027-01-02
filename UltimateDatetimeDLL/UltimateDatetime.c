@@ -12582,6 +12582,9 @@ double probabilityLessUncertainTimes(UncertainTime t1, UncertainTime t2)
 	double length1, length2, c, low, high, result;
 	TAITicks tai2;
 	if (t1.init != 0 || t2.init != 0) return NAN;
+	// These use ticks, which are exact.  In seconds, two ranges that touch could appear to overlap by a tiny amount.
+	if (compareUncertainTimes(t1, t2, MustBeGreater)) return 0.;
+	if (compareUncertainTimes(t2, t1, MustBeGreater)) return 1.;
 	// Adjust for the times when UTC was set back, as compareUncertainTimes does
 	tai2 = comparableTicks(t1, t2);
 	c = doubleSeconds(diffTicks(t2.range.minimum, t1.range.minimum));

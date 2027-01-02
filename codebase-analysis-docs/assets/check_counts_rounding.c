@@ -112,6 +112,12 @@ static void fixed(void)
 	expectPair("2019-07-23", "2019-07-24", 1., "none"); expectPair("2019-07-23", "2019-07-23", .5, "2019-07-23T00:00:00Z 2019-07-23T23:59:59.999999999999999999Z");
 	expectPair("2019-07-23", "2019-07-23 12:00 +/- exact", .5, "2019-07-23T12:00:00Z 2019-07-23T12:00:00Z"); expectPair("2019-07-23 10:00 +/- exact", "2019-07-23 10:00 +/- exact", 0., "=2019-07-23T10:00:00Z 2019-07-23T10:00:00Z");
 	expectPair("2019-07-23 +/- 1 day", "2019-07-23 00:00:00.000000000000000000 +/- 1 attosecond", .5, "2019-07-22T23:59:59.999999999999999999Z 2019-07-23T00:00:00.000000000000000001Z");
+	/* Ranges that touch, where floating point numbers are not exact */
+	expectPair("1963-04-30", "1963-05-01 00:00:00.000000000", 1., "none"); expectPair("1963-04-30", "1963-05-01 00:00:00.000000000000000000 +/- exact", 1., "none");
+	{
+		UTCDatetime day = readUTCDatetime("1963-04-30", 1), next = readUTCDatetime("1963-05-01 00:00:00.000000000", 1);
+		if (probabilityLessUTCDatetimes(next, day) != 0. || probabilityLessUTCDatetimes(day, next) != 1.) fail("a probability is not exact", "1963-04-30", "1963-05-01");
+	}
 	{
 		UTCDatetime bad = readUTCDatetime("bad", 1), good = readUTCDatetime("2019", 1), a, b, u[2];
 		u[0] = good; u[1] = bad;
@@ -206,10 +212,23 @@ static void random2(void)
 		if (x.second == 0 && (o[0] == 1 ? x.minute % o[1] == 0 : x.minute == 0 && x.hour % o[1] == 0)) { fail("a start is missing", s, asISOLocalDatetime(x, s2)); break; }
 	}
 }
+static void random4(void)
+{
+	/* Whole units that touch: the probability must be exactly 0 or 1 */
+	static const int8_t units[] = { -18, -15, -9, -3, 0, 1, 2, 3, 4, 5 };
+	int8_t p = units[rnd(10)], q = units[rnd(10)];
+	UTCDatetime start = createUTCDatetime(0, (int32_t)(1500 + rnd(700)), (uint8_t)(1 + rnd(12)), (uint8_t)(1 + rnd(28)), 0, 0, 0, 0, 0, 99, 0, 0, 1), a, b;
+	start = roundUTCDatetime(start, p > q ? (p > 3 ? p : 3) : (q > 3 ? q : 3), 1, RoundDown);
+	if (start.taiInit != 0) return;
+	a = deriveUTCDatetime(subtractRelTicksFromTicks(start.tai, createRelTicks(0, 0, 0, 1, 0)), p, 0, 1); b = deriveUTCDatetime(start.tai, q, 0, 1);
+	if (a.taiInit != 0 || b.taiInit != 0 || !mustBeLessUTCDatetimes(a, b)) return;
+	asStringUTCDatetime(a, s, 0); asStringUTCDatetime(b, s2, 0);
+	if (probabilityLessUTCDatetimes(a, b) != 1. || probabilityLessUTCDatetimes(b, a) != 0.) fail("touching units", s, s2);
+}
 static void random3(void)
 {
 	/* The probability against a sum, and the common range against the comparisons */
-	int i, n = 400, isExact;
+	int i, n = 400;
 	UTCDatetime u[3], first, last; UncertainTime t[2];
 	double p, sum = 0., length, x, c, length2;
 	int64_t base = 1000000000 + (int64_t)rnd(500000000);
@@ -243,7 +262,7 @@ int main(int argc, char ** argv)
 	createTimeZonePeriods();
 #endif
 	fixed();
-	for (i = 0; i < values; i++) { random1(); random3(); if (i % 4 == 0) random2(); }
+	for (i = 0; i < values; i++) { random1(); random3(); random4(); if (i % 4 == 0) random2(); }
 	printf("%d random values: failed %d\n", values, failed);
 	return failed != 0;
 }
