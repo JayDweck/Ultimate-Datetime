@@ -1132,7 +1132,13 @@ The C# library, `csharp/UltimateDatetime`, works with .NET 5 or later, .NET Core
 
 ### Install it
 
-Build the C libraries first, as in [Getting started](#build-the-c-library). Then add a reference to the project:
+In the folder of your program:
+
+```sh
+dotnet add package UltimateDatetime
+```
+
+The package has the C libraries for Windows, Linux and macOS. To use your own copy of the project instead, build the C libraries first, as in [Getting started](#build-the-c-library). Then add a reference to the project:
 
 ```sh
 dotnet add reference path/to/Ultimate-Datetime/csharp/UltimateDatetime/UltimateDatetime.csproj
@@ -2009,7 +2015,11 @@ The R package, `r/`, needs R 4.2 or later. Everything in it works on whole vecto
 
 ### Install it
 
-The package compiles the C library itself, so you don't need to build that first. R needs its usual tools for compiling packages: [Rtools](https://cran.r-project.org/bin/windows/Rtools/) on Windows, Xcode's command line tools on macOS, or `r-base-dev` on Debian and Ubuntu. Then, in R, with the project folder as the working directory:
+```r
+install.packages("ultimatedatetime", repos = c("https://jaydweck.r-universe.dev", "https://cloud.r-project.org"))
+```
+
+On Windows and macOS, that is ready to use. Elsewhere, R compiles it, which takes less than a minute. To install it from the project folder instead, you don't need to build the C library first, as the package compiles that itself. R needs its usual tools for compiling packages: [Rtools](https://cran.r-project.org/bin/windows/Rtools/) on Windows, Xcode's command line tools on macOS, or `r-base-dev` on Debian and Ubuntu. Then, in R, with the project folder as the working directory:
 
 ```r
 install.packages("./r", repos = NULL, type = "source")

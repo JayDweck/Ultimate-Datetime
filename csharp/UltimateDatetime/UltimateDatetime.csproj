@@ -15,6 +15,23 @@
     <Description>Dates and times from the Big Bang to the year 100 billion, with uncertainty, leap seconds, time zones and historical calendars</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/JayDweck/Ultimate-Datetime</RepositoryUrl>
+    <Authors>Jay Dweck</Authors>
+    <PackageProjectUrl>https://github.com/JayDweck/Ultimate-Datetime</PackageProjectUrl>
+    <PackageReleaseNotes>https://github.com/JayDweck/Ultimate-Datetime/releases</PackageReleaseNotes>
+    <PackageTags>datetime timezone leap-seconds uncertainty precision TAI UTC calendar julian attosecond</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IsPackable Condition="'$(PackageRuntimes)' == ''">false</IsPackable>
+  </PropertyGroup>
+
+  <!-- packaging/make_nuget.py makes the NuGet package, with the C libraries of every system from this folder -->
+  <ItemGroup Condition="'$(PackageRuntimes)' != ''">
+    <None Include="$(PackageRuntimes)/**/*" Pack="true" PackagePath="runtimes" Visible="false" />
+    <None Include="../../packaging/nuget/README.md" Pack="true" PackagePath="" Visible="false" />
+    <None Include="../../packaging/nuget/UltimateDatetime.targets" Pack="true" PackagePath="build/net461;buildTransitive/net461" Visible="false" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(PackageRuntimes)' != ''">
+    <DebugType>embedded</DebugType>
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
   <!-- Copy the C libraries, which must be built first, next to every program that uses this project -->
@@ -26,7 +43,7 @@
     <None Include="$(NativeFolder)*UltimateDatetimeDLL.dll;$(NativeFolder)*LocalDatetimeDLL.dll;$(NativeFolder)lib*DatetimeDLL.so;$(NativeFolder)lib*DatetimeDLL.dylib"
           Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" Pack="false" />
   </ItemGroup>
-  <Target Name="CheckNativeLibraries" BeforeTargets="Build">
+  <Target Name="CheckNativeLibraries" BeforeTargets="Build" Condition="'$(PackageRuntimes)' == ''">
     <ItemGroup>
       <NativeLibrary Include="$(NativeFolder)*LocalDatetimeDLL.*" />
     </ItemGroup>

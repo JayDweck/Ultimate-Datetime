@@ -18,6 +18,9 @@ To make a new version:
 
 5. When the **Downloads** workflow finishes, there is a draft on the [releases page](https://github.com/JayDweck/Ultimate-Datetime/releases). Only people who can change the project see it. Check it, then select **Publish release**.
 6. To put the Python packages of that release on [PyPI](https://pypi.org/project/ultimate-datetime/), open **Actions**, **PyPI**, **Run workflow**, and type the tag. A version on PyPI cannot be replaced.
+7. To put the C# package on [NuGet](https://www.nuget.org/packages/UltimateDatetime), do the same with **NuGet**. It makes one package from the libraries of all systems in the release, and runs the C# tests with it on each of them first.
+
+R needs nothing: [R-universe](https://jaydweck.r-universe.dev) builds the package from `master` by itself, after each change. The repository `jaydweck.r-universe.dev` tells it where that is.
 
 | File | What it does |
 |---|---|
@@ -25,6 +28,8 @@ To make a new version:
 | `test_libraries.py` | Extracts the libraries somewhere else, and builds programs with them |
 | `get_postgres.py` | Gets the official Windows files of PostgreSQL 16, 17 and 18, to build the extension with. Update the versions there. |
 | `test_postgres.py` | Installs the extension from the download in each of those, and runs its tests |
+| `make_nuget.py` and `test_nuget.py` | Make the NuGet package from the libraries of a release, and run the C# tests with it. `nuget` has its page and its build file. |
+| `make_julia.py` | Makes the contents of [UltimateDatetime.jl](https://github.com/JayDweck/UltimateDatetime.jl), from which Julia's registry takes the package, with the C libraries of a release for Julia to download. `julia` has the files that are only there. |
 | `make_manual.py` | Makes a PDF of `MANUAL.md` to print, with page numbers in the contents. For A4 paper, run it with `a4`. |
 | `windows/Install-Ultimate-Datetime.bat` and `.ps1` | The installer for Windows, which is part of the release. It downloads the other files of the release. |
 | `windows/Set-Up-Ultimate-Datetime-Developer.bat` | Runs the same installer with `-Developer`, which copies the project, builds it and tests it |

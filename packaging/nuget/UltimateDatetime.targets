@@ -1,0 +1,6 @@
+<Project>
+  <!-- .NET finds the C libraries in the package by itself.  .NET Framework does not, so copy them next to the program. -->
+  <ItemGroup Condition="'$(OS)' == 'Windows_NT' and '$(RuntimeIdentifier)' != 'win-x64'">
+    <None Include="$(MSBuildThisFileDirectory)..\..\runtimes\win-x64\native\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+</Project>

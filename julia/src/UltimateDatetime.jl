@@ -3,7 +3,7 @@ Dates and times from the Big Bang to the year 100 billion, to a resolution of on
 seconds, time zones and historical calendars.  Chapter 14 of MANUAL.md describes it.
 """
 module UltimateDatetime
-using Libdl
+using Artifacts, Libdl
 import Dates
 import Dates: adjust, now # Dates has these names too, so add methods to them
 # The following is necessary to overload the operators for the new datatypes

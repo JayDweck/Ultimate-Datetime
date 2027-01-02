@@ -1,0 +1,110 @@
+# Make the NuGet package from the C libraries of a published release, and run the C# tests with it on every system.
+#
+#   When the package changes:  only test it, with the latest release
+#   By hand, with a tag:       then also put it on NuGet, where a version can never be replaced
+#
+# NuGet accepts the package because a trusted publishing policy there names this workflow, so there is no password.
+name: NuGet
+
+on:
+  push:
+    branches: ['**']
+    paths: ['packaging/nuget/**', 'packaging/*_nuget.py', 'csharp/UltimateDatetime/UltimateDatetime.csproj', '.github/workflows/nuget.yml']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The tag of the release to publish, such as v2.1.0'
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  package:
+    name: Package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Download the libraries, and check them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ -n "$TAG" ]; then
+            # The C# code must be that of the release, and have its version
+            [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false ]
+            git diff --exit-code "$TAG" -- 'csharp/UltimateDatetime/*.cs'
+            grep -F "<Version>${TAG#v}</Version>" csharp/UltimateDatetime/UltimateDatetime.csproj
+          else
+            TAG=$(gh release view --json tagName --jq .tagName)
+          fi
+          gh release download "$TAG" --dir libraries --pattern '*-libraries-*' --pattern SHA256SUMS.txt
+          cd libraries
+          grep -e '-libraries-' SHA256SUMS.txt > ../libraries.txt
+          rm SHA256SUMS.txt
+          sha256sum --strict -c ../libraries.txt
+      - run: python3 packaging/make_nuget.py libraries
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nuget
+          path: build/nuget/*.nupkg
+          if-no-files-found: error
+
+  test:
+    name: Test, ${{ matrix.os }}
+    needs: package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04, ubuntu-24.04-arm, macos-26, macos-26-intel]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          name: nuget
+          path: package
+      - shell: bash
+        run: python packaging/test_nuget.py package/*.nupkg
+
+  publish:
+    name: Publish
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: nuget
+    permissions:
+      id-token: write # This proves to NuGet which workflow it is
+    steps:
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v8
+        with:
+          name: nuget
+          path: package
+      - uses: NuGet/login@v1
+        id: login
+        with:
+          user: JayDweck # The name of the account on nuget.org
+      - env:
+          KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push package/*.nupkg --api-key "$KEY" --source https://api.nuget.org/v3/index.json
