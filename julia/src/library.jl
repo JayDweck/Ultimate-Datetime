@@ -6,10 +6,21 @@ function buildTime(folder)
   paths = [libraryPath(folder, "UltimateDatetimeDLL"), libraryPath(folder, "LocalDatetimeDLL")]
   return all(isfile, paths) ? maximum(mtime, paths) : 0.0
 end
+# The libraries that Julia downloaded with the registered package, or nothing.  The package in the project has no Artifacts.toml.
+function downloadedFolder()
+  list = joinpath(@__DIR__, "..", "Artifacts.toml")
+  isfile(list) || return nothing
+  include_dependency(list)
+  hash = artifact_hash("libraries", list)
+  hash === nothing && error("There is no C library for this computer.  Ultimate Datetime needs 64-bit Windows, Linux with glibc, or macOS.")
+  return artifact_path(hash)
+end
 # Set ULTIMATE_DATETIME_LIBRARY to use the libraries in another folder.  Otherwise, they are in the project that has this package.
 #   On Windows, use the Release build, which is several times faster, unless the Debug build is newer.
 function libraryFolder()
   chosen = get(ENV, "ULTIMATE_DATETIME_LIBRARY", "")
+  downloaded = isempty(chosen) ? downloadedFolder() : nothing
+  downloaded === nothing || return downloaded
   project = joinpath(@__DIR__, "..", "..")
   folders = !isempty(chosen) ? [chosen] : Sys.iswindows() ? [joinpath(project, "x64", "Release"), joinpath(project, "x64", "Debug")] : [joinpath(project, "build")]
   newest = argmax(buildTime, folders)
