@@ -1,6 +1,7 @@
 // The same tests as csharp/Tests/Program.cs.  Run them with: node test/test.js
 import {
   UTCDatetime, LocalDatetime, TAIRelDatetime, RelCalCoords, DateCoords, CalCoords, UTCOffset, UncertainDouble, timeZones,
+  libraryVersion, timeZoneVersion, lastLeapSecond,
   DatetimeError, SkippedTimeError, RepeatedTimeError, DateRangeError,
 } from '../src/index.js';
 
@@ -147,6 +148,25 @@ check(LocalDatetime.now('Asia/Tokyo').zone === 'Asia/Tokyo' && typeof LocalDatet
   }
   check(bad === 0);
 }
+
+// Text, clock changes and versions
+const day = utc(2019, 3, 4, 0, 0, 0, { precision: 'day' });
+for (const form of ['20190304', '2019-03-04', '4 March 2019', '03/04/2019', '04.03.2019', day.toString(), day.toIso()]) same(UTCDatetime.fromText(form), day);
+check(UTCDatetime.fromText('03.04.2019').month === 4);
+text(UTCDatetime.fromText('2019-07-23T10:00-04:00 ± 5 minutes'), '23-Jul-2019 14:00 ± 5 minutes UTC');
+const repeat = local(NY, 2018, 11, 4, 1, 30, { occurrence: 'second', ...MINUTES(-30) });
+same(LocalDatetime.fromText(repeat.toString()), repeat);
+check(repeat.toIso() === '2018-11-04T01:30-05:00' && LocalDatetime.fromText(repeat.toIso(), NY).toUtc().hour === 6);
+for (const bad of ['', '03/04/19', '20190304\0', 'é', '2019-03-04 10:00 10:00', `20190304${' '.repeat(300)}x`]) throws(DatetimeError, () => UTCDatetime.fromText(bad), 3);
+throws(DatetimeError, () => LocalDatetime.fromText('20190304'), 0x1000);
+throws(DatetimeError, () => UTCDatetime.fromText('2019-02-30'), 0x10);
+throws(TypeError, () => UTCDatetime.fromText(20190304));
+throws(RepeatedTimeError, () => LocalDatetime.fromText('2018-11-04 01:30', NY));
+throws(SkippedTimeError, () => LocalDatetime.fromText('2019-03-10 02:30', NY));
+const summer = local(NY, 2026, 7, 4);
+check(summer.nextClockChange().toIso() === '2026-11-01T01:00:00-05:00' && summer.previousClockChange().toIso() === '2026-03-08T03:00:00-04:00');
+check(local('Asia/Tokyo', 2026).nextClockChange() === null && local('Asia/Tokyo', 1800).previousClockChange() === null);
+check(/^\d+\.\d+\.\d+$/.test(libraryVersion) && /^\d{4}[a-z]$/.test(timeZoneVersion) && lastLeapSecond.compareTo(new DateCoords({ year: 2016, month: 12, day: 31 })) >= 0);
 
 // Calendars
 const d = new DateCoords({ year: 1776, month: 7, day: 4 });

@@ -94,6 +94,20 @@ static SEXP newLocal(SEXP args, SEXP zone)
 		value = createLocalDatetime(DATE, TIME, s8(NUMBER(8)), s8(NUMBER(9)), cal(NUMBER(10)), z, u8(NUMBER(12)), u8(NUMBER(13)), u8(NUMBER(11)));
 		code = value.ldtInit; })
 }
+/* Read text, which is a character vector in UTF-8.  args has future_adjust. */
+static SEXP readUtc(SEXP args, SEXP text)
+{
+	RESULTS(COUNT, UTCDatetime, const char * s = zoneAt(text, i); if (!(isNA = s == NULL || anyNA(args, i))) {
+		value = readUTCDatetime(s, u8(NUMBER(0)));
+		code = value.taiInit; })
+}
+static SEXP readLocal(SEXP args, SEXP text, SEXP zone)
+{
+	RESULTS(COUNT, LocalDatetime, const char * s = zoneAt(text, i); const char * z = zoneAt(zone, i);
+		if (!(isNA = s == NULL || z == NULL || anyNA(args, i))) {
+			value = readLocalDatetime(s, z, u8(NUMBER(0)));
+			code = value.ldtInit; })
+}
 static SEXP newDate(SEXP args)
 {
 	RESULTS(COUNT, DateCoords, if (!(isNA = anyNA(args, i))) { value = createDateCoords(DATE, cal(NUMBER(3))); code = value.dateInit; })
@@ -188,6 +202,9 @@ static SEXP newUncertain(SEXP args)
 	{ RESULTS(XLENGTH(x), To, From a; if (get(x, i, &a, sizeof(a))) { value = expression; code = field; } else isNA = 1; ) }
 UNARY(utcAdjust, UTCDatetime, UTCDatetime, adjustUTCDatetime(a), value.taiInit)
 UNARY(localAdjust, LocalDatetime, LocalDatetime, adjustLocalDatetime(a), value.ldtInit)
+/* NA if the clocks do not change */
+UNARY(localNextChange, LocalDatetime, LocalDatetime, nextClockChange(a), value.ldtInit; isNA = code == TimeGtMax)
+UNARY(localPreviousChange, LocalDatetime, LocalDatetime, previousClockChange(a), value.ldtInit; isNA = code == NegativeTime)
 UNARY(localUtcOffset, LocalDatetime, TAIRelDatetime, utcOffsetOfLocalDatetime(a), value.relInit)
 UNARY(localToUtc, LocalDatetime, UTCDatetime, createUTCDatetimeFromLocalDatetime(a), value.taiInit)
 UNARY(localToLcc, LocalDatetime, LocalCalCoordsDT, createLocalCalCoordsDTFromLocalDatetime(a), value.lccInit)
@@ -319,6 +336,8 @@ ORDER(utcOrder, UTCDatetime, isLessMidpointUTCDatetimes, isEqualMidpointUTCDatet
 	}
 FORMAT(utcText, UTCDatetime, asStringUTCDatetime(a, s, (uint32_t)OPTION(0)))
 FORMAT(localText, LocalDatetime, asStringLocalDatetime(a, s))
+FORMAT(utcISO, UTCDatetime, asISOUTCDatetime(a, s))
+FORMAT(localISO, LocalDatetime, asISOLocalDatetime(a, s))
 FORMAT(lccText, LocalCalCoordsDT, asStringLocalCalCoordsDT(a, s))
 FORMAT(calText, CalCoords, asStringCalCoords(a, s))
 FORMAT(dateText, DateCoords, asStringDateCoords(a, s))
@@ -398,10 +417,25 @@ static SEXP zones(SEXP older)
 	return result;
 }
 
+static SEXP versions(void)
+{
+	SEXP result = PROTECT(allocVector(STRSXP, 2));
+	SET_STRING_ELT(result, 0, mkChar(getLibraryVersion()));
+	SET_STRING_ELT(result, 1, mkChar(getTimeZoneDataVersion()));
+	UNPROTECT(1);
+	return result;
+}
+static SEXP leapSecond(void)
+{
+	RESULTS(1, DateCoords, value = getLastLeapSecond(); code = value.dateInit; )
+}
+
 #define ENTRY(name, count) { #name, (DL_FUNC)&name, count }
 static const R_CallMethodDef entries[] = {
 	ENTRY(newUtc, 1), ENTRY(newUtcFraction, 1), ENTRY(newLocal, 2), ENTRY(newDate, 1), ENTRY(newDateFromDay, 1), ENTRY(newDateFromRule, 1),
 	ENTRY(newCal, 1), ENTRY(newRel, 1), ENTRY(newRelFraction, 1), ENTRY(newRelCal, 1), ENTRY(newOffset, 2), ENTRY(newUncertain, 1),
+	ENTRY(readUtc, 2), ENTRY(readLocal, 3), ENTRY(utcISO, 2), ENTRY(localISO, 2), ENTRY(localNextChange, 2), ENTRY(localPreviousChange, 2),
+	ENTRY(versions, 0), ENTRY(leapSecond, 0),
 	ENTRY(utcAdjust, 2), ENTRY(localAdjust, 2), ENTRY(localToUtc, 2), ENTRY(localUtcOffset, 2), ENTRY(localToLcc, 2), ENTRY(lccToUtc, 2), ENTRY(lccToLocal, 2),
 	ENTRY(lccToCal, 2), ENTRY(utcToCal, 2), ENTRY(calToUtc, 2), ENTRY(calToDate, 2), ENTRY(calToCalendar, 2), ENTRY(dateToCalendar, 2),
 	ENTRY(relNegate, 2), ENTRY(relCalNegate, 2), ENTRY(offsetNegate, 2), ENTRY(uncertainNegate, 2),

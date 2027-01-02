@@ -717,6 +717,32 @@ end
     @test_throws ArgumentError start:TAIRelDatetime():start
     @test_throws BoundsError hours[5]
 end
+@testset "Text, clock changes and versions" begin
+    day = UTCDatetime(y=2019,m=3,d=4,p=:day)
+    for form in ("20190304", "2019-03-04", "4 March 2019", "03/04/2019", "04.03.2019", string(day), isoString(day))
+        @test UTCDatetime(form) === day
+    end
+    @test UTCDatetime("03.04.2019").month == 4
+    @test string(UTCDatetime("2019-07-23T10:00-04:00 ± 5 minutes")) == "23-Jul-2019 14:00 ± 5 minutes UTC"
+    t = LocalDatetime(11,4,2018,"America/New_York",h=1,min=30,ba=2,p=:minute,u=-30)
+    @test LocalDatetime(string(t)) === t
+    @test isoString(t) == "2018-11-04T01:30-05:00" && UTCDatetime(LocalDatetime(isoString(t), "America/New_York")).hour == 6
+    for bad in ("", "03/04/19", "20190304\0", "é", "2019-03-04 10:00 10:00")
+        @test try UTCDatetime(bad); false catch e; e isa InvalidDatetimeError && e.code == 0x0003 end
+    end
+    @test_throws InvalidDatetimeError LocalDatetime("20190304")
+    @test_throws InvalidDatetimeError UTCDatetime("2019-02-30")
+    @test_throws RepeatedTimeError LocalDatetime("2018-11-04 01:30", "America/New_York")
+    @test_throws SkippedTimeError LocalDatetime("2019-03-10 02:30", "America/New_York")
+    @test UTCDatetime(SubString("x20190304", 2)) === day
+    summer = LocalDatetime(7,4,2026,"America/New_York")
+    @test isoString(nextClockChange(summer)) == "2026-11-01T01:00:00-05:00"
+    @test isoString(previousClockChange(summer)) == "2026-03-08T03:00:00-04:00"
+    @test nextClockChange(LocalDatetime(7,4,2026,"Asia/Tokyo")) === nothing
+    @test previousClockChange(LocalDatetime(1,1,1800,"Asia/Tokyo")) === nothing
+    @test occursin(r"^\d+\.\d+\.\d+$", libraryVersion()) && occursin(r"^\d{4}[a-z]$", timeZoneVersion())
+    @test lastLeapSecond() >= DateCoords(12,31,2016)
+end
 @testset "Arrays" begin
     times = [UTCDatetime(y=2019,m=7,d=d) for d in 1:3]
     @test times .+ TAIRelDatetime(h=1) == [UTCDatetime(y=2019,m=7,d=d,h=1) for d in 1:3]

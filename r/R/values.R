@@ -12,14 +12,20 @@ raise <- function(class, message, code = 0L, call = NULL) {
                  list(message = message, call = call, code = code)))
 }
 
-# Return the values from a C function, or raise an error for the first one that is not valid
-checked <- function(result, class) {
+# Return the values from a C function, or raise an error for the first one that is not valid.  text is what it read.
+checked <- function(result, class, text = NULL) {
   codes <- result[[2L]]
   bad <- which(codes != 0L)
   if (length(bad) == 0L) return(value(result[[1L]], class))
   code <- codes[bad[1L]]
   kind <- switch(class, tai_rel_datetime = , rel_cal_coords = 1L, utc_offset = 2L, 0L)
   if (code == -2L) message <- "Invalid end of month convention"
+  else if (!is.null(text) && code == 0x0003L)
+    message <- paste0(dQuote(text[bad[1L]], FALSE), " is not a date and time that can be read.  Use a form such as 20190304, ",
+                      "2019-03-04 10:00 or 4-Mar-2019 10:00 +/- 5 minutes.")
+  else if (!is.null(text) && code == 0x8000L)
+    message <- paste0("The clocks went back, so the local time in ", dQuote(text[bad[1L]], FALSE), " happened twice.  Add (-) for the first ",
+                      "or (+) for the second, or the offset from UTC, such as -04:00.")
   else if (kind == 0L && code == 0x4000L) message <- "The clocks went forward and skipped this local time"
   else if (kind == 0L && code == 0x8000L)
     message <- "The clocks went back, so this local time happened twice.  Use occurrence = 1 for the first or occurrence = 2 for the second."
@@ -320,6 +326,39 @@ as_difftime <- function(x) {
   needs(x, "tai_rel_datetime")
   as.difftime(x$total_seconds, units = "secs")
 }
+
+# Text in UTF-8.  A column of only NA is logical.
+as_text <- function(x) {
+  if (is.factor(x) || (is.logical(x) && all(is.na(x)))) x <- as.character(x)
+  if (!is.character(x)) stop("'text' must be a character vector", call. = FALSE)
+  enc2utf8(x)
+}
+utc_from_text <- function(text, future_adjust = "time") {
+  args <- recycled(list(as_text(text), numbers(future_adjust = as_adjust(future_adjust))[[1L]]))
+  checked(.Call(C_readUtc, args[2L], args[[1L]]), "utc_datetime", args[[1L]])
+}
+# zone is for text that has no time zone
+local_from_text <- function(text, zone = "", future_adjust = "time") {
+  args <- recycled(list(as_text(text), if (identical(zone, "")) zone else as_zone(zone), numbers(future_adjust = as_adjust(future_adjust))[[1L]]))
+  checked(.Call(C_readLocal, args[3L], args[[1L]], args[[2L]]), "local_datetime", args[[1L]])
+}
+to_iso <- function(x) {
+  needs(x, instants)
+  .Call(if (inherits(x, "utc_datetime")) C_utcISO else C_localISO, x, 0L)
+}
+next_clock_change <- function(x) {
+  needs(x, "local_datetime")
+  unary(C_localNextChange, x, "local_datetime")
+}
+previous_clock_change <- function(x) {
+  needs(x, "local_datetime")
+  unary(C_localPreviousChange, x, "local_datetime")
+}
+
+# What the C library has.  Saved times may need adjust() after any of these changes.
+library_version <- function() .Call(C_versions)[1L]
+time_zone_version <- function() .Call(C_versions)[2L]
+last_leap_second <- function() checked(.Call(C_leapSecond), "date_coords")
 
 adjust <- function(x) {
   needs(x, instants)
