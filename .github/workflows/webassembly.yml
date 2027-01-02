@@ -1,9 +1,11 @@
-# A trial: does the C library give the same answers as WebAssembly, for JavaScript?
+# Compile the C library as WebAssembly, run the C tests with it, then test the JavaScript package and the demonstration's web page.
 name: WebAssembly
 
 on:
   push:
-    branches: [javascript-trial]
+    branches: ['**']
+    paths: ['UltimateDatetimeDLL/**', 'LocalDatetimeDLL/**', 'Ultimate Datetime/**', 'TZ Localtime/**', 'javascript/**', 'demos/**', 'python/ultimate_datetime/**',
+      'csharp/UltimateDatetime/Native.cs', 'MANUAL.md', '.github/workflows/webassembly.yml']
   workflow_dispatch:
 
 permissions:
