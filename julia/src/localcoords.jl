@@ -83,12 +83,13 @@ Other values indicate specification errors as per ccInit
 end
 # LocalCalCoordsDT constructors
 #   From month, day, year
-function LocalCalCoordsDT(m::Number, d::Number, y::Number, tz::String, f::Number; cal=0, gy=0, h=0,
-    min=0, s=0, ns=0, as=0, ba=0, fa=2)
+function LocalCalCoordsDT(m::Number, d::Number, y::Number, tz::AbstractString, f::Number; cal=0, calendar=cal, gy=0,
+    h=0, hour=h, min=0, minute=min, s=0, second=s, ns=0, nanosecond=ns, as=0, attosecond=as,
+    ba=0, occurrence=ba, fa=2, futureAdjust=fa)
     y = (ccall((:createLocalCalCoordsDT,LocPath), LocalCalCoordsDT,
             (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8,
-            UInt32, UInt32, UInt32, Ptr{UInt8}, UInt8, UInt8, UInt8),gy, y, m, d, h, min, s,
-            ns, as, cal, tz, f, ba, fa))
+            UInt32, UInt32, UInt32, Ptr{UInt8}, UInt8, UInt8, UInt8), gigayear(gy, y), yearPart(gy, y), byte(m), byte(d), byte(hour), byte(minute), byte(second),
+            nanosecond, attosecond, named(calendar, CALENDARS), tz, f, occurrence, futureAdjust))
     return checked(y)
 end
 # Pretty print LocalCalCoordsDT
@@ -167,7 +168,7 @@ function translateToUniversal(z::LocalCalCoordsDT)
     return checked(y)
 end
 # Translate a LocalCalCoordsDT from universal frame of reference
-function translateFromUniversal(z::LocalCalCoordsDT, tz::String, f::Number)
+function translateFromUniversal(z::LocalCalCoordsDT, tz::AbstractString, f::Number)
 #    tzIndex = Ref{Cuint}(0)
 #    perIndex = Ref{Cuchar}(0)
     ctz = Cstring

@@ -45,37 +45,26 @@ Other values indicate specification errors as per ccInit
 =#
 end
 # UTCDatetime constructors
-function UTCDatetime(; gy = 0, y = 0, m = 1, d = 1, h = 0, min = 0, s = 0, ns = 0, as = 0,
-                        dfrac = 0.0, splusfrac = 0.0, p = 99, u = 0, c = 0, f = 1)
+function UTCDatetime(; gy=0, y=0, year=y, m=1, month=m, d=1, day=d, h=0, hour=h, min=0, minute=min, s=0, second=s, ns=0, nanosecond=ns, as=0, attosecond=as,
+                        dfrac=0.0, splusfrac=0.0, p=99, precision=p, u=0, uncertainty=u, c=0, calendar=c, f=1, futureAdjust=f)
+    gyear, year, month, day, hour = gigayear(gy, year), yearPart(gy, year), byte(month), byte(day), byte(hour)
+    precision, uncertainty, calendar = signedByte(named(precision, PRECISIONS)), signedByte(uncertainty), named(calendar, CALENDARS)
 # Call appropriate constructor based on arguments specified
-    # Check for valid h, m, s, ns, as specification
-    if (s != 0 || ns != 0 || as != 0)
-        if (dfrac != 0.0 || splusfrac != 0.0)
-            throw(ArgumentError(OVERSPECIFIED))
-        else
-            utc = (ccall((:createUTCDatetime,UDTPath), UTCDatetime,
-                    (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt32, UInt8),
-                    gy, y, m, d, h, min, s, ns, as, p, u, c, f))
-        end
-    # Check for valid day fraction specification
-    elseif  (dfrac != 0)
-        if (splusfrac != 0.0 || h != 0 || min != 0)
-            throw(ArgumentError(OVERSPECIFIED))
-        else
-            utc = (ccall((:createUTCDatetimeFromDayFrac,UDTPath), UTCDatetime,
-                    (Int8, Int32, UInt8, UInt8, Float64, Int8, Int8, UInt32, UInt8),
-                    gy, y, m, d, dfrac, p, u, c, f))
-        end
-    # Check for valid second plus fraction specification
-    elseif (splusfrac != 0.0)
+    hasParts = second != 0 || nanosecond != 0 || attosecond != 0
+    if (dfrac != 0.0) + (splusfrac != 0.0) + hasParts > 1 || (dfrac != 0.0 && (hour != 0 || minute != 0))
+        throw(ArgumentError(OVERSPECIFIED))
+    elseif dfrac != 0.0
+        utc = (ccall((:createUTCDatetimeFromDayFrac,UDTPath), UTCDatetime,
+                (Int8, Int32, UInt8, UInt8, Float64, Int8, Int8, UInt32, UInt8),
+                gyear, year, month, day, dfrac, precision, uncertainty, calendar, futureAdjust))
+    elseif splusfrac != 0.0
         utc = (ccall((:createUTCDatetimeFromSecondFrac,UDTPath), UTCDatetime,
                 (Int8, Int32, UInt8, UInt8, UInt8, UInt8, Float64, Int8, Int8, UInt32, UInt8),
-                 gy, y, m, d, h, min, splusfrac, p, u, c, f))
+                gyear, year, month, day, hour, byte(minute), splusfrac, precision, uncertainty, calendar, futureAdjust))
     else
-        # All calls will give equivalent results
         utc = (ccall((:createUTCDatetime,UDTPath), UTCDatetime,
                 (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32, UInt32, Int8, Int8, UInt32, UInt8),
-                gy, y, m, d, h, min, s, ns, as, p, u, c, f))
+                gyear, year, month, day, hour, byte(minute), byte(second), nanosecond, attosecond, precision, uncertainty, calendar, futureAdjust))
     end
     return checked(utc)
 end

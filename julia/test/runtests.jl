@@ -1,6 +1,7 @@
 # Unit tests
 using UltimateDatetime
 using Test
+using Dates: Dates, now
 @testset "UltimateDatetime" begin
 relTAI1 = TAIRelTicks(s=3,as=4)
 tAI1 = TAITicks(s=5,as=10)
@@ -667,5 +668,80 @@ end
     # The compiler knows the type of each result, which makes calculations faster
     @test Base.return_types(UTCDatetime, (TAITicks,)) == [UTCDatetime]
     @test Base.return_types(+, (LocalDatetime, TAIRelDatetime)) == [LocalDatetime]
+end
+@testset "Long names" begin
+    short = LocalDatetime(7,23,2019,"America/New_York",h=10,min=5,p=1,u=3)
+    @test LocalDatetime(7,23,2019,"America/New_York",hour=10,minute=5,precision=:minute,uncertainty=3) === short
+    @test UTCDatetime(year=-4_540_000_000,precision=12,uncertainty=5) === UTCDatetime(gy=-4,y=-540_000_000,p=12,u=5)
+    @test TAIRelDatetime(hours=36,seconds=-1) === TAIRelDatetime(d=1,h=11,m=59,s=59)
+    @test TAIRelDatetime(hours=-36) === TAIRelDatetime(d=1,h=12,isneg=true)
+    @test RelCalCoords(months=14,endOfMonth=NDONM) === RelCalCoords(y=1,m=2,eom=NDONM)
+    @test RelCalCoords(months=-1) === RelCalCoords(m=1,isneg=true)
+    @test_throws ArgumentError RelCalCoords(months=1,days=-1)
+    @test_throws ArgumentError UTCDatetime(year=2019,precision=:fortnight)
+    @test_throws InvalidDatetimeError UTCDatetime(year=2019,month=300)
+    @test string(DateCoords(9,2,1752,calendar=:britain)) == "02-Sep-1752 Julian"
+    @test asCalendar(DateCoords(9,2,1752,calendar=:britain),:gregorian) == DateCoords(9,13,1752)
+end
+@testset "Order and equality" begin
+    at(min, p=1, u=5) = UTCDatetime(y=2019,m=7,d=23,h=10,min=min,p=p,u=u)
+    times = [at(18), at(10), at(14, 99, 0), at(10, 1, 9)]
+    @test !(times[1] < times[2]) && !(times[2] < times[1]) # They overlap, and these mean "must be"
+    @test all(sort(times) .=== [times[4], times[2], times[3], times[1]])
+    @test sort(times)[end] === at(18) && maximum(times) === at(18)
+    @test isequal(at(18), at(18)) && !(at(18) == at(18))
+    @test length(unique([at(18), at(18), at(10)])) == 2
+    @test Dict(at(18) => "b")[at(18)] == "b"
+    zones = [LocalDatetime(7,23,2019,"Europe/London",h=15), LocalDatetime(7,23,2019,"America/New_York",h=10)]
+    @test length(Set(zones)) == 1
+    @test length(Set([DateCoords(9,2,1752,cal=1), DateCoords(9,13,1752)])) == 1
+    @test sort([TAIRelDatetime(h=2), TAIRelDatetime(h=-1)])[1] === TAIRelDatetime(h=-1)
+    @test sum([TAIRelDatetime(h=20), TAIRelDatetime(h=20)]) === TAIRelDatetime(d=1,h=16)
+    @test abs(TAIRelDatetime(h=-1)) === TAIRelDatetime(h=1)
+    @test totalSeconds(TAIRelDatetime(h=1,ns=5*10^8)) == 3600.5
+    @test uncertaintySeconds(at(10)) == 300
+end
+@testset "Ranges" begin
+    start = LocalDatetime(1,31,2019,"America/New_York",h=12)
+    months = start:RelCalCoords(months=1):LocalDatetime(12,31,2019,"America/New_York",h=12)
+    @test length(months) == 12
+    @test Dates.day.(months) == [31,28,31,30,31,30,31,31,30,31,30,31]
+    hours = UTCDatetime(y=2016,m=12,d=31,h=22):TAIRelDatetime(h=1):UTCDatetime(y=2017,m=1,d=1,h=1)
+    @test length(hours) == 4 # The leap second makes the last one 00:59:59, and the next is after the end
+    @test string(hours[end]) == "01-Jan-2017 00:59:59.000000000 000000000 UTC"
+    @test length(hours[1]:TAIRelDatetime(h=-1):hours[end]) == 0
+    @test length(hours[end]:TAIRelDatetime(h=-1):hours[1]) == 4
+    last = UTCDatetime(gy=99,y=999999999,m=12,d=30)
+    @test length(last:TAIRelDatetime(d=1):last + TAIRelDatetime(d=1)) == 2
+    @test_throws ArgumentError start:start
+    @test_throws ArgumentError start:TAIRelDatetime():start
+    @test_throws BoundsError hours[5]
+end
+@testset "Arrays" begin
+    times = [UTCDatetime(y=2019,m=7,d=d) for d in 1:3]
+    @test times .+ TAIRelDatetime(h=1) == [UTCDatetime(y=2019,m=7,d=d,h=1) for d in 1:3]
+    @test translate.(LocalDatetime.(times, "UTC"), tz="Asia/Tokyo")[1] == times[1] |> x -> LocalDatetime(x, "Asia/Tokyo")
+    @test (times .- times[1]) == [TAIRelDatetime(d=d) for d in 0:2]
+    @test (times .< times[3]) == [true, true, false]
+end
+@testset "Dates" begin
+    t = UTCDatetime(y=2019,m=7,d=23,h=10,min=5,s=3,ns=123456789)
+    @test Dates.DateTime(t) == Dates.DateTime(2019,7,23,10,5,3,123)
+    @test UTCDatetime(Dates.DateTime(2019,7,23,10,5,3,123)) == UTCDatetime(y=2019,m=7,d=23,h=10,min=5,s=3,ns=123000000)
+    @test string(UTCDatetime(Dates.Date(2019,7,23))) == "23-Jul-2019 UTC" # The whole day
+    @test LocalDatetime(Dates.DateTime(2019,7,23,10), "America/New_York") == LocalDatetime(7,23,2019,"America/New_York",h=10)
+    @test Dates.Date(DateCoords(9,2,1752,calendar=:britain)) == Dates.Date(1752,9,13)
+    @test DateCoords(Dates.Date(2019,7,23)) == DateCoords(7,23,2019)
+    @test_throws ArgumentError UTCDatetime(Dates.DateTime(1500))
+    @test_throws ArgumentError Dates.DateTime(UTCDatetime(y=2016,m=12,d=31,h=23,min=59,s=60))
+    @test TAIRelDatetime(Dates.Hour(36)) === TAIRelDatetime(d=1,h=12)
+    @test TAIRelDatetime(Dates.Week(2)) === TAIRelDatetime(d=14)
+    @test RelCalCoords(Dates.Month(14)) === RelCalCoords(y=1,m=2)
+    @test (Dates.year(t), Dates.month(t), Dates.day(t), Dates.hour(t), Dates.minute(t), Dates.second(t)) == (2019,7,23,10,5,3)
+    @test Dates.year(UTCDatetime(gy=-4,y=-540_000_000)) == -4_540_000_000
+    @test Dates.dayofweek(t) == Dates.dayofweek(Dates.Date(2019,7,23)) && Dates.dayofyear(t) == 204
+    clock = Dates.datetime2unix(Dates.DateTime(now(UTCDatetime)))
+    @test abs(clock - time()) < 5
+    @test timeZoneName(now(LocalDatetime, "Asia/Tokyo")) == "Asia/Tokyo"
 end
 end

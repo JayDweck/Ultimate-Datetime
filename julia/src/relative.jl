@@ -24,47 +24,29 @@ Other values indicate specification errors as follows, by bit number:
 7 Atto >= 1e9, 8 Invalid Precision =#
 end
 # TAIRelDatetime constructors
-function TAIRelDatetime(; gd = 0, d = 0, h = 0, m = 0, s = 0, ns = 0, as = 0,
-                        dfrac = 0.0, splusfrac = 0.0, isneg=false, p = 99, u = 0)
-# Call appropriate constructor based on arguments specified
-    # Check for valid h, m, s, ns, as specification
-    # Convert isneg to an integer
-    isneg ? ineg = 1 : ineg = 0
+#   The parts can be any whole numbers, and are added together: TAIRelDatetime(hours=36) is 1 day and 12 hours
+function TAIRelDatetime(; gd=0, d=0, days=d, h=0, hours=h, m=0, minutes=m, s=0, seconds=s, ns=0, nanoseconds=ns, as=0, attoseconds=as,
+                        dfrac=0.0, splusfrac=0.0, isneg=false, p=99, precision=p, u=0, uncertainty=u)
+    code, size = lengthPrecision(precision), signedByte(uncertainty)
     # dfrac and splusfrac specify the entire length, so cannot be combined with the other elements
-    if (dfrac != 0.0 || splusfrac != 0.0) && (gd != 0 || d != 0 || h != 0 || m != 0)
+    hasParts = gd != 0 || days != 0 || hours != 0 || minutes != 0 || seconds != 0 || nanoseconds != 0 || attoseconds != 0
+    if (dfrac != 0.0) + (splusfrac != 0.0) + hasParts > 1
         throw(ArgumentError(OVERSPECIFIED))
+    elseif dfrac != 0.0
+        return checked(ccall((:createTAIRelDatetimeFromDayFrac,UDTPath), TAIRelDatetime, (Float64, Int8, Int8), isneg ? -abs(dfrac) : dfrac, code, size))
+    elseif splusfrac != 0.0
+        return checked(ccall((:createTAIRelDatetimeFromSecondFrac,UDTPath), TAIRelDatetime, (Float64, Int8, Int8), isneg ? -abs(splusfrac) : splusfrac, code, size))
     end
-    if isneg
-        dfrac = -abs(dfrac)
-        splusfrac = -abs(splusfrac)
-    end
-    if (s != 0 || ns != 0 || as != 0)
-        if (dfrac != 0.0 || splusfrac != 0.0)
-            throw(ArgumentError(OVERSPECIFIED))
-        else
-            rel = (ccall((:createTAIRelDatetime,UDTPath), TAIRelDatetime,
-                    (UInt16, UInt32, UInt8, UInt8, UInt8, UInt32, UInt32, Int, Int8, Int8),
-                    gd, d, h, m, s, ns, as, ineg, p, u))
-        end
-    # Check for valid day fraction specification
-    elseif  (dfrac != 0)
-        if (splusfrac != 0.0 || h != 0 || m != 0)
-            throw(ArgumentError(OVERSPECIFIED))
-        else
-            rel = (ccall((:createTAIRelDatetimeFromDayFrac,UDTPath), TAIRelDatetime,
-                    (Float64, Int8, Int8), dfrac, p, u))
-        end
-    # Check for valid second plus fraction specification
-    elseif (splusfrac != 0.0)
-        rel = (ccall((:createTAIRelDatetimeFromSecondFrac,UDTPath), TAIRelDatetime,
-        (Float64, Int8, Int8), splusfrac, p, u))
-    else
-        # All calls will give equivalent results
-        rel = (ccall((:createTAIRelDatetime,UDTPath), TAIRelDatetime,
-                (UInt16, UInt32, UInt8, UInt8, UInt8, UInt32, UInt32, Int, Int8, Int8),
-                gd, d, h, m, s, ns, as, ineg, p, u))
-    end
-    return checked(rel)
+    total = (((Int128(gd) * 10^9 + days) * 24 + hours) * 60 + minutes) * 60 + seconds
+    part = Int128(nanoseconds) * 10^9 + attoseconds
+    total, part = total + fld(part, 10^18), mod(part, 10^18)
+    isneg && ((total, part) = part == 0 ? (-total, part) : (-total - 1, 10^18 - part))
+    negative = total < 0
+    negative && ((total, part) = part == 0 ? (-total, part) : (-total - 1, 10^18 - part))
+    day = total ÷ 86400
+    return checked(ccall((:createTAIRelDatetime,UDTPath), TAIRelDatetime,
+            (UInt16, UInt32, UInt8, UInt8, UInt8, UInt32, UInt32, Cint, Int8, Int8),
+            min(day ÷ 10^9, 65535), day % 10^9, total ÷ 3600 % 24, total ÷ 60 % 60, total % 60, part ÷ 10^9, part % 10^9, negative, code, size))
 end
 # Pretty print TAIRelDatetime
 function show(io::IO, z::TAIRelDatetime)

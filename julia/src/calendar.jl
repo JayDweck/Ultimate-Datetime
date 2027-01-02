@@ -15,21 +15,21 @@ struct DateCoords
 end
 # DateCoords constructors
 #   From month, day, year
-function DateCoords(m::Number, d::Number, y::Number; cal=0, gy=0)
+function DateCoords(m::Number, d::Number, y::Number; cal=0, calendar=cal, gy=0)
     y = (ccall((:createDateCoords,UDTPath), DateCoords,
-            (Int8, Int32, UInt8, UInt8, UInt32),gy, y, m, d, cal))
+            (Int8, Int32, UInt8, UInt8, UInt32), gigayear(gy, y), yearPart(gy, y), byte(m), byte(d), named(calendar, CALENDARS)))
     return checked(y)
 end
 #   From year and day of year
-function DateCoords(dayOfYear::Number, y::Number; cal=0, gy=0)
+function DateCoords(dayOfYear::Number, y::Number; cal=0, calendar=cal, gy=0)
     y = (ccall((:createDateCoordsFromDayOfYear,UDTPath), DateCoords,
-            (Int8, Int32, UInt32, UInt32),gy, y, dayOfYear, cal))
+            (Int8, Int32, UInt32, UInt32), gigayear(gy, y), yearPart(gy, y), dayOfYear, named(calendar, CALENDARS)))
     return checked(y)
 end
 #   From year and weekday rule
-function DateCoords(y::Number, m::Number, w::Number, d::Number; cal=0, gy=0, after=1)
+function DateCoords(y::Number, m::Number, w::Number, d::Number; cal=0, calendar=cal, gy=0, after=1)
     y = (ccall((:createDateCoordsFromWeekdayRule,UDTPath), DateCoords,
-            (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt32),gy, y, m, after, w, d, cal))
+            (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt32), gigayear(gy, y), yearPart(gy, y), byte(m), byte(after), byte(w), byte(d), named(calendar, CALENDARS)))
     return checked(y)
 end
 # Pretty print DateCoords
@@ -76,9 +76,9 @@ function asJulian(x::DateCoords)
                     (DateCoords, ),x))
 end
 # Convert to a date on a specified calendar
-function asCalendar(x::DateCoords, y::Number)
+function asCalendar(x::DateCoords, y::Union{Number, Symbol})
     return checked(ccall((:convertToCalendar,UDTPath), DateCoords,
-                    (DateCoords, UInt32),x,y))
+                    (DateCoords, UInt32), x, named(y, CALENDARS)))
 end
 # Extract day of year from DateCoords
 function dayOfYear(x::DateCoords)
@@ -113,29 +113,28 @@ struct CalCoords
 end
 # CalCoords constructors
 #   From month, day, year
-function CalCoords(m::Number, d::Number, y::Number; cal=0, gy=0, h=0,
-    min=0, s=0, ns=0, as=0)
+function CalCoords(m::Number, d::Number, y::Number; cal=0, calendar=cal, gy=0, h=0, hour=h, min=0, minute=min, s=0, second=s, ns=0, nanosecond=ns, as=0, attosecond=as)
     y = (ccall((:createCalCoords,UDTPath), CalCoords,
             (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8,
-            UInt32, UInt32, UInt32),gy, y, m, d, h, min, s,
-            ns, as, cal))
+            UInt32, UInt32, UInt32), gigayear(gy, y), yearPart(gy, y), byte(m), byte(d), byte(hour), byte(minute), byte(second),
+            nanosecond, attosecond, named(calendar, CALENDARS)))
     return checked(y)
 end
 #   From year and day of year
-function CalCoords(dayOfYear::Number, y::Number; cal=0, gy=0, h=0,
-    min=0, s=0, ns=0, as=0)
+function CalCoords(dayOfYear::Number, y::Number; cal=0, calendar=cal, gy=0, h=0, hour=h, min=0, minute=min, s=0, second=s, ns=0, nanosecond=ns, as=0, attosecond=as)
     y = (ccall((:createCalCoordsFromDayOfYear,UDTPath), CalCoords,
             (Int8, Int32, UInt32, UInt8, UInt8, UInt8, UInt32, UInt32, UInt32),
-            gy, y, dayOfYear, h, min, s, ns, as, cal))
+            gigayear(gy, y), yearPart(gy, y), dayOfYear, byte(hour), byte(minute), byte(second), nanosecond, attosecond, named(calendar, CALENDARS)))
     return checked(y)
 end
 #   From year and weekday rule
-function CalCoords(y::Number, m::Number, w::Number, d::Number; cal=0, gy=0, after=1,
-    h=0, min=0, s=0, ns=0, as=0)
+function CalCoords(y::Number, m::Number, w::Number, d::Number; cal=0, calendar=cal, gy=0, after=1,
+    h=0, hour=h, min=0, minute=min, s=0, second=s, ns=0, nanosecond=ns, as=0, attosecond=as)
     y = (ccall((:createCalCoordsFromWeekdayRule,UDTPath), CalCoords,
             (Int8, Int32, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt32,
             UInt32, UInt32),
-            gy, y, m, after, w, d, h, min, s, ns, as, cal))
+            gigayear(gy, y), yearPart(gy, y), byte(m), byte(after), byte(w), byte(d), byte(hour), byte(minute), byte(second), nanosecond, attosecond,
+            named(calendar, CALENDARS)))
     return checked(y)
 end
 # Pretty print CalCoords
@@ -182,9 +181,9 @@ function asJulian(x::CalCoords)
                     (CalCoords, ),x))
 end
 # Convert to a datetime on a specified calendar
-function asCalendar(x::CalCoords, y::Number)
+function asCalendar(x::CalCoords, y::Union{Number, Symbol})
     return checked(ccall((:convertCalToCalendar,UDTPath), CalCoords,
-                    (CalCoords, UInt32),x,y))
+                    (CalCoords, UInt32), x, named(y, CALENDARS)))
 end
 # End of month conventions, for when adding or subtracting years and months results in a day that does not exist
 const LDOM = 0x00 # Last day of the month: 31 Jan 2019 + 1 month = 28 Feb 2019.  This is the default.
@@ -208,12 +207,21 @@ struct RelCalCoords
     endOfMonth::UInt8 # The end of month convention
 end
 # RelCalCoords constructor
-function RelCalCoords(; gy=0, y=0, m=0, d=0, h=0, min=0, s=0, ns=0, as=0, isneg=false, p=99, u=0,
-    eom=LDOM)
-    z = ccall((:createRelCalCoords,UDTPath), RelCalCoords,
+#   The parts can be any whole numbers of the same sign.  Days do not become months.
+function RelCalCoords(; gy=0, y=0, years=y, m=0, months=m, d=0, days=d, h=0, hours=h, min=0, minutes=min, s=0, seconds=s, ns=0, nanoseconds=ns,
+    as=0, attoseconds=as, isneg=false, p=99, precision=p, u=0, uncertainty=u, eom=LDOM, endOfMonth=eom)
+    all = (gy, years, months, days, hours, minutes, seconds, nanoseconds, attoseconds)
+    any(<(0), all) && any(>(0), all) && throw(ArgumentError("The parts of a RelCalCoords cannot have different signs"))
+    negative = any(<(0), all) != isneg
+    month = abs((Int128(gy) * 10^9 + years) * 12 + months)
+    part = abs(Int128(nanoseconds) * 10^9 + attoseconds)
+    total = abs(((Int128(days) * 24 + hours) * 60 + minutes) * 60 + seconds) + part ÷ 10^18
+    part %= 10^18
+    (month ÷ 12 ÷ 10^9 > 255 || total ÷ 86400 > typemax(UInt32)) && throw(DateRangeError("The period is longer than all of time", 0x01))
+    return checked(ccall((:createRelCalCoords,UDTPath), RelCalCoords,
             (UInt8, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt8, Int8, Int8, UInt8),
-            gy, y, m, d, h, min, s, ns, as, isneg ? 1 : 0, p, u, eom)
-    return checked(z)
+            month ÷ 12 ÷ 10^9, month ÷ 12 % 10^9, month % 12, total ÷ 86400, total ÷ 3600 % 24, total ÷ 60 % 60, total % 60, part ÷ 10^9, part % 10^9,
+            negative, signedByte(named(precision, PRECISIONS)), signedByte(uncertainty), endOfMonth))
 end
 # Pretty print RelCalCoords
 function show(io::IO, z::RelCalCoords)
