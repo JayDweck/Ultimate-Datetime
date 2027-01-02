@@ -4,7 +4,7 @@ This guide explains how Ultimate Datetime works inside, for people who will chan
 
 To get the project, and everything to build and test it with, use the [setup for developers](MANUAL.md#set-it-up-from-the-source).
 
-It describes version 2.0.0. It names functions and files, not line numbers, so that it stays correct for longer. The Python examples and the names are checked by a script: see [Keep this guide correct](#keep-this-guide-correct).
+It describes version 2.1.0. It names functions and files, not line numbers, so that it stays correct for longer. The Python examples and the names are checked by a script: see [Keep this guide correct](#keep-this-guide-correct).
 
 | Document | What it is for |
 |---|---|

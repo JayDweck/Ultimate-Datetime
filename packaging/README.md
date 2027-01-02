@@ -6,16 +6,17 @@ The **Installers** workflow tests the installers on every system: when one of th
 
 To make a new version:
 
-1. Change the version in `python/pyproject.toml`, `python/ultimate_datetime/__init__.py`, `csharp/UltimateDatetime/UltimateDatetime.csproj` and `r/DESCRIPTION`, and what is new in `release_notes.md` here.
-2. Merge that into `master`, and wait for the **Test** workflow to pass there.
-3. Tag it, with the same version:
+1. Change the version in `python/pyproject.toml`, `python/ultimate_datetime/__init__.py`, `csharp/UltimateDatetime/UltimateDatetime.csproj`, `r/DESCRIPTION` and `julia/Project.toml`, and what is new in `release_notes.md` here.
+2. Rehearse it: open **Actions**, **Downloads**, **Run workflow**, and choose the branch. That builds every file, and tests the installers with them.
+3. Merge that into `master`, and wait for the **Test** workflow to pass there.
+4. Tag it, with the same version:
 
    ```sh
    git tag v1.0.0
    git push origin v1.0.0
    ```
 
-4. When the **Downloads** workflow finishes, there is a draft on the [releases page](https://github.com/JayDweck/Ultimate-Datetime/releases). Only people who can change the project see it. Check it, then select **Publish release**.
+5. When the **Downloads** workflow finishes, there is a draft on the [releases page](https://github.com/JayDweck/Ultimate-Datetime/releases). Only people who can change the project see it. Check it, then select **Publish release**.
 
 | File | What it does |
 |---|---|
