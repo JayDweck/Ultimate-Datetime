@@ -1,0 +1,42 @@
+# Put the Python packages of a published release on PyPI.  Only by hand, as a version there can never be replaced.
+#
+# PyPI accepts files from this workflow because the project there names it as a trusted publisher, so there is no password.
+
+name: PyPI
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The tag of the release, such as v2.1.0'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write # This proves to PyPI which workflow it is
+    steps:
+      - name: Download the packages, and check them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false ]
+          gh release download "$TAG" --dir dist --pattern '*.whl' --pattern SHA256SUMS.txt
+          cd dist
+          grep '\.whl$' SHA256SUMS.txt > ../wheels.txt
+          rm SHA256SUMS.txt
+          sha256sum --strict -c ../wheels.txt
+          [ "$(ls | wc -l)" = "$(wc -l < ../wheels.txt)" ]
+          [ "$(ls | wc -l)" = "$(ls | grep -c "^ultimate_datetime-${TAG#v}-")" ]
+      - uses: pypa/gh-action-pypi-publish@release/v1

@@ -9,13 +9,31 @@ description = "Dates and times from the Big Bang to the year 100 billion, with u
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
+authors = [{ name = "Jay Dweck" }]
+keywords = ["datetime", "time zone", "leap seconds", "uncertainty", "precision", "TAI", "UTC", "calendar", "Julian calendar", "attosecond"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: C",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Software Development :: Libraries",
+    "Typing :: Typed",
+]
 dependencies = ["tzdata; sys_platform == 'win32'"]
 
 [project.optional-dependencies]
 numpy = ["numpy>=1.20"]
 
 [project.urls]
+Documentation = "https://github.com/JayDweck/Ultimate-Datetime/blob/master/MANUAL.md#15-python"
 Repository = "https://github.com/JayDweck/Ultimate-Datetime"
+Issues = "https://github.com/JayDweck/Ultimate-Datetime/issues"
+Releases = "https://github.com/JayDweck/Ultimate-Datetime/releases"
 
 [tool.setuptools]
 packages = ["ultimate_datetime"]

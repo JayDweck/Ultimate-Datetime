@@ -17,6 +17,7 @@ To make a new version:
    ```
 
 5. When the **Downloads** workflow finishes, there is a draft on the [releases page](https://github.com/JayDweck/Ultimate-Datetime/releases). Only people who can change the project see it. Check it, then select **Publish release**.
+6. To put the Python packages of that release on [PyPI](https://pypi.org/project/ultimate-datetime/), open **Actions**, **PyPI**, **Run workflow**, and type the tag. A version on PyPI cannot be replaced.
 
 | File | What it does |
 |---|---|

@@ -10,9 +10,17 @@ print(meet.to_zone("Asia/Kathmandu"))    # 23-Jul-2019 19:45 ± 1 minute Asia/Ka
 print(meet + RelCalCoords(months=1))     # 23-Aug-2019 10:00 ± 1 minute America/New_York
 ```
 
-It needs 64-bit Python 3.9 or later. With a C compiler, `pip` also builds an extension that makes the package about 4 times faster.
+It needs 64-bit Python 3.9 or later, on Windows, Linux or macOS.
 
 ## Install
+
+```sh
+pip install ultimate-datetime
+```
+
+Add `[numpy]` to the name to use whole arrays. On Linux, this is for systems with glibc 2.17 or later, so not for Alpine.
+
+## Install from the source
 
 First build the C libraries: the **Release, x64** configuration of `Ultimate Datetime.sln` on Windows, or `sh build.sh` on Linux and macOS. Then, in the project folder:
 
@@ -20,7 +28,7 @@ First build the C libraries: the **Release, x64** configuration of `Ultimate Dat
 pip install ./python
 ```
 
-This copies the libraries into the installed package. If there is a C compiler, it also builds the compiled extension. Otherwise the package uses `ctypes`, which gives the same answers more slowly. `ultimate_datetime.implementation` is `"compiled"` or `"ctypes"`, and the environment variable `ULTIMATE_DATETIME_IMPLEMENTATION` chooses one. To use the project folder directly instead, run `pip install -e ./python`.
+This copies the libraries into the installed package. If there is a C compiler, it also builds an extension that makes the package about 4 times faster. Otherwise the package uses `ctypes`, which gives the same answers more slowly. `ultimate_datetime.implementation` is `"compiled"` or `"ctypes"`, and the environment variable `ULTIMATE_DATETIME_IMPLEMENTATION` chooses one. To use the project folder directly instead, run `pip install -e ./python`.
 
 To use libraries from somewhere else, set `ULTIMATE_DATETIME_LIBRARY` to their folder.
 
@@ -39,7 +47,7 @@ print((times + RelCalCoords(months=1)).day)    # [28 29]
 
 ## Documentation
 
-Chapter 15 of [MANUAL.md](../MANUAL.md) is about Python. The rest of the manual explains the ideas, which are the same in every language.
+[Chapter 15 of the manual](https://github.com/JayDweck/Ultimate-Datetime/blob/master/MANUAL.md#15-python) is about Python. The rest of the manual explains the ideas, which are the same in every language.
 
 ## Test
 
