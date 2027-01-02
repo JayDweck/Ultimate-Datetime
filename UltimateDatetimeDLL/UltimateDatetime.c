@@ -2530,7 +2530,7 @@ const char * asStringDatetime(int8_t inGigayear, int32_t inYear, uint8_t inMonth
 		}
 		// Change basis back to negative years
 		year = 1 - BCEyear;
-		if (BCEgigayear != 0) gigayear = -BCEgigayear;
+		gigayear = -BCEgigayear; // Also when it was rounded to 0
 		// Borrow, if necessary
 		if (year == 1 && gigayear != 0)
 		{
@@ -4919,7 +4919,7 @@ CalCoords adjustCalCoords(CalCoords cc, int8_t precision)
 		}
 		// Change basis back to negative years
 		year = 1 - BCEyear;
-		if (BCEgigayear != 0) gigayear = -BCEgigayear;
+		gigayear = -BCEgigayear; // Also when it was rounded to 0
 		// Borrow, if necessary
 		if (year == 1 && gigayear != 0)
 		{

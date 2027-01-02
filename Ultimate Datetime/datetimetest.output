@@ -837,4 +837,5 @@ PASSED The calendar difference of whole days
 PASSED The calendar difference when the clocks change
 PASSED July 23rd +/- 12 hours is from noon to noon
 PASSED A decade is approximate
+PASSED 4 billion BCE is 0 to the nearest 10 billion years
 PASSED Multiply 32 bit integers

@@ -148,8 +148,6 @@ int main(int argc, char ** argv)
 		LocalDatetime l, m;
 		randomDate(&giga, &year);
 		if (!isValidUncertainty(unc, p, 0)) unc = 0;
-		/* To the nearest 10 billion years, 1 to 4 billion BCE should be 0.  They are written as 0, but the value is kept. */
-		if (p == 15 && (giga < 0 || year < 0)) continue;
 		u = createUTCDatetime(giga, year, mo, d, h, mi, s, n, a, p, unc, 0, 1);
 		if (u.taiInit == 0)
 		{
