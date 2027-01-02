@@ -111,6 +111,10 @@ namespace UltimateDatetime
         }
 
         [DllImport(Udt, CallingConvention = C)] internal static extern int getTickBits();
+        [DllImport(Udt, CallingConvention = C)] internal static extern CUtc readUTCDatetime(byte[] text, byte futureAdjust);
+        [DllImport(Udt, CallingConvention = C)] internal static extern IntPtr asISOUTCDatetime(CUtc value, byte* buffer);
+        [DllImport(Udt, CallingConvention = C)] internal static extern IntPtr getLibraryVersion();
+        [DllImport(Udt, CallingConvention = C)] internal static extern CDate getLastLeapSecond();
         [DllImport(Udt, CallingConvention = C)] internal static extern CUtc createUTCDatetime(sbyte gigayear, int year, byte month, byte day, byte hour, byte minute, byte second, uint nanosecond, uint attosecond, sbyte precision, sbyte uncertainty, uint calendar, byte futureAdjust);
         [DllImport(Udt, CallingConvention = C)] internal static extern CUtc createUTCDatetimeFromDayFrac(sbyte gigayear, int year, byte month, byte day, double fraction, sbyte precision, sbyte uncertainty, uint calendar, byte futureAdjust);
         [DllImport(Udt, CallingConvention = C)] internal static extern CUtc createUTCDatetimeFromSecondFrac(sbyte gigayear, int year, byte month, byte day, byte hour, byte minute, double seconds, sbyte precision, sbyte uncertainty, uint calendar, byte futureAdjust);
@@ -246,6 +250,11 @@ namespace UltimateDatetime
         [DllImport(Loc, CallingConvention = C)] internal static extern uint getLDTNanoSecond(CLocal value);
         [DllImport(Loc, CallingConvention = C)] internal static extern uint getLDTAttosecond(CLocal value);
         [DllImport(Loc, CallingConvention = C)] internal static extern CLocal adjustLocalDatetime(CLocal value);
+        [DllImport(Loc, CallingConvention = C)] internal static extern CLocal readLocalDatetime(byte[] text, byte[] zone, byte futureAdjust);
+        [DllImport(Loc, CallingConvention = C)] internal static extern IntPtr asISOLocalDatetime(CLocal value, byte* buffer);
+        [DllImport(Loc, CallingConvention = C)] internal static extern CLocal nextClockChange(CLocal value);
+        [DllImport(Loc, CallingConvention = C)] internal static extern CLocal previousClockChange(CLocal value);
+        [DllImport(Loc, CallingConvention = C)] internal static extern IntPtr getTimeZoneDataVersion();
         [DllImport(Loc, CallingConvention = C)] internal static extern CLocal addRelToLocalDatetime(CLocal a, CRel b, byte futureAdjust);
         [DllImport(Loc, CallingConvention = C)] internal static extern CLocal subtractRelFromLocalDatetime(CLocal a, CRel b, byte futureAdjust);
         [DllImport(Loc, CallingConvention = C)] internal static extern CLocal addRelCalToLocalDatetime(CLocal a, CRelCal b, byte futureAdjust);
@@ -340,6 +349,17 @@ namespace UltimateDatetime
                 message += ".  The largest uncertainty is 59 seconds, 59 minutes, 23 hours, 29 days or 11 months, and 9 of any other unit.  " +
                     "E.g., for 50 megayears, use a precision of 12, which is 10 megayears, and 5.";
             throw new DatetimeException(message, code);
+        }
+        /// <summary>Text to read.  The C library has +/- for the plus-minus sign.</summary>
+        internal static byte[] DateText(string text) => Text((text ?? throw new ArgumentNullException(nameof(text))).Replace("±", "+/-"));
+        /// <summary>For text that could not be read</summary>
+        internal static void RaiseReading(int code, string text)
+        {
+            if (code == (int)ErrorCode.Unreadable)
+                throw new DatetimeException("\"" + text + "\" is not a date and time that can be read.  Use a form such as 20190304, 2019-03-04 10:00 or 4-Mar-2019 10:00 ± 5 minutes.", code);
+            if (code == (int)ErrorCode.Repeated)
+                throw new RepeatedTimeException("The clocks went back, so the local time in \"" + text + "\" happened twice.  Add (-) for the first or (+) for the second, or the offset from UTC, such as -04:00.", code);
+            Raise(code);
         }
         internal static void RaiseRelative(int code)
         {

@@ -30,7 +30,7 @@ internal static class Program
 
     private static int Main()
     {
-        try { Utc(); Errors(); Comparisons(); Local(); Calendars(); Lengths(); Saving(); Threads(); }
+        try { Utc(); Errors(); Comparisons(); Local(); FromText(); Calendars(); Lengths(); Saving(); Threads(); }
         catch (Exception e) { failed++; Console.WriteLine("FAILED with an unexpected error: " + e); }
         Console.WriteLine($"{passed} checks passed, {failed} failed on .NET {Environment.Version}");
         return failed == 0 ? 0 : 1;
@@ -135,6 +135,24 @@ internal static class Program
                 (x > y) != low1 > high2 || (x >= y) != low1 >= high2) bad++;
         }
         Check(bad == 0);
+    }
+
+    private static void FromText()
+    {
+        var day = new UTCDatetime(2019, 3, 4, precision: Precision.Day);
+        foreach (string form in new[] { "20190304", "2019-03-04", "4 March 2019", "03/04/2019", "04.03.2019", day.ToString(), day.ToIso() }) Check(UTCDatetime.Parse(form) == day);
+        Check(UTCDatetime.Parse("03.04.2019").Month == 4);
+        Text(UTCDatetime.Parse("2019-07-23T10:00-04:00 ± 5 minutes"), "23-Jul-2019 14:00 ± 5 minutes UTC");
+        var t = new LocalDatetime(NewYork, 2018, 11, 4, 1, 30, occurrence: Occurrence.Second, precision: Precision.Minute, uncertainty: -30);
+        Check(LocalDatetime.Parse(t.ToString()) == t && t.ToIso() == "2018-11-04T01:30-05:00" && LocalDatetime.Parse(t.ToIso(), NewYork).ToUtc().Hour == 6);
+        ErrorCode CodeOf(Action action) { try { action(); return ErrorCode.None; } catch (DatetimeException e) { return e.Code; } }
+        foreach (string bad in new[] { "", "03/04/19", "20190304\0", "é", "2019-03-04 10:00 10:00" }) Check(CodeOf(() => UTCDatetime.Parse(bad)) == ErrorCode.Unreadable);
+        Check(CodeOf(() => LocalDatetime.Parse("20190304")) == ErrorCode.Zone && CodeOf(() => UTCDatetime.Parse("2019-02-30")) == ErrorCode.Day);
+        Check(CodeOf(() => LocalDatetime.Parse("2018-11-04 01:30", NewYork)) == ErrorCode.Repeated && CodeOf(() => LocalDatetime.Parse("2019-03-10 02:30", NewYork)) == ErrorCode.Skipped);
+        LocalDatetime summer = new(NewYork, 2026, 7, 4), tokyo = new("Asia/Tokyo", 2026, 7, 4);
+        Check(summer.NextClockChange()?.ToIso() == "2026-11-01T01:00:00-05:00" && summer.PreviousClockChange()?.ToIso() == "2026-03-08T03:00:00-04:00");
+        Check(tokyo.NextClockChange() is null && tokyo.PreviousClockChange() is not null && new LocalDatetime("Asia/Tokyo", 1800).PreviousClockChange() is null);
+        Check(Library.Version.Length >= 5 && Library.TimeZoneVersion.Length == 5 && Library.LastLeapSecond >= new DateCoords(2016, 12, 31));
     }
 
     private static void Local()

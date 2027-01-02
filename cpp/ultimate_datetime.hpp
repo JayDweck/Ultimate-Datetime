@@ -12,6 +12,7 @@
 #include <functional>
 #include <limits>
 #include <ostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -151,6 +152,10 @@ UncertainDouble addUncertainDoubles(UncertainDouble, UncertainDouble);
 UncertainDouble subtractUncertainDoubles(UncertainDouble, UncertainDouble);
 UncertainDouble multiplyUncertainDoubles(UncertainDouble, UncertainDouble);
 UncertainDouble divideUncertainDoubles(UncertainDouble, UncertainDouble);
+UTCDatetime readUTCDatetime(const char *, std::uint8_t);
+const char * asISOUTCDatetime(UTCDatetime, char *);
+const char * getLibraryVersion();
+DateCoords getLastLeapSecond();
 char * reportUTCConstructionError(std::uint16_t, char *, int, int);
 char * reportTAIRelConstructionError(std::uint8_t, char *, int, int);
 const char * getTimeZoneName(std::uint32_t, std::uint32_t);
@@ -167,6 +172,11 @@ const char * getLDTTimeZoneName(LocalDatetime);
 std::uint32_t getLDTNanoSecond(LocalDatetime);
 std::uint32_t getLDTAttosecond(LocalDatetime);
 LocalDatetime adjustLocalDatetime(LocalDatetime);
+LocalDatetime readLocalDatetime(const char *, const char *, std::uint8_t);
+const char * asISOLocalDatetime(LocalDatetime, char *);
+LocalDatetime nextClockChange(LocalDatetime);
+LocalDatetime previousClockChange(LocalDatetime);
+const char * getTimeZoneDataVersion();
 LocalDatetime addRelToLocalDatetime(LocalDatetime, TAIRelDatetime, std::uint8_t);
 LocalDatetime subtractRelFromLocalDatetime(LocalDatetime, TAIRelDatetime, std::uint8_t);
 LocalDatetime addRelCalToLocalDatetime(LocalDatetime, RelCalCoords, std::uint8_t);
@@ -253,7 +263,8 @@ namespace ErrorCode {
 enum : int {
 	BeforeBigBang = 0x0001, AfterLastDate = 0x0002, Year = 0x0004, Month = 0x0008, Day = 0x0010, Calendar = 0x0020,
 	Time = 0x0040, Nanosecond = 0x0080, Attosecond = 0x0100, NotALeapSecond = 0x0200, Precision = 0x0400,
-	FutureAdjust = 0x0800, Zone = 0x1000, Frame = 0x2000, Skipped = 0x4000, Repeated = 0x8000
+	FutureAdjust = 0x0800, Zone = 0x1000, Frame = 0x2000, Skipped = 0x4000, Repeated = 0x8000,
+	Unreadable = 0x0003 // Text that is not a date.  A date cannot have both of these errors.
 };
 }
 
@@ -302,6 +313,20 @@ template <class Function, class Code> std::string report(Function function, Code
 			"other unit.  E.g., for 50 megayears, use a precision of 12, which is 10 megayears, and 5.";
 	throw DatetimeError(message, code);
 }
+
+// For text that could not be read
+[[noreturn]] inline void raiseReading(int code, const std::string & text)
+{
+	if (code == ErrorCode::Unreadable)
+		throw DatetimeError("\"" + text + "\" is not a date and time that can be read.  Use a form such as 20190304, "
+			"2019-03-04 10:00 or 4-Mar-2019 10:00 +/- 5 minutes.", code);
+	if (code == ErrorCode::Repeated)
+		throw RepeatedTimeError("The clocks went back, so the local time in \"" + text + "\" happened twice.  Add (-) for the "
+			"first or (+) for the second, or the offset from UTC, such as -04:00.", code);
+	raise(code);
+}
+// C would stop at a character of 0, and ignore the rest
+inline const char * wholeText(const std::string & text) { return text.find('\0') == std::string::npos ? text.c_str() : ""; }
 
 [[noreturn]] inline void raiseRelative(int code)
 {
@@ -773,6 +798,15 @@ public:
 	explicit UTCDatetime(const CalCoords & value, const Options & o = Options())
 		: c_(detail::valid(c::createUTCDatetimeFromCalCoords(value.native(), o.cPrecision(), o.cUncertainty(), o.cFutureAdjust()))) {}
 	template <class C, class = detail::OnlyFor<C, c::UTCDatetime>> explicit UTCDatetime(const C & value) : c_(detail::valid(value)) {}
+	// Read text, such as "2019-03-04 10:00 +/- 5 minutes", or what str() and toIso() write.  20190304, 2019-03-04 and 4-Mar-2019 are
+	//	clear.  Avoid 03/04/2019, which is 4 March, as in the US, and 03.04.2019, which is 3 April, as in the UK.
+	//	Without an uncertainty, the digits are the precision: 20190304 is the whole day.
+	static UTCDatetime fromText(const std::string & text, FutureAdjust futureAdjust = FutureAdjust::KeepTime)
+	{
+		c::UTCDatetime value = c::readUTCDatetime(detail::wholeText(text), detail::byte(static_cast<int>(futureAdjust)));
+		if (value.taiInit != 0) detail::raiseReading(value.taiInit, text);
+		return UTCDatetime(value);
+	}
 	// A fraction of a day.  E.g., 0.75 is 18:00.
 	static UTCDatetime fromDayFraction(std::int64_t year, int month, int day, double fraction, const Options & o = Options())
 	{
@@ -841,6 +875,7 @@ public:
 		char s[130];
 		return detail::clean(c::asStringUTCDatetime(c_, s, detail::checkedCalendar(calendar)));
 	}
+	std::string toIso() const { char s[130]; return c::asISOUTCDatetime(c_, s); } // ISO 8601, without the uncertainty
 	const c::UTCDatetime & native() const { return c_; }
 	UTCDatetime(const LocalDatetime & value); // The same instant
 #define ULTIMATE_DATETIME_X(name) bool name(const UTCDatetime & other) const { return c::name##UTCDatetimes(c_, other.c_) != 0; } bool name(const LocalDatetime & other) const;
@@ -867,6 +902,14 @@ public:
 			detail::fraction(f.nanosecond), detail::fraction(f.attosecond), o.cPrecision(), o.cUncertainty(),
 			o.cCalendar(), zone.c_str(), o.cFrame(), o.cOccurrence(), o.cFutureAdjust()))) {}
 	template <class C, class = detail::OnlyFor<C, c::LocalDatetime>> explicit LocalDatetime(const C & value) : c_(detail::valid(value)) {}
+	// Read text with a time zone, such as "2019-03-04 10:00 America/New_York".  The zone is for text that has none.  If that text
+	//	has an offset from UTC, or is in UTC, it is converted to the zone.  See UTCDatetime::fromText for the forms of dates.
+	static LocalDatetime fromText(const std::string & text, const std::string & zone = "", FutureAdjust futureAdjust = FutureAdjust::KeepTime)
+	{
+		c::LocalDatetime value = c::readLocalDatetime(detail::wholeText(text), zone.c_str(), detail::byte(static_cast<int>(futureAdjust)));
+		if (value.ldtInit != 0) detail::raiseReading(value.ldtInit, text);
+		return LocalDatetime(value);
+	}
 	static LocalDatetime now(const std::string & zone, Precision precision = Precision::Microsecond, int uncertainty = 0)
 	{
 		return UTCDatetime::now(precision, uncertainty).toZone(zone);
@@ -909,6 +952,10 @@ public:
 	LocalCalCoordsDT toLocalCalCoords() const;
 	LocalDatetime adjust() const { return LocalDatetime(c::adjustLocalDatetime(c_)); } // Update a saved value
 	std::string str() const { char s[130]; return detail::clean(c::asStringLocalDatetime(c_, s)); }
+	std::string toIso() const { char s[130]; return c::asISOLocalDatetime(c_, s); } // ISO 8601, without the time zone or uncertainty
+	// The first instant after the clocks next change in this time zone, or last changed before this time.  Nothing if they don't.
+	std::optional<LocalDatetime> nextClockChange() const { return change(c::nextClockChange(c_), ErrorCode::AfterLastDate); }
+	std::optional<LocalDatetime> previousClockChange() const { return change(c::previousClockChange(c_), ErrorCode::BeforeBigBang); }
 	const c::LocalDatetime & native() const { return c_; }
 	// A LocalDatetime must not be converted to UTC to compare it.  E.g., a whole day with 23 hours would become 24 hours.
 #define ULTIMATE_DATETIME_X(name) bool name(const LocalDatetime & other) const { return c::name##LocalDatetimes(c_, other.c_) != 0; } bool name(const UTCDatetime & other) const { return name(other.toZone("Etc/UTC")); }
@@ -916,6 +963,11 @@ public:
 #undef ULTIMATE_DATETIME_X
 private:
 	std::uint8_t nextAdjust() const { return futureAdjust() == FutureAdjust::KeepInstant ? 2 : 1; }
+	static std::optional<LocalDatetime> change(const c::LocalDatetime & value, int none)
+	{
+		if (value.ldtInit == none) return std::nullopt;
+		return LocalDatetime(value);
+	}
 	friend LocalDatetime operator+(const LocalDatetime & a, const TAIRelDatetime & b) { return LocalDatetime(c::addRelToLocalDatetime(a.c_, b.native(), a.nextAdjust())); }
 	friend LocalDatetime operator+(const TAIRelDatetime & a, const LocalDatetime & b) { return b + a; }
 	friend LocalDatetime operator-(const LocalDatetime & a, const TAIRelDatetime & b) { return LocalDatetime(c::subtractRelFromLocalDatetime(a.c_, b.native(), a.nextAdjust())); }
@@ -1056,6 +1108,11 @@ inline std::vector<std::string> timeZones(bool olderNames = false)
 			names.push_back(c::getTimeZoneName(zone, i));
 	return names;
 }
+
+// What the C library has.  Saved times may need adjust() after any of these changes.
+inline std::string libraryVersion() { return c::getLibraryVersion(); }
+inline std::string timeZoneVersion() { return c::getTimeZoneDataVersion(); }
+inline DateCoords lastLeapSecond() { return DateCoords(c::getLastLeapSecond()); }
 
 } // namespace ultimate_datetime
 

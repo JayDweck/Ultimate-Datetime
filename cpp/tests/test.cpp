@@ -128,6 +128,25 @@ static void comparisons()
 	CHECK(bad == 0);
 }
 
+static void text()
+{
+	UTCDatetime day({ 2019, 3, 4 }, Options().precision(Precision::Day));
+	for (const std::string & form : { std::string("20190304"), std::string("2019-03-04"), std::string("4 March 2019"), std::string("03/04/2019"), std::string("04.03.2019"), day.str(), day.toIso() })
+		CHECK(UTCDatetime::fromText(form) == day);
+	CHECK(UTCDatetime::fromText("03.04.2019").month() == 4);
+	TEXT(UTCDatetime::fromText("2019-07-23T10:00-04:00 \xC2\xB1 5 minutes"), "23-Jul-2019 14:00 +/- 5 minutes UTC");
+	LocalDatetime t({ 2018, 11, 4, 1, 30 }, newYork, Options().precision(Precision::Minute, -30).occurrence(Occurrence::Second));
+	CHECK(LocalDatetime::fromText(t.str()) == t && t.toIso() == "2018-11-04T01:30-05:00" && LocalDatetime::fromText(t.toIso(), newYork).toUtc().hour() == 6);
+	CHECK(codeOf([] { UTCDatetime::fromText("03/04/19"); }) == ErrorCode::Unreadable && codeOf([] { UTCDatetime::fromText(std::string("20190304\0", 9)); }) == ErrorCode::Unreadable);
+	CHECK(codeOf([] { LocalDatetime::fromText("20190304"); }) == ErrorCode::Zone && codeOf([] { UTCDatetime::fromText("2019-02-30"); }) == ErrorCode::Day);
+	THROWS(RepeatedTimeError, LocalDatetime::fromText("2018-11-04 01:30", newYork));
+	THROWS(SkippedTimeError, LocalDatetime::fromText("2019-03-10 02:30", newYork));
+	LocalDatetime summer({ 2026, 7, 4 }, newYork), tokyo({ 2026, 7, 4 }, "Asia/Tokyo"), early({ 1800 }, "Asia/Tokyo");
+	CHECK(summer.nextClockChange()->toIso() == "2026-11-01T01:00:00-05:00" && summer.previousClockChange()->toIso() == "2026-03-08T03:00:00-04:00");
+	CHECK(!tokyo.nextClockChange() && tokyo.previousClockChange() && !early.previousClockChange());
+	CHECK(libraryVersion().size() >= 5 && timeZoneVersion().size() == 5 && lastLeapSecond() >= DateCoords(2016, 12, 31));
+}
+
 static void local()
 {
 	LocalDatetime t({ 2019, 7, 23, 10 }, newYork, Options().precision(Precision::Minute, 1));
@@ -255,7 +274,7 @@ int main()
 	{
 		CHECK(cppLayout() == cLayout());
 		CHECK(cTimeZones() == timeZones().size());
-		utc(); errors(); comparisons(); local(); calendars(); lengths(); threads();
+		utc(); errors(); comparisons(); local(); text(); calendars(); lengths(); threads();
 	}
 	catch (const std::exception & e)
 	{
