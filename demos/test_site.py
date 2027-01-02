@@ -31,7 +31,8 @@ def check(browser, address, page):
     """The test makes the clock of the browser run faster, so its time can end while the library is still loading.  Then try again."""
     for _ in range(4):
         problem = check_page(browser, address, page)
-        if not (problem and "the page did not finish" in problem and "window.answerHere" in problem):
+        loading = problem and "the page did not finish" in problem and ("window.answerHere" in problem or problem.endswith(": "))  # Or the browser did not start
+        if not loading:
             break
     return problem
 

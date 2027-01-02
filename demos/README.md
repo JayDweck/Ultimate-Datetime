@@ -58,7 +58,7 @@ The program opens its own window with Edge or Chrome, or a page in your browser 
 python demos/make_site.py build/site --open
 ```
 
-The files in `build/site` can go on any web server. `python demos/test_site.py` compares its answers with those of Python, and presses every button.
+The files in `build/site` can go on any web server. GitHub publishes them at <https://jaydweck.github.io/Ultimate-Datetime/> after each change on `master`. `python demos/test_site.py` compares its answers with those of Python, and presses every button.
 
 ## Python's two versions
 

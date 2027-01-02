@@ -136,6 +136,8 @@ For many dates at once, `ultimate_datetime.arrays` works on [whole NumPy arrays]
 
 ## Demonstrations
 
+**[Try it in your browser](https://jaydweck.github.io/Ultimate-Datetime/)**, with nothing to install.
+
 `python demos/launcher.py` shows clocks around the world, calendars with missing days, leap seconds, uncertain times and a timeline of the universe. Buttons change between C, C++, C#, Python, R and Julia. On Windows, double-click `demos\launcher.bat`. See [demos](demos/README.md).
 
 ![The time zones page, with a clock for each city](demos/picture.png)

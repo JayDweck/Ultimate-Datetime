@@ -1,4 +1,5 @@
 # Compile the C library as WebAssembly, run the C tests with it, then test the JavaScript package and the demonstration's web page.
+# On master, then publish that page at https://jaydweck.github.io/Ultimate-Datetime/
 name: WebAssembly
 
 on:
@@ -65,3 +66,25 @@ jobs:
       - run: sh build.sh && python -m pip install ./python
       - name: Compare the answers with those of Python, and press every button
         run: python demos/test_site.py
+      - name: Make the page to publish
+        run: python demos/make_site.py build/site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/site
+
+  publish:
+    name: Publish the page
+    if: github.ref == 'refs/heads/master'
+    needs: page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    concurrency: pages
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: publish

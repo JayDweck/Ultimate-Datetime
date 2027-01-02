@@ -34,6 +34,10 @@ def make(folder):
     page = (HERE / "web" / "index.html").read_text(encoding="utf-8")
     scripts = '<script src="code.js"></script>\n<script src="app.js"></script>'
     assert page.count(scripts) == 1
+    foot = "to one attosecond</p>"
+    assert page.count(foot) == 1
+    page = page.replace(foot, foot + '\n  <p class="foot"><a href="https://github.com/JayDweck/Ultimate-Datetime">About this project</a></p>')
+    page = page.replace("<title>", '<meta name="description" content="Time zones, calendars, leap seconds and uncertain times, from the Big Bang to the year 100 billion">\n<title>')
     (folder / "index.html").write_text(page.replace(scripts, LOAD), encoding="utf-8")
 
 
